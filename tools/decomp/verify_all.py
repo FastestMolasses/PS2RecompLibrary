@@ -302,6 +302,14 @@ def main(argv: list[str]) -> int:
         is_container = CORE_CONTAINER.get(name, bool(project.get(name, {}).get("container", False)))
         if args.no_container and is_container:
             continue
+        if name == "overlays" and not P.get("overlays"):
+            # No [overlays] table = the game loads no code at run time. That is a fact
+            # about the game, not an untested claim: the stage does not exist, so
+            # --strict (a skip fails) still passes. Asked for by name, it still skips.
+            if not (args.only and "overlays" in {s.strip() for s in args.only.split(",")}):
+                print(DIM("[n/a] overlays: no [overlays] table in ps2project.toml "
+                          "(the game has no run-time modules)"), flush=True)
+                continue
         stages.append(Stage(name, is_container))
 
     for st in stages:

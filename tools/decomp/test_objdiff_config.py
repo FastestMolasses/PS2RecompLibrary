@@ -109,6 +109,26 @@ class CurrentUnitsTest(unittest.TestCase):
                 self.assertEqual(verify_all.main(argv), expected)
             self.assertIn("SKIP", out.getvalue())
 
+    def test_a_game_without_runtime_modules_has_no_overlays_stage(self):
+        # No [overlays] table: not a skip (which --strict would fail), the stage is absent.
+        # Asked for by name it still reports a skip, so the claim is never silent.
+        class NoOverlays:
+            root = self.root
+            def get(self, dotted, default=None):
+                return default
+        passes = lambda st, *rest: setattr(st, "ok", True)
+        for argv, word in ((["--strict"], "n/a"), (["--only", "overlays"], "SKIP")):
+            with patch.object(verify_all, "ROOT", self.root), patch.object(verify_all, "_T", {}), \
+                    patch.object(verify_all, "P", NoOverlays()), \
+                    patch.object(verify_all, "run_match", passes), \
+                    patch.object(verify_all, "run_boot_elf", passes), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = verify_all.main(argv)
+            self.assertIn(word, out.getvalue())
+            if word == "n/a":
+                self.assertEqual(rc, 0, out.getvalue())      # strict, and still a pass
+                self.assertNotIn("overlays  ", out.getvalue().split("summary")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

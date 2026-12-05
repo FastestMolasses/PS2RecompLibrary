@@ -37,6 +37,10 @@ sdk           = ""                  # the SDK/libc region usually needs a differ
 [paths]
 iso           = "iso/game.iso"      # the user's own dump; git-ignored
 original_elf  = ""                  # REQUIRED: the user's own boot ELF (git-ignored), e.g. "config/<serial file>"
+                                    #   (tools/common/pin_target.py extracts it from the disc image and prints
+                                    #    every [target] value below it)
+# boot_elf    = ""                  # the ELF the analysis tools read (oracle, float measurement, VU disassembler,
+                                    #   the emulator's -elf). Default: original_elf. Set it only to read another file.
 rebuilt_elf   = ""                  # REQUIRED by link/diff/repack: where the relinked ELF goes, e.g. "elf/<name>.elf"
 rebuilt_iso   = ""                  # a COPY of the ISO for repack tests (git-ignored)
 splat_yaml    = ""                  # REQUIRED by build.py setup, e.g. "config/<name>.yaml"

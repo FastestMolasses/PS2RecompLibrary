@@ -199,9 +199,11 @@ class _Config:
 
     @cached_property
     def ELF(self) -> Path:                  # [emulator] elf, else [paths] boot_elf (passed as -elf)
-        v = self._emu("elf") or self.project.paths.get("boot_elf")
-        if v is None:
-            self.project.require("paths.boot_elf")
+        v = (self._emu("elf") or self.project.paths.get("boot_elf")
+             or self.project.paths.get("original_elf"))
+        if not v:           # absent, or left blank in the template
+            self.project.require("paths.original_elf")
+            raise RuntimeError("ps2project.toml: [paths] original_elf is blank")
         return self._path(v)
 
     @cached_property

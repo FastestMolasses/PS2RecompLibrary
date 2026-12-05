@@ -69,6 +69,25 @@ class LoaderTest(unittest.TestCase):
             project.path("original_elf")
         self.assertIn("original_elf", str(ctx.exception))
 
+    def test_blank_values_count_as_missing_and_boot_elf_defaults_to_the_original(self):
+        (self.root / "ps2project.toml").write_text(
+            '[target]\nserial = ""\n[paths]\noriginal_elf = ""\nrebuilt_elf = ""\n', encoding="utf-8")
+        project = ps2project.load(self.root)
+        for key in ("original_elf", "rebuilt_elf", "boot_elf"):     # never the project folder itself
+            with self.assertRaises(ps2project.ConfigError) as ctx:
+                project.path(key)
+            self.assertIn(key, str(ctx.exception))
+        with self.assertRaises(ps2project.ConfigError) as ctx:
+            project.require("target.serial")
+        self.assertIn("still blank", str(ctx.exception))
+        (self.root / "ps2project.toml").write_text(
+            '[paths]\noriginal_elf = "config/BOOT.ELF"\n', encoding="utf-8")
+        project = ps2project.load(self.root)
+        self.assertEqual(project.path("boot_elf"), self.root / "config" / "BOOT.ELF")
+        (self.root / "ps2project.toml").write_text(
+            '[paths]\noriginal_elf = "config/BOOT.ELF"\nboot_elf = "elf/relinked.elf"\n', encoding="utf-8")
+        self.assertEqual(ps2project.load(self.root).path("boot_elf"), self.root / "elf" / "relinked.elf")
+
     def test_broken_toml_is_a_config_error_naming_the_file(self):
         (self.root / "ps2project.toml").write_text("[target\n", encoding="utf-8")
         with self.assertRaises(ps2project.ConfigError) as ctx:
@@ -107,6 +126,9 @@ class LoaderTest(unittest.TestCase):
         cases = [("not json", "not valid JSON"),
                  ({"schema": "other/9", "tick": {"pc": 1}}, "schema must be"),
                  ({"schema": "pcsx2-agent-profile/1"}, "tick.pc is required"),
+                 ({"schema": "pcsx2-agent-profile/1", "tick": {"pc": 1},
+                   "name": "Game (every address here is a placeholder; measure each one)"},
+                  "still the template"),
                  ({"schema": "pcsx2-agent-profile/1", "tick": {"pc": "<TICK PC>"}}, "tick.pc"),
                  ({"schema": "pcsx2-agent-profile/1", "tick": {"pc": 1},
                    "memory": {"pad": {"len": 4}}}, "memory.pad needs addr")]

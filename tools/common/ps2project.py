@@ -9,6 +9,7 @@ the same tool runs on the next game unchanged.
     from ps2project import load
     cfg = load()
     elf = cfg.path("boot_elf")          # absolute Path, resolved against the root
+                                        # (boot_elf defaults to [paths] original_elf)
     gp  = cfg.target["gp"]              # ints may be written 0x... in the TOML
     mine = cfg.tool("rodata_pin")       # the free-form [tool.rodata_pin] table
 
@@ -74,11 +75,18 @@ class Project:
 
     # -- helpers ------------------------------------------------------------
     def path(self, key: str, default: str | None = None) -> Path:
-        """A ``[paths]`` entry as an absolute path (relative ones join the root)."""
-        value = self.paths.get(key, default)
-        if value is None:
+        """A ``[paths]`` entry as an absolute path (relative ones join the root).
+
+        A key left ``""`` (the template's blank) counts as absent: joining it to the
+        root would hand the tool the project folder itself. ``boot_elf`` (the ELF the
+        analysis tools read: oracle, float measurement, VU disassembler, the emulator's
+        ``-elf``) defaults to ``original_elf``, whose load segment is the same bytes."""
+        value = self.paths.get(key) or default
+        if not value and key == "boot_elf":
+            value = self.paths.get("original_elf")
+        if not value:
             raise ConfigError(
-                f"{CONFIG_NAME}: [paths] has no '{key}' (needed by {_caller()})"
+                f"{CONFIG_NAME}: [paths] '{key}' is missing or blank (needed by {_caller()})"
             )
         p = Path(os.path.expanduser(str(value)))
         return p if p.is_absolute() else (self.root / p)
@@ -92,6 +100,10 @@ class Project:
                     f"{CONFIG_NAME}: missing '{dotted}' (needed by {_caller()})"
                 )
             node = node[part]
+        if node == "":      # the template's blank string: required means filled in
+            raise ConfigError(
+                f"{CONFIG_NAME}: '{dotted}' is still blank (needed by {_caller()})"
+            )
         return node
 
     def get(self, dotted: str, default: Any = None) -> Any:
@@ -168,6 +180,12 @@ class EmulatorProfile:
             raise ConfigError(f"emulator profile {path}: not valid JSON ({exc})") from None
         if not isinstance(data, dict) or data.get("schema") != PROFILE_SCHEMA:
             raise ConfigError(f"emulator profile {path}: schema must be \"{PROFILE_SCHEMA}\"")
+        if "is a placeholder" in str(data.get("name") or ""):
+            # The scaffolded template: its addresses look valid and are not. Fail here
+            # rather than let a recorder or a probe run on made-up addresses.
+            raise ConfigError(f"emulator profile {path}: still the template (its name says the "
+                              "addresses are placeholders). Measure tick.pc, the loop counter and "
+                              "the pad word, then replace the name (the fork's agent/docs/PROFILES.md)")
         tick = data.get("tick")
         if not isinstance(tick, dict) or "pc" not in tick:
             raise ConfigError(f"emulator profile {path}: tick.pc is required (the main-loop top)")

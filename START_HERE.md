@@ -56,8 +56,10 @@ an emulator. Paths assume the library at `~/Developer/PS2RecompLibrary`.
    exist, the disc's IOP modules and further executables, and two paste-ready blocks.
    Paste the `[target]` block into `ps2project.toml`, set `[paths] original_elf` to the
    extracted file, and fill "Target identity" in `CLAUDE.md`. Check `$gp` against the
-   value the start-up code loads. The tool is new and was tested on synthetic images
-   only: compare one run with `readelf` and record the result
+   value the start-up code loads. The tool was checked on one real disc (the first
+   project's: boot file name, serial, hashes, size, entry, `$gp`, compiler string and the
+   empty symbol table all equal that project's pinned values); on a new game compare one
+   run with `readelf` anyway and record the result
    ([second_project_log.md](knowledge/lessons/second_project_log.md)).
 5. **Read what the report means for the plan.** Symbols or not, and which compilers,
    set the whole matching budget:

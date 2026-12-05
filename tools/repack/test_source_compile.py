@@ -1,6 +1,7 @@
 # Origin: <decomp>/tools/repack/test_source_compile.py @ 61be81f3
 # Status: reference
 # Adapt: synthetic
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 from tools.repack import source_compile
 
 
+@unittest.skipIf(os.name == "nt", "compile command strings are POSIX shell; they run in the Linux container")
 class RunCommandTests(unittest.TestCase):
     def test_env_prefix_and_compound(self):
         with tempfile.TemporaryDirectory() as tmp:

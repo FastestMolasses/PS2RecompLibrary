@@ -145,7 +145,8 @@ def _validate_tree(base, tree):
     expected.update(target for target in base.targets if target.startswith("archive/"))
     expected.update("iso/" + span["path"] for span in manifest["spans"])
     expected.update("archive/" + row["path"] for values in additions.values() for row in values)
-    extras = [str(p.relative_to(tree)) for p in tree.rglob("*") if (p.is_file() or p.is_symlink()) and str(p.relative_to(tree)) not in expected]
+    extras = [p.relative_to(tree).as_posix() for p in tree.rglob("*")
+              if (p.is_file() or p.is_symlink()) and p.relative_to(tree).as_posix() not in expected]
     if extras:
         raise ValueError("unrecognized loose-tree files (keep editor projects outside it): " + ", ".join(sorted(extras)))
     return additions

@@ -52,6 +52,11 @@ DANGLING_CLASSES = ("removed and recorded", "moved", "another checkout", "missin
 # conservatively, but are not literal missing paths for --dangling.
 REFERENCE = re.compile(r"(?<![\w])build/[^\s`'\"<>{}\[\](),;:|=#\\]+")
 PATH_DELIMITERS = frozenset("`'\"<>{}[](),;:|=\\")
+if not all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")):
+    # Windows: the audit walks with directory file descriptors and O_NOFOLLOW so that a
+    # link swapped in mid-walk is never followed; that API does not exist there.
+    sys.exit("build_audit.py is POSIX-only (macOS, Linux, WSL): it needs O_DIRECTORY, "
+             "O_NOFOLLOW and dir_fd (see the library's PLATFORMS.md)")
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 

@@ -91,7 +91,7 @@ def main(argv=None):
 
         def compile_one(source):
             output = ROOT / "build/overlays" / source.parent.name / "obj" / f"{source.stem}.o"
-            return str(source.relative_to(ROOT)), driver.compile_one(source, output)
+            return source.relative_to(ROOT).as_posix(), driver.compile_one(source, output)
 
     failures = checked_parallel(jobs, compile_one, args.jobs)
     report = dict(kind=args.kind, workers=args.jobs, units=len(jobs), failures=failures,

@@ -24,7 +24,7 @@ def tree_fixture(base: Path) -> Path:
     shutil.copyfile(source / 'boot.elf', files / 'SCUS_971.12')
     for profile in streams.PROFILES.values():
         shutil.copyfile(source / profile['filename'], files / 'STREAM' / profile['filename'])
-    manifest = dict(schema=iso.SCHEMA, sector_size=2048, files=[dict(path=str(p.relative_to(files)),
+    manifest = dict(schema=iso.SCHEMA, sector_size=2048, files=[dict(path=p.relative_to(files).as_posix(),
                     size=p.stat().st_size, sha256=archive.sha256_file(p)) for p in sorted(files.rglob('*')) if p.is_file()])
     (tree / 'iso/manifest.json').write_text(json.dumps(manifest))
     return tree

@@ -1265,8 +1265,9 @@ def _self_test_staged():
     tmp = tempfile.mkdtemp(prefix="nodisasm-selftest-")
     try:
         _git(["-c", "init.defaultBranch=main", "init", "-q"], tmp)
-        names = ["plain.md", "with space.md", "café über.md", "tab\there.md",
-                 'quo"te.md', "1:colon.md"]
+        names = ["plain.md", "with space.md", "café über.md"]
+        if os.name != "nt":     # names Windows file systems refuse
+            names += ["tab\there.md", 'quo"te.md', "1:colon.md"]
         for name in names:
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
                 fh.write("intro\n" + _s("~~~~lw~t7,~0x5A4(s6)") + "\n")

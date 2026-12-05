@@ -52,7 +52,7 @@ BUNDLED: list[tuple[str, list[str], str]] = [
     ("decomp", ["tools/decomp/test_reloc_normalize.py"], ""),
     ("decomp", ["tools/decomp/test_tu_static.py"], ""),
     ("decomp", ["tools/decomp/test_objdiff_config.py"], ""),
-    ("decomp", ["tools/decomp/test_build_audit.py"], ""),
+    ("decomp", ["tools/decomp/test_build_audit.py"], "posix"),
     ("decomp", ["tools/match/test_integrate_nearmiss.py"], ""),
     ("decomp", ["tools/assets/test_clut_layout.py"], ""),
     ("decomp", ["-m", "unittest", "discover", "-s", "tools/repack", "-p", "test_*.py"], ""),
@@ -102,7 +102,7 @@ class Run:
         else:
             self.failed.append(label)
             print(f"FAIL  {label} (exit {proc.returncode}, {secs:.1f}s)")
-            for line in out.strip().splitlines()[-40:]:
+            for line in out.strip().splitlines()[-160:]:
                 print(f"      | {line}")
         return out
 

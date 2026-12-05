@@ -482,9 +482,12 @@ def write_bank(name, out, exact=None, replay=None, seconds=None):
                 loads=[dict(counter=x[0], end=x[1], calls=x[2], answers=x[3], counters=x[4]) for x in loads],
                 opened=opened, cont=cont, omitted=omitted, seconds=seconds, replay=replay)
     receipt.write_text(json.dumps(info, indent=1) + '\n')
+    # (no backslash inside an f-string expression: Python 3.11 rejects it)
+    running = ", one running at the end" if opened else ""
+    continued = ", the previous take's load ended" if cont else ""
     print(f'{name}: {"EXACT" if exact else "DIFFERS"} replay, {len(loads)} bank loads '
-          f'({[(x[2], x[4]) for x in loads]} calls/counters){", one running at the end" if opened else ""}'
-          f'{", the previous take\'s load ended" if cont else ""}, {len(omitted)} omitted, {seconds} s', flush=True)
+          f'({[(x[2], x[4]) for x in loads]} calls/counters){running}'
+          f'{continued}, {len(omitted)} omitted, {seconds} s', flush=True)
     return info
 
 

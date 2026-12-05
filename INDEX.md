@@ -1,7 +1,8 @@
 # Index (open only what you need)
 
-Sizes are lines; a doc of 300 lines is roughly 5k tokens. Grep the catalogues, do not
-read them whole. Everything here was proven on **one game** (Extermination, PS2,
+Sizes are lines (generated: `python3 tools/build_index.py --fix`; `tools/selfcheck.py`
+fails when they drift); a doc of 300 lines is roughly 5k tokens. Grep the catalogues, do
+not read them whole. Everything here was proven on **one game** (Extermination, PS2,
 CodeWarrior `mwccps2` + `ee-gcc`); statuses and evidence labels inside each doc say how
 far to trust a rule on another.
 
@@ -13,6 +14,10 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | Question | Doc |
 |---|---|
 | What order do I work in, and what will it cost? | [lessons/next_project_plan.md](knowledge/lessons/next_project_plan.md) |
+| What does this machine or project still lack? | `python3 tools/doctor.py [--project <repo>]` |
+| What are this disc's boot ELF, hashes, `gp`, compilers, symbols? | `python3 tools/common/pin_target.py --iso <image>` ([tools/common](tools/common/README.md)) |
+| The game is unlike the first one (other compiler, symbols or debug data, no overlays, IOP modules, other archives) | [lessons/when_the_game_differs.md](knowledge/lessons/when_the_game_differs.md) |
+| Where does a second game record what it confirmed or overturned? | [lessons/second_project_log.md](knowledge/lessons/second_project_log.md) |
 | Which compiler built this code? | [compilers/identify_compiler.md](knowledge/compilers/identify_compiler.md) |
 | How do I run 25-year-old compilers on this machine? | [compilers/toolchain_setup.md](knowledge/compilers/toolchain_setup.md) |
 | This function is stuck at 9x%. What do I try? | [compilers/matching_triage.md](knowledge/compilers/matching_triage.md) |
@@ -36,7 +41,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 
 | Doc | Lines | Holds |
 |---|---:|---|
-| [identify_compiler.md](knowledge/compilers/identify_compiler.md) | 130 | `.comment`, codegen tells for mwcc vs ee-gcc, stock library recognition, per-file routing |
+| [identify_compiler.md](knowledge/compilers/identify_compiler.md) | 152 | `.comment`, codegen tells for mwcc vs ee-gcc, stock library recognition, per-file routing |
 | [toolchain_setup.md](knowledge/compilers/toolchain_setup.md) | 229 | container image, qemu + wibo, where compilers come from, which tool runs where, container pitfalls |
 | [matching_triage.md](knowledge/compilers/matching_triage.md) | 224 | pipeline checks first, then residual class → lever tables, when to permute or park |
 | [mwccps2_idioms.md](knowledge/compilers/mwccps2_idioms.md) | 554 | index of every lever + the numbered idioms (stable IDs A1..A20, B12..B35) |
@@ -76,7 +81,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [spu2_audio.md](knowledge/ps2/spu2_audio.md) | 579 | voice model, driver boundary, command-level vs waveform comparison (and what was never certified) |
 | [iop_and_disc_streams.md](knowledge/ps2/iop_and_disc_streams.md) | 559 | sound driver on the host, disc reads, streams, drive timing as a replay table |
 | [memory_card_and_saves.md](knowledge/ps2/memory_card_and_saves.md) | 507 | card boundary at SDK-call level, images, formatted-card pitfall |
-| [movie_playback.md](knowledge/ps2/movie_playback.md) | 414 | movie path, field pacing, nothing on its own clock |
+| [movie_playback.md](knowledge/ps2/movie_playback.md) | 469 | movie path, field pacing, nothing on its own clock |
 | [pad_input.md](knowledge/ps2/pad_input.md) | 472 | pad block, latency, replay alignment, host gamepads |
 | [overlays_and_module_loading.md](knowledge/ps2/overlays_and_module_loading.md) | 485 | modules in a native port, dispatch keyed by (area, address) |
 | [frame_timing_and_boot.md](knowledge/ps2/frame_timing_and_boot.md) | 400 | the tick, vblank and field, main loop, boot to first control |
@@ -100,13 +105,13 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 
 | Doc | Lines | Holds |
 |---|---:|---|
-| [debug_fork.md](knowledge/emulator/debug_fork.md) | 597 | what the debugging PCSX2 fork adds; setting it up (environment variables, the per-game profile and how to find its values); build notes; known gaps; the firewall; where the fork lives and what was tested |
+| [debug_fork.md](knowledge/emulator/debug_fork.md) | 610 | what the debugging PCSX2 fork adds; setting it up (environment variables, the per-game profile and how to find its values); build notes; known gaps; the firewall; where the fork lives and what was tested |
 | [session_safety.md](knowledge/emulator/session_safety.md) | 271 | lock (one path for every tool), ownership, hidden windows, scratch that the reaper deletes, renderer and audio rules, never-delete lists |
 | [capture_recipes.md](knowledge/emulator/capture_recipes.md) | 369 | stepping, per-tick tables, probes, GS and audio captures, drive and random-order recording, working around the fork's known gaps |
 | [determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) | 276 | what makes a take replay exactly, chains from New Game |
 | [ai_guided_play.md](knowledge/emulator/ai_guided_play.md) | 354 | an agent playing the whole game: routes, scouts, checkpoint searches |
 | [human_takes.md](knowledge/emulator/human_takes.md) | 112 | the user's own recordings as routes and QA |
-| [video_compare.md](knowledge/emulator/video_compare.md) | 298 | side-by-side and commentary videos |
+| [video_compare.md](knowledge/emulator/video_compare.md) | 324 | side-by-side and commentary videos |
 
 ## knowledge/assets — formats, repack, mods
 
@@ -128,7 +133,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [orchestration.md](knowledge/agents/orchestration.md) | 292 | the orchestrator role, lanes, concurrency, merge and verify, authority |
 | [lane_briefs.md](knowledge/agents/lane_briefs.md) | 207 | the brief template, hard-rules block, re-measure and requeue |
 | [model_tiers_and_costs.md](knowledge/agents/model_tiers_and_costs.md) | 195 | which tier for which lane (measured), token and build costs |
-| [pitfalls.md](knowledge/agents/pitfalls.md) | 188 | ~95 symptom → cause → rule rows |
+| [pitfalls.md](knowledge/agents/pitfalls.md) | 191 | ~95 symptom → cause → rule rows |
 | [docs_system.md](knowledge/agents/docs_system.md) | 205 | hand-off, index, progress, findings, registries; what bloated |
 | [memory_lessons.md](knowledge/agents/memory_lessons.md) | 187 | standing decisions distilled; the day-one question list |
 | [legal_and_safety_rules.md](knowledge/agents/legal_and_safety_rules.md) | 249 | the hard rules, generalized |
@@ -143,12 +148,14 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [what_paid_off.md](knowledge/lessons/what_paid_off.md) | 329 | the highest-leverage investments and how early they could be made |
 | [next_project_plan.md](knowledge/lessons/next_project_plan.md) | 280 | phases with gates, day-one decisions, effort estimate |
 | [open_questions.md](knowledge/lessons/open_questions.md) | 211 | what was never resolved or measured; contradictions in the record |
+| [when_the_game_differs.md](knowledge/lessons/when_the_game_differs.md) | 181 | another compiler, symbols or debug data, no run-time modules, IOP modules, other archives, other regions: what transfers and what to build |
+| [second_project_log.md](knowledge/lessons/second_project_log.md) | 62 | template: rules confirmed and overturned, first run of each tool, on the second game |
 
 ## tools/ — our own scripts (each folder README has a per-file status table)
 
 | Folder | For | README |
 |---|---|---|
-| `tools/common` | the `ps2project.toml` loader every tool uses | [README](tools/common/README.md) |
+| `tools/common` | the `ps2project.toml` loader every tool uses; `pin_target.py` (characterize a disc's boot ELF on day one) | [README](tools/common/README.md) |
 | `tools/decomp` | build, expected objects, fill, link, pinning, provenance audit, gate, naming | [README](tools/decomp/README.md) |
 | `tools/overlay` | run-time module extract, split, compile, fill, link, repack | [README](tools/overlay/README.md) |
 | `tools/match` | wave pipeline, integrator, jump-table prep, scratchpad tools, workflow templates, permuter and m2c support | [README](tools/match/README.md) |
@@ -165,6 +172,8 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | `tools/video` | comparison and commentary video pipeline (the run video from the emulator or recorded from the port) | [README](tools/video/README.md) |
 | `tools/agents` | leak guard, checked remover, shared lock, worktree linker, conflict resolver, wave templates | [README](tools/agents/README.md) |
 | `tools/new_project.py`, `install_skills.py`, `sync_sources.py`, `selfcheck.py` | scaffold a repo, install skills, find what the source projects changed, check the library | docstrings |
+| `tools/doctor.py`, `build_index.py` | report what a machine or project lacks for a new game (installs nothing); keep this index's counts and lists equal to the tree | docstrings |
+| `tests/` | the library's own unit tests and the scaffold smoke that CI runs on macOS, Linux and Windows | [README](tests/README.md) |
 
 ## runtime/ — clean-room port code to copy
 
@@ -183,7 +192,8 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 - `.claude/skills/` — library skills (`ps2-recomp-library`, `ps2-new-project`, `ps2-byte-matching`, `ps2-port-fidelity`, `ps2-capture-original`, `ps2-library-contribute`, `ps2-library-sync`); install with `tools/install_skills.py`.
 - `examples/` — a filled-in [`ps2project.toml`](examples/extermination.ps2project.toml). (What an end-of-project doc audit finds: [knowledge/agents/docs_system.md](knowledge/agents/docs_system.md) section 9.)
 - [UPDATING.md](UPDATING.md), [SYNC_LOG.md](SYNC_LOG.md), `sync_state.toml` — absorbing new commits from the source projects.
-- [PLATFORMS.md](PLATFORMS.md) — what runs on macOS, Linux and Windows.
+- [PLATFORMS.md](PLATFORMS.md) — what runs on macOS, Linux and Windows, and what CI proves.
+- [AGENTS.md](AGENTS.md) — the short entry for agents that do not read `CLAUDE.md`.
 - [USING.md](USING.md) — wiring a game project to the library, what it costs in tokens, how lessons come back.
 
 Rules for writing here: [AUTHORING_RULES.md](AUTHORING_RULES.md). Where everything came

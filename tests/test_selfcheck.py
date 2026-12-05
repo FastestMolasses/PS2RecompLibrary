@@ -76,6 +76,33 @@ class SelfcheckTest(unittest.TestCase):
         self.assertEqual(sorted(p.split(":")[0] for p in problems),
                          ["home_linux.md", "home_mac.md", "home_win.md", "mail.md"])
 
+    def test_index_drift(self):
+        self.put("knowledge/a.md", "1\n2\n")
+        self.put("knowledge/b.md", "1\n")
+        self.put("INDEX.md", "| [a.md](knowledge/a.md) | 5 | x |\n")
+        problems = self.run_check("index")
+        self.assertTrue(any("a.md is 2 lines, the index says 5" in p for p in problems), problems)
+        self.assertTrue(any("knowledge/b.md is not listed" in p for p in problems), problems)
+
+    def test_paths_named_by_entry_docs_and_skills_must_exist(self):
+        self.put("knowledge/real.md")
+        self.put("tools/real/x.py")
+        self.put("START_HERE.md", "Read `knowledge/real.md`, `knowledge/gone.md`, `tools/real/*.py`, "
+                                  "`tools/none/*.py`, `tools/bin/objdiff-cli` (a project path), "
+                                  "`knowledge/<topic>.md`, `docs/HANDOFF.md`, `USING.md`.\n"
+                                  "```bash\npython3 tools/absent.py --flag\n```\n"
+                                  "Run `python3 tools/missing.py --x` then.\n")
+        self.put(".claude/skills/s/SKILL.md", "See `knowledge/also_gone.md` and `knowledge/real.md#part`.\n")
+        self.put("knowledge/unchecked.md", "`knowledge/whatever.md` in a knowledge doc is not checked here\n")
+        problems = self.run_check("paths")
+        self.assertEqual(problems, [
+            ".claude/skills/s/SKILL.md: `knowledge/also_gone.md` does not exist in the library",
+            "START_HERE.md: `USING.md` does not exist in the library",
+            "START_HERE.md: `knowledge/gone.md` does not exist in the library",
+            "START_HERE.md: `tools/missing.py` does not exist in the library",
+            "START_HERE.md: `tools/none/*.py` does not exist in the library",
+        ])
+
     def test_asm_listing(self):
         # Built at run time so this file holds no listing of its own (the guard scans tests too).
         reg = "$" + "sp"

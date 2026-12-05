@@ -96,7 +96,7 @@ into a work list mechanically. Deciding what is worth keeping is not mechanical.
 
 | Topic arriving from the source project | Goes to |
 |---|---|
-| Launcher (options UI, profiles, settings storage) | new `knowledge/recomp/launcher.md`; registry pattern already in `knowledge/recomp/architecture.md` and `templates/project/docs/LAUNCHER_OPTIONS.md`; generic code under `runtime/` |
+| Launcher (options UI, profiles, settings storage) | a new launcher doc under `knowledge/recomp/`; registry pattern already in `knowledge/recomp/architecture.md` and `templates/project/docs/LAUNCHER_OPTIONS.md`; generic code under `runtime/` |
 | Windows / Linux platform layers (window, presenter, audio, gamepad, movie) | `knowledge/recomp/platforms.md` (it currently records that only macOS and iOS are real), `runtime/platform`, `runtime/gfx`, `runtime/audio`; flip statuses in `runtime/README_GRAPHICS.md` and `PLATFORMS.md` |
 | Performance work (CPU, energy, GPU, memory, load time) | `knowledge/recomp/performance.md`, `knowledge/recomp/render_architecture.md`, `knowledge/recomp/gs_on_gpu.md`; open items in `knowledge/lessons/open_questions.md` |
 | Fixes found by the user's thorough run | the doc that owns the mechanism, plus `knowledge/agents/pitfalls.md` or `knowledge/lessons/time_sinks.md` when the *way it hid* is the lesson |

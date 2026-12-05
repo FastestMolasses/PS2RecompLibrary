@@ -12,6 +12,10 @@ Checks, each reported as PASS/FAIL with the offending paths:
   personal   no home-directory paths or e-mail addresses leaked into the text
   asm        no assembly listings (delegates to tools/agents/check_no_disassembly.py
              when present; otherwise a conservative built-in scan)
+  index      INDEX.md's line counts and file lists match the tree (tools/build_index.py;
+             `python3 tools/build_index.py --fix` rewrites the counts)
+  paths      every library path written in backticks in the entry docs and the skills
+             exists (START_HERE, USING, UPDATING, CLAUDE, AGENTS, README, every SKILL.md)
 
 Exit status is 1 when any check fails. Run it before every commit to the library.
 """
@@ -42,6 +46,21 @@ COPIED_ROOTS = ("tools", "runtime")
 HEADER_EXEMPT_NAMES = {"README.md", "__init__.py", "MANIFEST.md"}
 HEADER_EXEMPT_PATHS = {"tools/selfcheck.py", "tools/new_project.py",
                        "tools/install_skills.py", "tools/sync_sources.py", "tools/common/ps2project.py"}
+
+# Docs an agent follows literally: a path they name in backticks must exist.
+ENTRY_DOCS = ("START_HERE.md", "USING.md", "UPDATING.md", "CLAUDE.md", "AGENTS.md", "README.md",
+              "PLATFORMS.md", "INDEX.md")
+LIBRARY_ROOTS = ("knowledge/", "tools/", "runtime/", "templates/", "examples/", "tests/",
+                 ".claude/skills/", ".github/")
+# Paths with a library-looking prefix that live in a game project, not here.
+PROJECT_ONLY = ("tools/bin", "tools/m2c", "tools/permuter", "tools/mwccps2", "tools/eegcc",
+                "tools/my_", "tools/youtube_video", "tools/test_", "tools/export_", "tests/movie",
+                "tools/decomp/tools")
+# Root docs whose names only this library uses (CLAUDE.md, AGENTS.md and README.md also
+# name a project's or the emulator fork's files, so a bare mention proves nothing).
+ROOT_DOCS = {"INDEX.md", "START_HERE.md", "USING.md", "UPDATING.md", "PLATFORMS.md",
+             "AUTHORING_RULES.md", "PROVENANCE.md", "SYNC_LOG.md"}
+BACKTICK_RE = re.compile(r"`([^`\n]+)`")
 
 LINK_RE = re.compile(r"(?<!\!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@(?!anthropic\.com)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -188,6 +207,44 @@ def check_asm(all_files: list[Path]) -> list[str]:
     return bad
 
 
+def check_index(_all_files: list[Path]) -> list[str]:
+    index = ROOT / "INDEX.md"
+    if not index.is_file():
+        return []
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import build_index
+    finally:
+        sys.path.pop(0)
+    return build_index.problems(ROOT)[0]
+
+
+def check_paths(all_files: list[Path]) -> list[str]:
+    bad = []
+    for p in all_files:
+        rel = p.relative_to(ROOT).as_posix()
+        if not (rel in ENTRY_DOCS or (rel.startswith(".claude/skills/") and p.name == "SKILL.md")
+                or (rel.startswith("templates/skills/") and p.name == "SKILL.md")):
+            continue
+        for token in BACKTICK_RE.findall(read(p)):
+            token = token.strip().rstrip(".,;:")
+            words = token.split()
+            if len(words) != 1:         # a command line: check each word that is a library path
+                words = [w for w in words if w.startswith(LIBRARY_ROOTS)]
+            for word in words:
+                word = word.split("#", 1)[0].rstrip("/.,;:)")
+                if not (word.startswith(LIBRARY_ROOTS) or word in ROOT_DOCS):
+                    continue
+                if any(ch in word for ch in "<>{}$|") or word.startswith(PROJECT_ONLY):
+                    continue
+                if rel.startswith("templates/") and not (ROOT / word).exists():
+                    continue            # a template speaks about the project's own tree
+                hit = any(ROOT.glob(word)) if "*" in word else (ROOT / word).exists()
+                if not hit:
+                    bad.append(f"{rel}: `{word}` does not exist in the library")
+    return sorted(set(bad))
+
+
 CHECKS = [
     ("links", check_links),
     ("python", check_python),
@@ -196,6 +253,8 @@ CHECKS = [
     ("forbidden", check_forbidden),
     ("personal", check_personal),
     ("asm", check_asm),
+    ("index", check_index),
+    ("paths", check_paths),
 ]
 
 

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/encounter/objdiff/main/config.schema.json",
+  "min_version": "2.0.0",
+  "custom_make": "python3",
+  "custom_args": [
+    "tools/decomp/build.py",
+    "--single-file"
+  ],
+  "build_target": false,
+  "watch_patterns": [
+    "*.c",
+    "*.h",
+    "*.s"
+  ],
+  "units": [
+    {
+      "name": "<function name>",
+      "target_path": "build/expected/<function name>.o",
+      "base_path": "build/obj/<function name>.o",
+      "metadata": {
+        "source_path": "src/<function name>.c"
+      }
+    }
+  ]
+}

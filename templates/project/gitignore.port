@@ -1,0 +1,43 @@
+# TEMPLATE: .gitignore for the NATIVE PORT repository of a PS2 game.
+# Derived from the Extermination port's ignore file. Copy to <port repo>/.gitignore.
+# Policy: knowledge/agents/legal_and_safety_rules.md, section 10.
+
+# Build output
+build/
+*.o
+*.obj
+*.app
+*.exe
+*.pdb
+*.dSYM/
+__pycache__/
+*.py[cod]
+
+# Disc-derived material — NEVER commit (see CLAUDE.md). The port consumes the user's own
+# decompiled code + their own legally-dumped disc assets at build time; none of it is
+# redistributed here.
+assets/
+data/
+*.iso
+*.bin
+*.BIN
+*.dat
+*.DAT
+
+# Local scratch captures (renders sample disc-derived textures — never ship)
+scratch_noassets/
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Runtime-input symlinks that tools/agents/worktree_link.py creates in lane worktrees.
+/assets
+/data
+
+# IDE per-user state. Build products of app bundles (which embed the user's disc data)
+# must stay outside the repository or under build/.
+xcuserdata/
+*.xcodeproj/project.xcworkspace/

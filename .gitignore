@@ -1,0 +1,52 @@
+# This library must never hold disc-derived material or third-party binaries.
+# The patterns below are a safety net, not the policy (see AUTHORING_RULES.md).
+
+# Disc images, executables, dumps
+*.iso
+*.ISO
+*.elf
+*.ELF
+SLUS_*
+SLES_*
+SCUS_*
+SCES_*
+SCPS_*
+SLPS_*
+SLPM_*
+*.bin
+*.BIN
+*.dat
+*.DAT
+*.irx
+*.IRX
+*.pss
+*.PSS
+*.p2s
+*.ps2
+*.gs
+*.gs.xz
+*.vag
+*.VAG
+
+# Objects, disassembly, compiler binaries
+*.o
+*.obj
+*.a
+*.s
+*.S
+*.exe
+*.dll
+asm/
+build/
+expected/
+extract/
+
+# Python / editor noise
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+
+# Per-machine locations of source checkouts; sync reports
+sync_local.toml
+sync_report*.md

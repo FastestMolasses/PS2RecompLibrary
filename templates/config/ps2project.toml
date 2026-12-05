@@ -1,0 +1,232 @@
+# ps2project.toml — the one file every generalized tool reads (tools/common/ps2project.py).
+# Copy to your project root and fill in. A worked, filled-in version:
+# examples/extermination.ps2project.toml. Integers may be written 0x....
+# Values here are facts about a build (identifiers, addresses, paths), never disc content.
+#
+# Keys marked REQUIRED have no default: a tool that needs one stops with a message
+# naming the key. Everything else shows its default.
+
+[target]
+name          = ""                  # game title, for banners
+serial        = ""                  # e.g. "SLUS-12345"
+region        = ""                  # NTSC-U / PAL / NTSC-J
+boot_elf_name = ""                  # REQUIRED by repack_iso: the file named in SYSTEM.CNF
+boot_elf_sha1 = ""                  # pin it; never change silently
+boot_elf_size = 0
+# The boot ELF's loadable content. Optional: tools read the first PT_LOAD of
+# [paths] original_elf when these are absent. Pin them anyway.
+load_vaddr    = 0x00100000
+load_offset   = 0x0                 # file offset of that segment in the original ELF
+load_filesz   = 0x0
+load_memsz    = 0x0
+entry         = 0x0
+gp            = 0x0                 # REQUIRED: the constant the original crt0 loads into $gp
+game_code_start = 0x0               # first game function; below it is SDK/libc/crt0 (0 = unknown)
+overlay_vaddr = 0x0                 # runtime overlay arena, if any (also [overlays] arena_base)
+has_dwarf     = false
+has_symtab    = false
+
+[compilers]
+# What `.comment` says, and what actually reproduces the bytes (see knowledge/compilers/).
+original      = ""
+default       = ""
+per_file      = []
+directive     = "// COMPILER:"      # leading-comment directive that routes one file
+sdk           = ""                  # the SDK/libc region usually needs a different compiler
+
+[paths]
+iso           = "iso/game.iso"      # the user's own dump; git-ignored
+original_elf  = ""                  # REQUIRED: the user's own boot ELF (git-ignored), e.g. "config/<serial file>"
+rebuilt_elf   = ""                  # REQUIRED by link/diff/repack: where the relinked ELF goes, e.g. "elf/<name>.elf"
+rebuilt_iso   = ""                  # a COPY of the ISO for repack tests (git-ignored)
+splat_yaml    = ""                  # REQUIRED by build.py setup, e.g. "config/<name>.yaml"
+linker_script = ""                  # REQUIRED by link.py (generated file), e.g. "config/<name>.lcf"
+# Layout defaults (the tools' convention; override only if you must):
+src           = "src"
+build         = "build"
+config        = "config"
+obj           = "build/obj"
+expected      = "build/expected"
+asm_code      = "build/asm/matchings/main/code"   # splat's per-function .s ("main" = the code segment's name)
+# Fixed inside tools/decomp/build.py (other tools read these keys; leave the defaults):
+#   asmnorm = "build/.asmnorm"   jtblrodata = "build/jtblrodata"   filler = "build/filler"
+symbol_addrs  = "config/symbol_addrs.txt"
+docs          = "docs"
+functions_csv = "docs/FUNCTIONS.csv"
+objdiff_cli   = "tools/bin/objdiff-cli"
+# references  = "build/reference"   # original captures = oracle inputs; never deleted
+
+[container]
+runtime       = "docker"            # or "container" (Apple); same flags
+image         = ""                  # REQUIRED: Linux image with qemu-user + wibo, compilers, MIPS binutils
+                                    # (built for the HOST arch; x86 tools run under qemu inside it:
+                                    #  knowledge/compilers/toolchain_setup.md)
+
+# ---- the original as a reference (tools/emulator; knowledge/emulator/) ----------------
+# The debugging emulator fork is a separate GPL program in its own checkout
+# (knowledge/emulator/debug_fork.md). This block says where it is and where the user's own
+# BIOS and disc are. What the fork must know about the GAME (the tick PC, the loop counter,
+# the pad word) lives in the game's PROFILE, a small JSON file the fork's own tools read
+# too: config/pcsx2-agent-profile.json, schema pcsx2-agent-profile/1. Measure its values
+# on day one (the fork's agent/docs/PROFILES.md; knowledge/emulator/capture_recipes.md).
+
+# [emulator]
+# kind          = "pcsx2-agent"     # the debugging fork, a separate GPL program
+# fork_repo     = "../pcsx2-agent"  # the fork's checkout (env PS2_PCSX2_FORK_REPO wins)
+# fork_python   = "../pcsx2-agent/agent/python"   # folder holding the fork's `pcsx2dbg` client (the default)
+# fork_app      = ""                # the built emulator: a .app bundle or the executable (env PCSX2_AGENT_APP
+#                                   #   wins; default <fork_repo>/build-x64/pcsx2-qt/PCSX2.app)
+# bios_dir      = ""                # REQUIRED to launch: the user's own BIOS dump, a folder OUTSIDE the repo,
+#                                   #   only ever read (env PCSX2_AGENT_BIOS_DIR wins). The fork has no default.
+# ini           = ""                # optional base PCSX2.ini, read-only (env PCSX2_AGENT_INI wins). Without it
+#                                   #   the fork generates a minimal ini. Emulation settings come from this
+#                                   #   file: keep ONE and record it with every capture.
+# profile       = "config/pcsx2-agent-profile.json"   # the game's profile (env PCSX2_AGENT_PROFILE wins)
+# run_lock      = "build/.emulator.lock"   # one emulator user at a time. The library tools export this as
+#                                   #   PCSX2_AGENT_LOCK; give the same path to everything else that starts
+#                                   #   the fork (the MCP server's env, ad-hoc scripts), or they do not exclude
+#                                   #   each other: the fork's own default is a per-user lock in the temp folder.
+# vsync_hz      = 59.94             # NTSC; 50 for PAL
+# iso           = ""                # image sessions boot (default: [paths] iso)
+# elf           = ""                # passed on a state load (default: [paths] original_elf)
+# state_prefix  = ""                # emulator state-file prefix "<SERIAL> (<disc CRC>)" (legacy backend; the
+#                                   #   profile's extra.state_prefix is read when this is absent)
+# fork_states   = "build/reference/fork-states"   # states the fork saved + manifest.json
+# session_logs  = "build/emulator_session"
+#
+# Game addresses: the PROFILE is authoritative (tick.pc, memory.loop_counter, memory.vsync_counter,
+# memory.<pad.memory>, pad.latency_ticks, and the project's own memory.frame_index / memory.field).
+# The older keys below are read only as a fallback by a project that has no profile yet; a key
+# present in both places with a different value stops the tool. Do not fill both.
+# loop_top      = 0x00000000        # = profile tick.pc
+# frame_counter = 0x00000000        # = profile memory.loop_counter
+# pad_block     = 0x00000000        # = profile memory.pad
+# pad_latency   = 2                 # = profile pad.latency_ticks: MEASURE, do not assume
+# vsync_counter = 0x00000000        # = profile memory.vsync_counter (optional)
+# frame_index   = 0x00000000        # = profile memory.frame_index (optional)
+# field         = 0x00000000        # = profile memory.field (optional)
+# Recorder, probe and video keys ([tool.record_original_play], [tool.record_guided_run],
+# [tool.video_compare], ...): tools/emulator/README.md and tools/video/README.md.
+
+# ---- tools/decomp ------------------------------------------------------------------
+
+[tool.build]
+default_cflags       = "-O4,p"                       # flags of the default compiler
+runner               = "qemu-i386 tools/bin/wibo32"  # what runs a Windows compiler in the container
+default_compiler_exe = "tools/mwccps2/mwccmips.exe"  # compiler for files with no // COMPILER:
+eegcc_script         = "tools/eegcc/ee-compile.sh"   # wrapper used by "// COMPILER: eegcc"
+eegcc_tree           = "tools/eegcc"                 # hashed into the incremental-build key
+eegcc_alt_as_tree    = ""                            # install used by "// EEGCC_AS: 2.96", if any
+# Invented-symbol repairs for the expected objects: [text, replacement] pairs, each a
+# FULL %hi(...)/%lo(...) form (knowledge/decomp/splat_and_symbols.md). Start empty.
+asm_literal_fixups   = []
+# Scratchpad words (0x7000xxxx, splat's spelling) that every file naming D_<addr> wants
+# symbolized in its target. Start empty; prefer per-file "// SPAD:" until measured.
+literal_extern_addrs = []
+
+[tool.build.compiler_exes]          # "// COMPILER: <key>" -> exe (other point releases)
+# mwcc233 = "tools/mwccps2-233/mwccps2.exe"
+
+[tool.build.libcalls]               # runtime helpers a compiler calls by NAME -> original address
+# dpadd = 0x00000000                # ee-gcc soft-float: dpadd dpsub dpmul dpdiv dpcmp litodp dptoli
+
+[tool.link]
+title        = ""                   # banner line of the generated linker script
+linker       = ["qemu-i386", "tools/bin/wibo32", "tools/mwccps2/mwldmips.exe"]
+linker_flags = ["-map", "-nostdlib", "-m", "_start", "-nodead"]
+stack         = "0x01F00000"        # LCF scalars the period runtime expects (strings)
+stack_size    = "0x00080000"
+heap_size     = "-1"
+align_segment = "0x80"
+memory_regions = []                 # extra MEMORY lines: [[name, attrs, origin], ...]
+
+[tool.link.extra_abs_symbols]       # symbols nothing defines (kernel vectors the code jumps to)
+# func_00000008 = 0x00000008
+
+[tool.fill_unmatched]               # hand lists: keep them EMPTY; the automatic guards cover
+cross_label_funcs    = []           #   size overflow and unpinned local data. Every entry in
+gprel_force_asm      = []           #   the two force lists hides whether that unit's C links
+size_drift_force_asm = []           #   (knowledge/decomp/linker_and_layout.md section 5).
+
+[tool.fill_unmatched.weaken_symbols]
+# func_XXXXXXXX = ["D_XXXXXXXX"]    # object stem -> symbols to weaken (multiply-defined fix)
+
+# [tool.rodata_pin.explicit_symbol_pins.<unit>]
+# "<local symbol>" = 0x00000000     # an unreferenced kept table and its original address
+
+# [tool.reconcile_functions_csv.merged_tails]
+# func_<tail> = "func_<head>"       # rows of split pairs merged in symbol_addrs.txt
+
+[tool.repack_iso]
+keep_sections = ["main", ".reginfo"]   # what the console loads from the relinked ELF
+
+[tool.build_audit]
+roots     = ["build"]               # build folders to audit (a sibling port's too, e.g. "../port/build")
+protected = []                      # never offered for cleanup: oracle captures, recordings, run locks
+
+[tool.verify_all]
+match_floor      = 95.0             # tripwire a little below the current matched_code %
+strict           = true             # a skipped stage fails (use false only on a host without the container)
+compile_overlays = false            # true: the overlays stage compiles src/overlays first
+# overlay_build  = "tools/overlay/build.py"
+# fill_jobs      = 8
+
+# Project stages, run after boot-elf / overlays / match, in file order:
+# [[tool.verify_all.stage]]
+# name      = "selftest"
+# cmd       = ["{python}", "tools/my_decoder.py", "--selftest"]
+# container = false
+# requires  = ["extract/sample.bin"]   # any missing -> SKIP (fails under strict)
+# pass_regex = ""
+# timeout   = 600
+
+# ---- tools/match (matching waves) ----------------------------------------------------
+# Compilers default to the [tool.build] table above; set only what differs. Full key list
+# with a worked example: tools/match/ps2project.match.example.toml and tools/match/README.md.
+
+# [tool.match]
+# scratch           = "build/match"            # ignored scratch tree
+# nearmiss_registry = "docs/NEARMISS.md"
+# nearmiss_floor    = 50.0                     # below this a candidate is reverted to its stub
+# python            = ".venv/bin/python3"      # host interpreter with m2c's dependencies
+# m2c               = "tools/m2c/m2c.py"       # your own m2c checkout (untracked)
+# m2c_target        = "mipsee-mwcc-c"          # mipsee-gcc-c for an ee-gcc-only target
+# m2c_prelude       = "tools/match/m2c_support/prelude.h"   # generated by make_prelude.py
+# permuter_dir      = "tools/permuter"         # your own decomp-permuter checkout (untracked)
+# build_driver      = "tools/decomp/build.py"
+# as                = "mipsel-linux-gnu-as -march=r5900"
+# func_prefix       = "func_"
+# jtbl_prefix       = "jtbl_"
+# code_range        = [0x00000000, 0x00000000] # addresses that are code (jump-table targets)
+#
+# [tool.match.compiler_names]                  # long names written into NEARMISS headers
+# mwcc = ""
+
+# ---- tools/overlay (delete this block if the game has no runtime overlays) -----------
+
+# [overlays]
+# arena_base     = 0x00000000       # REQUIRED by the overlay tools: where every module loads
+# arena_end      = 0x00000000       # loose upper bound (default arena_base + 1 MiB)
+# header_size    = 0x40             # container header (MWo3: 0x40)
+# disc_dir       = "OVERLAY"        # folder on the disc
+# file_glob      = "*.BIN"          # module files inside it
+# extract_dir    = "extract/OVERLAY"
+# default_cflags = "-O4,p -sdatathreshold 4"
+# names          = []               # module names in disc order (default: what was extracted)
+#
+# [overlays.extra_abs_symbols]      # boot-ELF runtime helpers the compiler calls by name
+# fptoui = 0x00000000
+
+# ---- other tool tables --------------------------------------------------------------
+# Each tool folder documents its own keys; add a table only when you start using the tool.
+#   [tool.repack]            tools/repack/README.md      (output root, resizable files, texture presets)
+#   [tool.asset_freshness]   tools/assets/pipeline/README.md
+#   [tool.oracle]            tools/oracle/README.md      (pinned ELF, captures, native build line)
+#   [tool.eefloat]           tools/eefloat/README.md     (recordings, emulator settings used to record)
+#   [tool.test_sweep], [tool.audit_claims], [tool.level_oracle_audit], [tool.unfilled_slots]
+#                            tools/testing/README.md
+#   [tool.worktree_link]     tools/agents/README.md
+#   [tool.record_original_play], [tool.record_guided_run], [tool.load_wait_probe]
+#                            tools/emulator/README.md
+#   [tool.video_compare], [tool.youtube_video]           tools/video/README.md
+# One config mechanism only: tools/common/ps2project.py (tools/common/README.md).

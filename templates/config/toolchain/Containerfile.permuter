@@ -1,0 +1,27 @@
+# The full toolchain image: base image + 32-bit runtime libraries for ee-gcc + the
+# decomp-permuter's dependencies. This is the ONE image the build, the gate and the
+# matching tools use ([container] image in ps2project.toml).
+#
+# Origin: <decomp>/tools/permuter/Containerfile @ 61be81f3 working tree (our own file
+#         inside the untracked decomp-permuter checkout)
+# Status: template (placeholders: <<IMAGE_BASE>>, <<IMAGE_FULL>>)
+# Adapt:  the tags. Build it after the base image:
+#           container build -t <<IMAGE_FULL>> -f Containerfile.permuter .
+#
+# Why each package:
+#   libc6:i386             the ee-gcc cc1 / as binaries are dynamically linked 32-bit
+#                          Linux programs; qemu-i386 finds their loader and libc under
+#                          QEMU_LD_PREFIX=/ once the i386 multiarch libc is installed
+#   python3-toml, python3-levenshtein, python3-pycparser, cpp, gcc
+#                          decomp-permuter (it preprocesses base.c with the host cpp)
+#   the objdump symlink    decomp-permuter looks for a big-endian-named MIPS objdump;
+#                          the little-endian one disassembles EE objects
+FROM <<IMAGE_BASE>>:latest
+ENV DEBIAN_FRONTEND=noninteractive
+RUN dpkg --add-architecture i386 \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      python3-toml python3-levenshtein python3-pycparser cpp gcc \
+      libc6:i386 \
+ && ln -sf /usr/bin/mipsel-linux-gnu-objdump /usr/local/bin/mips-linux-gnu-objdump \
+ && rm -rf /var/lib/apt/lists/*

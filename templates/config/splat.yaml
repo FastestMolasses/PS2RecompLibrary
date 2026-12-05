@@ -1,0 +1,80 @@
+# splat configuration TEMPLATE for a PS2 boot ELF (matching decompilation).
+#
+# Copy to config/<boot ELF name>.yaml and replace every <PLACEHOLDER>. The structure and
+# options are the ones that mattered on a fully stripped CodeWarrior ELF (no DWARF, empty
+# .symtab, one unnamed PROGBITS blob). Nothing here is disc content; the ELF itself is
+# supplied locally by each user and is git-ignored.
+#
+# Run it through the build driver, which also re-applies the assembler fixups:
+#     .venv/bin/python tools/decomp/build.py setup
+# (run splat as `python -m splat split <yaml>`, never through a stale venv launcher).
+
+name: "<GAME TITLE> (<SERIAL>)"
+sha1: <SHA1 OF THE BOOT ELF>          # splat refuses a different build: keep it
+
+options:
+  platform: ps2
+  basename: <BOOT ELF NAME>
+  # base_path is relative to this yaml's folder (config/); every other path is then
+  # relative to base_path. ".." = the repo root.
+  base_path: ..
+  target_path: <PATH TO THE USER'S BOOT ELF>      # = [paths] original_elf
+
+  # ALL splat output is disassembly of the original -> keep it under the ignored build/
+  # tree, including the asm macros and the auto symbol lists.
+  asm_path: build/asm
+  src_path: src
+  build_path: build
+  ld_script_path: build/<BOOT ELF NAME>.ld
+  generated_asm_macros_directory: build
+  undefined_funcs_auto_path: build/undefined_funcs_auto.txt
+  undefined_syms_auto_path: build/undefined_syms_auto.txt
+
+  compiler: MWCCPS2                   # or EEGCC: what `.comment` says built the GAME code
+  gp_value: <GP>                      # the constant crt0 loads into $gp ([target] gp)
+
+  symbol_addrs_path:
+    - config/symbol_addrs.txt
+
+  # We hand-write C; splat must never scaffold or overwrite source.
+  create_c_files: False
+  # Disassemble everything, data included: the data region becomes a few large units
+  # that the link places like functions, which is what keeps data byte-identical
+  # before any data is split out.
+  disassemble_all: True
+  section_order: [".text", ".data", ".rodata", ".bss"]
+  subalign: 2
+
+segments:
+  # ELF header + program headers (file 0 .. <LOAD OFFSET>).
+  - name: header
+    type: databin
+    start: 0x0
+
+  # The loadable content. For a stripped single-blob ELF there are no file boundaries
+  # to recover: one code segment, one `c` subsegment, functions auto-detected.
+  # The subsegment name ("main/code") decides the output folder
+  # build/asm/matchings/main/code = [paths] asm_code.
+  #   bss_size = PT_LOAD memsz - filesz
+  - name: main
+    type: code
+    start: <LOAD OFFSET>              # file offset of the first PT_LOAD
+    vram: <LOAD VADDR>                # its virtual address; must be where the bytes RUN
+    bss_size: <MEMSZ - FILESZ>
+    subsegments:
+      - [<LOAD OFFSET>, c, main/code]
+
+  # End of the loadable content (non-loaded sections follow).
+  - [<LOAD OFFSET + FILESZ>]
+
+# Notes
+# - An ELF WITH section names or symbols deserves real subsegments (text/data/rodata per
+#   file); this template is the blind case.
+# - Runtime overlay modules get one generated yaml each (tools/overlay/gen_splat_yaml.py):
+#   a databin segment for the container header, a code segment at the payload offset with
+#   a per-module symbol prefix (symbol_name_format: "overlay_<NAME>_$VRAM") because all
+#   modules share one address range. Check the module's vram first: if the loader copies
+#   the header into memory, the payload runs at arena base + header size
+#   (knowledge/decomp/overlays.md, "Get the vram right").
+# - After any change to symbol_addrs.txt: re-run setup, delete .s files of names that no
+#   longer exist, rebuild expected objects (knowledge/decomp/splat_and_symbols.md).

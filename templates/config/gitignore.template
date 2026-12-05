@@ -1,0 +1,108 @@
+# .gitignore TEMPLATE for a PS2 matching-decomp repository. Copy to <repo>/.gitignore
+# and adapt the "disc filesystem" block to your game's folder names.
+#
+# Policy (the ignore file is the safety net, not the policy): the repository holds only
+# your own code, build scripts and tooling. The disc, the boot ELF, disassembly of the
+# original, extracted assets, captures and every toolchain binary stay local. Add a
+# pattern here BEFORE a new kind of disc-derived artifact first appears.
+# Before every commit: check the staged list for disc-derived files and run the
+# no-disassembly check (tools/agents/check_no_disassembly.py --staged).
+
+# === Disc-derived material: NEVER commit ===
+*.iso
+*.ISO
+iso/
+disc/
+extract/
+dump/
+scratch/
+
+# Boot executable (every regional serial prefix) and any ELF
+SLUS_*
+SLES_*
+SCUS_*
+SCES_*
+SCPS_*
+SLPS_*
+SLPM_*
+SCAJ_*
+SLKA_*
+*.elf
+# ...but build configs named after the serial ARE committed (they are our text):
+!S???_*.yaml
+!S???_*.lcf
+
+# Disc filesystem of THIS game (replace with your disc's top-level names)
+SYSTEM.CNF
+# DATA/
+# IRX/
+# MOVIE/
+# OVERLAY/
+# !tools/overlay/        # un-ignore our own tool folder if a disc folder shares its name
+
+# Raw binary / asset dumps pulled off the disc
+*.bin
+*.BIN
+*.dat
+*.DAT
+*.irx
+*.IRX
+*.pss
+*.PSS
+*.vag
+*.VAG
+
+# Emulator state: save states, memory cards, GS dumps, RAM dumps
+*.p2s
+*.ps2
+*.gs
+*.gs.xz
+*.ram
+
+# Extracted or converted assets
+assets/
+textures/
+models/
+wav/
+voice/
+music/
+
+# === Original-binary disassembly and objects produced locally ===
+asm/
+*.s
+*.s.orig
+expected/
+*.o
+# (If the project ever owns hand-written assembly, un-ignore that one folder explicitly.)
+
+# === Toolchain binaries: not ours to redistribute ===
+*.exe
+*.dll
+tools/mwcc*/
+tools/wibo*/
+tools/bin/
+# Third-party source trees used as separate tools stay out; our own thin wrappers are tracked.
+tools/m2c/
+tools/permuter/*
+!tools/permuter/*.sh
+tools/eegcc/*
+!tools/eegcc/*.sh
+
+# === Build trees ===
+# build/ holds splat output, compiled and expected objects, link objects, overlay
+# builds, captures and scratch: all disc-derived or generated.
+build/
+elf/
+.splache/
+
+# Generated linker scripts are our text and MAY be committed (config/*.lcf,
+# config/overlays/*.lds); decide once and keep it consistent.
+
+# === Local environment and scratch ===
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+*.tmp
+/debug_*

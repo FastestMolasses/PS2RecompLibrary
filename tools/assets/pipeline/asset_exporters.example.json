@@ -1,0 +1,27 @@
+{
+ "what": "Example step map for asset_freshness.py (made-up steps; schema only). Origin: schema of <port>/tools/asset_exporters.json @ aaa50ba1, which lists 195 real steps. Status: generic (schema).",
+ "steps": {
+  "startup_audio": {
+   "cmd": ["python3", "tools/export_startup_audio.py", "--decomp-root", "../decomp"],
+   "outputs": [
+    "assets/startup_audio/provenance.json",
+    "assets/startup_audio/sample_00.wav",
+    "assets/startup_audio/startup_audio.txt"
+   ]
+  },
+  "level_world_textures_area01": {
+   "cmd": ["python3", "tools/export_level_world_textures.py", "--area", "1"],
+   "outputs": [
+    "assets/area01/world_textures.bin",
+    "assets/area01/world_textures.json"
+   ]
+  },
+  "player_texture_variants_area01": {
+   "cmd": ["python3", "tools/export_player_texture_variants.py", "--area", "1"],
+   "outputs": [
+    "assets/area01/world_textures.bin",
+    "assets/area01/world_textures.json"
+   ]
+  }
+ }
+}

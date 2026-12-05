@@ -1,0 +1,20 @@
+{
+  "schema": "pcsx2-agent-profile/1",
+  "name": "<GAME> (every address here is a placeholder; measure each one and replace it)",
+  "serial": "<SERIAL>",
+  "tick": { "pc": "0x00100000", "cpu": "ee" },
+  "memory": {
+    "loop_counter":  { "addr": "0x00200000", "len": 4, "note": "u32 the game adds 1 to once per main-loop pass" },
+    "vsync_counter": { "addr": "0x00200004", "len": 4, "note": "u32 the game's vertical-blank handler counts (optional)" },
+    "pad":           { "addr": "0x00200010", "len": 2, "note": "button word the game stores after reading the pad" },
+    "rng":           { "addr": "0x00200020", "len": 4, "note": "state of the game's random number generator (optional)" },
+    "frame_index":   { "addr": "0x00200030", "len": 1, "note": "project's own name: which buffer the game builds this pass (optional; pixel work)" },
+    "field":         { "addr": "0x00200034", "len": 1, "note": "project's own name: the GS field bit as the game sampled it (optional; pixel work)" }
+  },
+  "pad": { "port": 0, "latency_ticks": 2, "memory": "pad" },
+  "symbols": [],
+  "extra": {
+    "state_prefix": "<SERIAL>",
+    "note": "keys here belong to your project; the emulator fork's tools ignore them"
+  }
+}

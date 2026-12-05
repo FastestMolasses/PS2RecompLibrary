@@ -1,0 +1,208 @@
+# Sync log
+
+One entry per transfer from a source project into the library, newest first.
+Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
+
+## 2026-12-05 — the general fork after its first upstream update
+
+- **Range:** fork docs `501169d49..b19e85225` (branch `agent-debug`: the fork's layer
+  rebased from PCSX2 v2.9.114 onto v2.9.217, then six more commits: one engine
+  adaptation, the dependency script, docs for the new base, the roadmap, the project's
+  own README, and thirteen newcomer gaps closed in the docs).
+- **Transferred:** `knowledge/emulator/debug_fork.md` section 12: branch layout
+  (`agent-debug`, `base/v2.9.114`, `master`), the test table on both bases, the owner's
+  decisions (name `pcsx2-agent`, configured commit identity, licence split) and what is
+  still open, and "What the upstream update taught" (a conflict-free rebase that still
+  did not compile; four save-state version bumps and why every older state is refused;
+  emulation changes that no state conversion undoes; the dependency script moving under
+  a wrapper; keep the old build and a branch at the old base first). Cross-version state
+  loading is on the fork's roadmap; the owner deferred it.
+- **Read and left out:** the fork's setup details (virtualenv location, the lock and BIOS
+  variables in the MCP registration examples, BIOS folder contents, disk footprint):
+  they are the fork's own docs' job, and the library points at them rather than
+  repeating them.
+- **Also this pass:** `tools/sync_sources.py` matches citations per repository through
+  each doc's Sources list, lists changed files that the library only mentions, and
+  `mark` refuses while a copy in section 1 is not done.
+
+## 2026-12-05 — fork sync: the general emulator fork replaces the game-named one
+
+- **Ranges:** fork docs: the earlier game-named checkout at `795c93dac` -> the **general
+  fork** (a separate local checkout, branch `agent-debug`: upstream PCSX2 plus six
+  commits), marked at `501169d49`. The coordinator's brief named `049384aa2`; while this
+  sync ran, another session rebased the six commits from upstream v2.9.114 onto
+  v2.9.217, which made `501169d49` the branch tip. `AGENTS.md` and the whole `agent/`
+  tree are identical in the two (`git diff`), so the mark is the commit that is on the
+  branch. The docs that had uncommitted edits in that checkout at the time
+  (`DETERMINISM`, `IMPLEMENTATION`, `PROTOCOL_V1`, `UPSTREAM_SYNC`) were not read from
+  the working tree; their next commit is a normal next sync.
+  Decomp `edcd99d9..da02d6d2` (`feccce04`: sources rule, SPU2 roadmap row; `da02d6d2`:
+  the general fork recorded, the migration path) and port `c0bbc187..a5c94ce1` (sources
+  rule, the SPU2 core stage as a finish-line row) are **absorbed**: their content was
+  already applied in the previous entry from the coordinator's brief, and this entry
+  covers the fork migration notes.
+- **What changed in the fork, for a client** (no old names kept as aliases): folder
+  `extermination/` -> `agent/` (client `agent/python/pcsx2dbg`, MCP server, tests, docs
+  `agent/docs/*.md`, entry `AGENTS.md`); client variables `PCSX2_FORK_*` ->
+  `PCSX2_AGENT_*` (and new `_PROFILE`, `_ISO`, `_PROTECTED`, `_DISPLAY`,
+  `_SIGN_IDENTITY`; the repository-pointing variable removed); no built-in BIOS folder
+  (required), base ini optional (a minimal one is generated), run lock and scratch
+  default to the temp folder; game knowledge in a per-game **profile** (JSON,
+  `pcsx2-agent-profile/1`); server name `pcsx2-agentdebug`; 59 MCP tools (new
+  `pcsx2_profile`; `pcsx2_symbols build` takes `sources`; `pcsx2_launch` takes
+  `profile`, `bios_dir`, `ini`, `app`, `visible`, `lock`); client:
+  `launcher.protected_dirs()`, `symbols.convert()`, `profile.Profile`,
+  `LaunchConfig.visible`, `launcher.default_app()`; licences: emulator and engine
+  GPL-3, `agent/` MIT.
+- **Docs:** `knowledge/emulator/debug_fork.md` brought in line as a whole (layout and
+  entry docs, the environment table, the profile and how to find its values, 59 tools,
+  build notes pointing at the fork's `BUILD.md`, known gaps, the licence split in the
+  firewall section, section 12: prepared locally and tested, not published, the owner's
+  open decisions; new section 13, the lesson). `session_safety.md` (one lock path for
+  every tool, the reaper deletes scratch with captures, closed sessions leave scratch,
+  Linux/Windows launch as the fork describes it), `capture_recipes.md` (new section 17:
+  working around the fork's known gaps), `determinism_and_replay.md` (the base ini and
+  the one-port input log as replay dependencies), `human_takes.md`, `ai_guided_play.md`,
+  `what_paid_off.md` (the cost of generalizing, the lesson), `next_project_plan.md`,
+  `legal_and_safety_rules.md`, `pitfalls.md` (four rows), `START_HERE.md`,
+  `PLATFORMS.md` (the two emulator rows), `PROVENANCE.md`, `AUTHORING_RULES.md` (where
+  the fork docs are read from now), `INDEX.md` (descriptions; every line count
+  refreshed, 30 were stale), the skills `ps2-capture-original`, `ps2-new-project`,
+  `ps2-library-sync`, the project templates (`CLAUDE.decomp.md`, `CLAUDE.port.md`), the
+  capture and guided-play briefs, the orchestrator skill template.
+- **Config:** `[emulator]` in `templates/config/ps2project.toml` and in
+  `examples/extermination.ps2project.toml` now carries `fork_repo`, `fork_python`,
+  `fork_app`, `bios_dir`, `ini`, `profile`, `run_lock`. The game's addresses live in the
+  profile, which is authoritative; the old address keys are a fallback and must agree
+  when both exist. New `templates/config/pcsx2-agent-profile.json` (placeholder
+  addresses), scaffolded into `config/` by `tools/new_project.py`.
+  `tools/common/ps2project.py` reads the profile without the fork.
+- **Tools adapted to the general fork's client** (each call compared with the client's
+  signatures; **none run against an emulator**): `tools/emulator/pcsx2_session.py`
+  (client location, variables, the lock exported as `PCSX2_AGENT_LOCK`, BIOS folder and
+  ini passed, addresses from the profile, the server-name check, scratch under a
+  `pcsx2-agent*` name), `record_original_play.py`, `record_guided_run.py`, three more
+  `Session(...)` sites (`tools/iop/record_drive_replay_guided.py`,
+  `tools/testing/census/game_census.py`,
+  `tools/emulator/port_side_reference/take_clock.py`), `tools/video/videocfg.py`,
+  `tools/video/video_compare/ps2_fork.py`, three reference tools' client paths
+  (`tools/audio/iop_tick_align.py`, `compare_sound_ticks.py`,
+  `tools/gs/fork_pixel_refs.py`); header notes on `fork_states.py`, `route_capture.py`,
+  `load_wait_probe.py`, `guided_take_probe.py`, `test_pcsx2_session_fork.py`,
+  `tools/gs/gs_emu.py`; the READMEs of `tools/emulator`, `tools/video`, `tools/common`.
+  Run without an emulator: `py_compile`; the driver's unit checks (4/4); a scaffold into
+  a scratch folder; imports and launch-configuration construction with the fork's
+  client on the path; the 14-module import and `record_guided_run.py selftest` against a
+  scratch copy of the example config.
+- **Copies refreshed:** `tools/audio/spu2_stage_measure.py`, `spu2_stage_state.py`
+  (port `a5c94ce1`: one comment line each, naming a source-doc section; the library
+  copies point at `knowledge/ps2/spu2_audio.md` section 7 instead).
+- **Leftovers from the previous pass:** seven Sources lists and one table row name the
+  project memory note `sony-manuals-allowed` (it replaced `no-leaked-docs`); the line
+  above about this library's `CLAUDE.md` is corrected; `UPDATING.md` and the
+  `ps2-library-sync` skill describe the report as the tool produces it.
+- **Tool fix made during this sync:** `tools/sync_sources.py` section 3 watched a source
+  only under the usual folders (`docs/`, `tools/`, ...) even when the source has an
+  `only` list, so a new doc under the fork's `agent/docs/` would never have been listed.
+  A source with an `only` list is now watched through that list. Fork Sources bullets
+  were rewritten with one full path per doc (a brace list such as `docs/{A,B}.md` is
+  invisible to the matcher).
+- **Read and left out:** the fork's `API.md`, `PROTOCOL_V1.md`, `FORMATS.md` (command
+  and file-format reference: read there when needed), `IMPLEMENTATION.md` and
+  `UPSTREAM_SYNC.md` (the emulator's inside: fork work only), `PERFORMANCE.md` (its
+  numbers are the ones already in `debug_fork.md` section 8). The fork's emulator source
+  was not opened. The decomp's `config/pcsx2-agent-profile.json` (one game's values;
+  the example config names it and keeps the same values as its fallback keys).
+- **Not verified:** the adapted drivers against a running emulator; the example
+  config's `bios_dir` and `ini` values against the source project's own migration;
+  anything on the rebased fork tree (the test results in `debug_fork.md` section 12
+  belong to the tree before the rebase).
+
+## 2026-12-05 — first sync: the end-of-project audit, the port-recorded run video, two owner decisions
+
+- **Ranges:** decomp `61be81f3..edcd99d9` (6 commits), port `aaa50ba1..c0bbc187` (2
+  commits). The fork was not synced (a new copy of it was being prepared). Two follow-up
+  commits that carry the owner decisions below (decomp `feccce04`, port `a5c94ce1`)
+  appeared during the sync and are **not** marked; their content was applied from the
+  coordinator's brief.
+- **Copies refreshed (53 copies' Origin lines bumped).** Most tool fixes of decomp `0183ab84`
+  had been ported from this library, so only the commit moved. Ported here by hand:
+  `link.py` (a short link fails; a longer one only with zero extra bytes),
+  `compile_overlay_src.py` (marker on the first non-empty line), `fork_states.py`
+  (relative fork path in the manifest), `timeline.py` (two locals), the retirement of
+  `integrate.py` / `process_wave.py` (they exit with a pointer), one integrator test and
+  two gate tests, comment corrections in `build.py`, `fill_unmatched.py`,
+  `repack_iso.py` and five emulator/overlay tools, the audit-stamp default of
+  `audit_claims.py` (today's date), and the corrected wall text in ten workflow prompts.
+  The port's nine comment-only header corrections were applied to `runtime/`.
+  `knowledge/decomp/playbook.md` (a whole-file copy) was refreshed.
+- **New files:** `tools/video/youtube_video/port_run.py` (reference) and
+  `port_compare.py` (needs-config): the run video recorded from the native port;
+  `compose.py` / `fields.py` read its archives. `tools/gs/vu1_vm.py` (reference; see the
+  first decision below).
+- **Docs:** stale statements the sources corrected were corrected here where the
+  library repeated them (toolchain image architecture, the SDK/game compiler boundary,
+  the VU0 inline-statement count, the MCP tool count, pad latency as one fact, the
+  string-naming pass, the restored idiom catalogue, the last recorded gate count, the
+  stub-marker copies); `knowledge/lessons/open_questions.md` section 3 says per row
+  what the audit fixed and what is still open; `knowledge/agents/docs_system.md`
+  section 9 records how the audit was run and the categories of what goes stale;
+  `knowledge/emulator/video_compare.md` sections 3.7 and 3.8 cover the port recording
+  and the difference map.
+- **Removed:** `examples/extermination_source_corrections.md` (the stale-statement list;
+  the sources fixed it, the owner asked for its removal).
+- **Owner decision 1 (2026-12-05): console SDK manuals are a permitted source.** The
+  earlier rule against them was an agent's inference, never the owner's; it is
+  withdrawn. `AUTHORING_RULES.md`, `PROVENANCE.md` ("Provenance notes"), the legal and
+  agent-process docs, every brief template, both project instruction templates and the
+  orchestrator skill template carry the new wording; `tools/gs/gs_conformance.py` cites
+  the GS manual again; `tools/gs/vu1_vm.py` was added; the SPU2 core stage is recorded
+  as open work, with the history of its removal (`knowledge/ps2/spu2_audio.md`
+  section 7); the lesson is in `knowledge/lessons/time_sinks.md` section 11 and
+  `knowledge/agents/pitfalls.md`.
+- **Owner decision 2 (2026-12-05): a former long-term goal of the source project is
+  dropped** and is no longer named anywhere in this library (three passages reworded,
+  one template placeholder made neutral). The cleanliness rules stay, justified by
+  legality and by keeping the work shareable.
+- **Left for the owner or the coordinator at the time, fixed since:** the rule line in
+  this library's own `CLAUDE.md` still had the old wording when this sync ended (the
+  syncing agent does not change an instruction file's rules on a relayed decision). The
+  coordinator corrected it afterwards: `CLAUDE.md` now carries the "Sources" rule that
+  permits console SDK manuals.
+- **Read and left out:** `tools/youtube_video/diffmap.py` and `diffmap_known.json` (the
+  known list is one game's residuals; the method is in `video_compare.md` 3.8); the
+  restored `docs/fanout/MATCHING_IDIOMS.md` (already distilled into
+  `knowledge/compilers/`); `CURIOSITIES.md`, `HANDOFF*.md` and per-area port docs
+  (game state); the fork.
+- **Still open in the sources at these commits:** the stale lead paragraph and the
+  "visible play" rule of `docs/FULL_RUN_PLAN.md`; the "queue-depth" header comment of
+  one byte-matched movie function.
+- **Tool and procedure fixes made during this sync:** `tools/sync_sources.py` (a report
+  written into the library no longer counts as a citing doc; section 1 marks finished
+  rows; unreadable `Origin:` lines are listed; three multi-file Origin headers were
+  rewritten one per line), `UPDATING.md` (pin `--to`; diff against the copy first).
+
+## 2026-12-05 — initial distillation
+
+- **Ranges:** decomp up to `61be81f3`, port up to `aaa50ba1`, emulator fork docs up to
+  `795c93dac`, project memory as of this date.
+- **Transferred:** everything in this library (see [PROVENANCE.md](PROVENANCE.md) and
+  [INDEX.md](INDEX.md)). Ten domain passes: mwccps2, ee-gcc + toolchain + waves,
+  build/link/overlays, emulator, fidelity + oracle + floats, graphics + platforms,
+  audio + services + architecture, assets, agent process, retrospective.
+- **State of the source project at this point:** the whole game plays in the port
+  against recordings; launcher, Windows/Linux platform layers, performance work and
+  fixes from the user's thorough run were still ahead. Those are the expected next
+  syncs ([UPDATING.md](UPDATING.md) lists where each lands).
+- **Read and left out:** per-area and per-level docs (game-specific), route and
+  recording contents, asset format field tables, game captions, uncommitted work in the
+  decomp tree (`tools/youtube_video` edits in progress in another session), the fork's
+  source, `build/` scratch except the agent kit the largest matching wave ran on
+  (re-typed into `tools/match/wavekit/`).
+- **Not preserved anywhere:** the probe scripts that settled the UV-sprite row/column
+  rules lived only in an ignored `build/` folder; their rules and evidence are in
+  `knowledge/ps2/gs_exact.md`.
+- **Found while distilling:** about 80 stale or contradictory statements in the source
+  docs and tools. The list was handed to the source project, which fixed them (next
+  entry); the list file was then removed from this library at the owner's request.
+  The categories are kept in `knowledge/agents/docs_system.md` section 9.

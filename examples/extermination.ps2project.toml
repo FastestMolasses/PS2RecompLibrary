@@ -1,0 +1,317 @@
+# Worked example of ps2project.toml: the values the Extermination project used.
+# These are facts about a build (identifiers, hashes, addresses), not disc content.
+# Copy templates/config/ps2project.toml for a new game and fill it the same way.
+
+[target]
+name          = "Extermination"
+serial        = "SCUS-97112"
+region        = "NTSC-U"
+boot_elf_name = "SCUS_971.12"
+boot_elf_sha1 = "2cca045edce7db2af2c865bd80b46f79661608f0"
+boot_elf_size = 1532624
+load_vaddr    = 0x00100000      # the single LOAD segment
+load_offset   = 0x300           # its file offset in the original ELF
+load_filesz   = 0x175b00
+load_memsz    = 0x00723500
+entry         = 0x00100008
+gp            = 0x0027D370
+overlay_vaddr = 0x00823500      # runtime overlay arena (modules in OVERLAY/ on disc)
+game_code_start = 0x00130000    # below: SDK/libc/crt0 (ee-gcc); above: game code (mwcc)
+has_dwarf     = false
+has_symtab    = false
+
+[compilers]
+# What `.comment` said, and what actually reproduces the bytes.
+original      = "MW MIPS C Compiler (2.3.1.01), PlayStation2"
+default       = "mwccps2-2.3-991202"
+per_file      = ["mwccps2-2.3.3", "mwccps2-2.4", "mwccps2-3.0", "eegcc-2.9-991111-01"]
+directive     = "// COMPILER:"   # first-lines directive that routes one file
+sdk           = "eegcc-2.9-991111-01"
+
+[paths]
+iso           = "iso/game.iso"            # user-supplied, ignored by git
+boot_elf      = "elf/SCUS_971.12.elf"     # the relinked ELF (byte-identical load segment), ignored
+original_elf  = "config/SCUS_971.12"      # the user's own boot ELF, extracted locally, ignored
+rebuilt_elf   = "elf/SCUS_971.12.elf"     # what tools/decomp/link.py writes, ignored
+rebuilt_iso   = "Extermination-rebuilt.iso"  # a COPY of the user's ISO for repack tests, ignored
+src           = "src"
+asm           = "build/asm"               # splat output, ignored
+asm_code      = "build/asm/matchings/main/code"   # one .s per function (segment "main")
+build         = "build"
+obj           = "build/obj"
+expected      = "build/expected"
+config        = "config"
+symbol_addrs  = "config/symbol_addrs.txt"
+splat_yaml    = "config/SCUS_971.12.yaml"
+linker_script = "config/SCUS_971.12.lcf"
+docs          = "docs"
+functions_csv = "docs/FUNCTIONS.csv"
+references    = "build/startup-reference"  # original captures = oracle inputs, never deleted
+
+[emulator]
+# The debugging fork (a separate GPL tool). Written in the GENERAL fork's layout
+# (checkout `pcsx2-agent`, branch `agent-debug`): that is what the library tools read.
+# History: when this example was written the project still ran on the fork's earlier,
+# game-named checkout (`../pcsx2-fork`, branch `extermination-mcp`, client folder
+# `extermination/python`, variables `PCSX2_FORK_*`); moving its tools to the general
+# fork was on the project's roadmap. Its profile in the new format is the decomp's
+# `config/pcsx2-agent-profile.json`.
+kind          = "pcsx2-agent"
+fork_repo     = "../pcsx2-agent"                                # env PS2_PCSX2_FORK_REPO wins
+fork_python   = "../pcsx2-agent/agent/python"                   # folder holding the fork's `pcsx2dbg` package
+fork_app      = "../pcsx2-agent/build-x64/pcsx2-qt/PCSX2.app"   # env PCSX2_AGENT_APP wins
+# bios_dir / ini: the read-only copies the project's legacy backend already used (this
+# library's pcsx2_session.py reads the same two for `--emulator legacy`). Not confirmed
+# against the project's own migration, which sets its real values.
+bios_dir      = "build/startup-reference/portable-data/bios"    # the user's own BIOS dump, read-only (env PCSX2_AGENT_BIOS_DIR wins)
+ini           = "build/startup-reference/inis/PCSX2.ini"        # the base ini the captures used (env PCSX2_AGENT_INI wins)
+profile       = "config/pcsx2-agent-profile.json"               # the game's profile, schema pcsx2-agent-profile/1
+run_lock      = "build/.pcsx2.lock"        # the project's one run lock; tools export it as PCSX2_AGENT_LOCK
+vsync_hz      = 59.94           # NTSC; 50 for PAL
+state_prefix  = "SCUS-97112 (0AE679AF)"       # PCSX2 state file prefix: serial + disc CRC
+iso           = "Extermination-rebuilt.iso"   # the image sessions boot (default: [paths] iso)
+elf           = "config/SCUS_971.12"          # passed as -elf on a state load (default: [paths] boot_elf)
+fork_states   = "build/startup-reference/fork-states"           # states the fork saved + manifest.json
+session_logs  = "build/pcsx2_session"
+legacy_app    = "build/startup-reference/PCSX2.app/Contents/MacOS/PCSX2"   # stock PCSX2 (retired in the origin)
+legacy_sstates = "build/startup-reference/portable-data/sstates"
+# Game addresses. The PROFILE is authoritative; these are the same values, kept here as
+# the worked example (the profile file is in the decomp repo, not in this library) and as
+# the fallback the tools read when a project has no profile. With both present the tools
+# stop if a value differs.
+#   profile key                [emulator] key
+loop_top      = 0x001AAF28      # tick.pc: main-loop top = the frame boundary (the fork's tick PC)
+frame_counter = 0x70003B64      # memory.loop_counter: main-loop counter (scratchpad), +1 per iteration
+vsync_counter = 0x00810E90      # memory.vsync_counter: the game's own vsync count (optional)
+pad_block     = 0x00810E70      # memory.pad: where the game's pad state lands
+pad_latency   = 2               # pad.latency_ticks: frames from input to that block
+frame_index   = 0x00810E80      # memory.frame_index (project's name): drawing-buffer selector byte, flips once per iteration
+field         = 0x00810E88      # memory.field (project's name): GS CSR FIELD as the game's vsync handler sampled it
+
+[container]
+runtime       = "container"                # Apple `container`; docker works the same
+image         = "exterm-permuter"          # Linux image for the host arch (arm64); wibo + the x86
+                                           # compilers run under qemu-user inside it
+
+# ---- decomp build / link / verify pipeline (tools/decomp) ------------------------
+
+[tool.build]
+default_cflags       = "-O4,p"                       # mwccmips 2.3-991202
+runner               = "qemu-i386 tools/bin/wibo32"  # runs the Windows compilers
+default_compiler_exe = "tools/mwccps2/mwccmips.exe"
+eegcc_script         = "tools/eegcc/ee-compile.sh"
+eegcc_tree           = "tools/eegcc/ee-gcc2.9-991111-01"
+eegcc_alt_as_tree    = "tools/eegcc/ee-gcc2.96"      # used by files with // EEGCC_AS: 2.96
+# splat invented these symbols for plain immediates; the expected objects undo it.
+asm_literal_fixups = [
+  ["%hi(D_FFFFFF)", "0x100"], ["%lo(D_FFFFFF)", "-1"],
+  ["%hi(D_FFFFF)", "0x10"],   ["%lo(D_FFFFF)", "-1"],
+  ["%hi(D_FFFF)", "0x1"],     ["%lo(D_FFFF)", "-1"],
+  ["%lo(D_20000010)", "0x10"], ["%lo(D_20000020)", "0x20"], ["%lo(D_20000050)", "0x50"],
+  ["%lo(D_20000400)", "0x400"], ["%lo(D_20000800)", "0x800"],
+]
+# scratchpad words the C names as externs in every file that mentions them
+literal_extern_addrs = [
+  "0x70003B6C", "0x70003B8D", "0x700031D4", "0x70003A20", "0x70003A24", "0x70003B68",
+  "0x70003B74", "0x70003B76", "0x70003B78", "0x70003B7C", "0x70003B7E", "0x70003B84",
+  "0x70003B86", "0x70003B8A", "0x70003B8F", "0x70003B91", "0x70003B92",
+]
+
+[tool.build.compiler_exes]                           # "// COMPILER: <key>"
+mwcc233 = "tools/mwccps2-233/mwccps2.exe"
+mwcc24  = "tools/mwccps2-24/mwccps2.exe"
+mwcc30  = "tools/mwccps2-30/mwccps2.exe"
+mwcc301 = "tools/mwccps2-301/mwccps2.exe"
+
+[tool.build.libcalls]                                # ee-gcc soft-float runtime, by name
+dpadd = 0x00126EC8
+dpsub = 0x00126F20
+dpmul = 0x00126F88
+dpdiv = 0x00127230
+dpcmp = 0x001274B0
+litodp = 0x00127500
+dptoli = 0x001275B8
+
+[tool.link]
+title        = "Extermination (SCUS-97112, PS2, Metrowerks CodeWarrior mwccps2 2.3.1.01)"
+linker       = ["qemu-i386", "tools/bin/wibo32", "tools/mwccps2/mwldmips.exe"]
+linker_flags = ["-map", "-nostdlib", "-m", "_start", "-nodead"]
+stack         = "0x01F00000"
+stack_size    = "0x00080000"
+heap_size     = "-1"
+align_segment = "0x80"
+memory_regions = [["overlay_arena", "RWX", 0x00823500]]   # placeholder region, never filled
+
+[tool.link.extra_abs_symbols]                        # low-memory kernel entry points the code jumps to
+func_00000008 = 0x00000008
+func_0000000C = 0x0000000C
+func_00000010 = 0x00000010
+func_00000014 = 0x00000014
+func_0000001C = 0x0000001C
+func_00000804 = 0x00000804
+func_0C000004 = 0x0C000004
+
+[tool.fill_unmatched]
+# What was left on the hand lists at the end of the project; every entry links from
+# the original assembly whatever its C scores.
+cross_label_funcs    = ["func_00140004", "func_001C0004", "func_001C2FF0", "func_00200004", "func_00201000"]
+gprel_force_asm      = ["bone_root_pulse", "func_001DF180", "func_001E7D20", "func_001FD950", "func_00206BF0"]
+size_drift_force_asm = [
+  "func_001046C0", "func_0010C0C8", "func_0010C290", "func_0010C2F8", "func_0010C360",
+  "func_0010C3C8", "func_001A4D10", "func_001CF470", "func_00103380", "func_001FC9B0",
+]
+
+[tool.fill_unmatched.weaken_symbols]
+func_00271DF8 = ["D_00275670"]   # a data unit defines a label that a C file also declares
+
+[tool.rodata_pin.explicit_symbol_pins.sub_image_buffer_needs_to_be_aligned]
+"keep.3" = 0x0026B650            # unreferenced kept table = the head of an original jump table
+
+[tool.reconcile_functions_csv.merged_tails]          # splat split pairs merged: tail = head
+func_00140004 = "func_0013F770"
+func_00180004 = "func_00180000"
+func_001C0004 = "func_001BFFD0"
+func_001C2FF0 = "func_001C2770"
+func_00200004 = "func_001FFCD0"
+func_00201000 = "func_00200A40"
+
+[tool.repack_iso]
+keep_sections = ["main", ".reginfo"]
+
+[tool.build_audit]
+roots     = ["build", "../extermination-port/build"]
+protected = ["build/startup-reference", "build/fork_refs", "build/s87", "build/.pcsx2.lock"]
+
+[tool.name_vtables_overlays]
+dispatcher = "func_001E7780"     # the boot function that calls into the overlay arena
+
+[tool.verify_all]
+match_floor = 95.0
+strict      = false              # Extermination ran non-strict; a new project should set true
+
+# Extermination's three asset stages (the gate had six stages in all):
+[[tool.verify_all.stage]]
+name     = "gltf"                # export a sample model; a strict glTF parser must accept it
+cmd      = ["{python}", "tools/export_gltf.py", "--mesh", "extract/chunk21/f17_id8f.bin",
+            "--skel", "extract/chunk05/f04_id71.bin", "--out", "scratch/verify_player.glb"]
+requires = ["extract/chunk21/f17_id8f.bin", "extract/chunk05/f04_id71.bin"]
+
+[[tool.verify_all.stage]]
+name     = "selftest"            # pure-Python animation decoder self-test
+cmd      = ["{python}", "tools/anim_decoder.py", "--selftest"]
+requires = ["tools/anim_decoder.py"]
+
+# The sixth stage ("gs-offset": two independent derivations of the GS memory base in an
+# emulator save state must agree) was a Python function inside verify_all; as a config
+# stage it would be a small script of its own.
+
+# ---- runtime overlays (tools/overlay) -----------------------------------------------
+
+[overlays]
+arena_base     = 0x00823500
+arena_end      = 0x00900000
+header_size    = 0x40            # MWo3 header; loaded first, so code runs at link + 0x40
+disc_dir       = "OVERLAY"
+file_glob      = "AREA*.BIN"
+extract_dir    = "extract/OVERLAY"
+default_cflags = "-O4,p -sdatathreshold 4"
+names = ["AREA00", "AREA01", "AREA02", "AREA03", "AREA04", "AREA06", "AREA07", "AREA08",
+         "AREA11", "AREA13", "AREA14", "AREA15", "AREA16", "AREA17", "AREA18", "AREA19",
+         "AREA20", "AREA21", "AREA22"]
+
+[overlays.extra_abs_symbols]
+fptoui = 0x001281C0              # CodeWarrior float -> unsigned helper in the boot ELF
+
+# ---- the original in the emulator: recorders and probes (tools/emulator) ---------------
+
+[tool.record_original_play]
+out            = "build/human_play"            # recordings: never deleted by cleanup
+title_state    = "build/startup-reference/fork-states/slot01_title/state.p2s"
+beat_glob      = "build/fork_refs/levels-recordings-*/s87/route_*/{name}_*/state.p2s"
+emrec          = true                          # write take.rec (the port's EMREC recording)
+compare_fields = ["pad", "pos"]
+spans = [                                      # per game tick (rows.tbl)
+  { name = "pad",     addr = 0x00810E70, len = 32 },   # the processed pad block
+  { name = "pos",     addr = 0x00810350, len = 12 },   # player position
+  { name = "counter", addr = 0x70003B64, len = 4 },    # main-loop counter
+  { name = "area",    addr = 0x00810700, len = 4 },    # area, sub, entry
+  { name = "bd8",     addr = 0x00275BD8, len = 4 },    # load gate
+  { name = "spad",    addr = 0x70003B8C, len = 4 },    # scratchpad selectors
+  { name = "task0",   addr = 0x0028A750, len = 16 },   # first task record
+  { name = "yaw",     addr = 0x00810374, len = 4 },
+  { name = "rand",    addr = 0x002426C8, len = 4 },    # rand() state
+  { name = "clock",   addr = 0x70003B68, len = 4 },    # world clock
+]
+movie_spans = [ { name = "movie", addr = 0x00821058, len = 4 } ]   # per vsync: the blocking movie's flag
+
+[tool.record_guided_run]
+out              = "build/guided_play"         # the kept chain: never deleted by cleanup
+scout            = "build/guided_scout"
+timeline_scratch = "build/guided_timeline"
+plan             = "docs/FULL_RUN_PLAN.md"
+forbidden        = ["../extermination-port/build/takes", "../port-guided/build/takes"]
+scout_sources    = ["build/fork_refs"]
+
+[tool.load_wait_probe]
+out = "build/s87/loadwait"
+
+# ---- videos (tools/video) -------------------------------------------------------------
+
+[tool.video_compare]
+out_dir       = "build/video_compare"
+port_dir      = "../extermination-port"
+port_binary   = "build/extermination"
+iso           = "Extermination-rebuilt.iso"      # the fork pass booted the rebuilt image (byte-identical)
+elf           = "config/SCUS_971.12"             # scanned for the main loop's call to its input step
+state_prefix  = "SCUS-97112 (0AE679AF)"          # PCSX2 save-state name prefix (retired legacy driver only)
+left_label    = "Original — PS2 (PCSX2)"
+right_label   = "Native port"
+summary_title = "Extermination (PS2) — original vs native port"
+field_size    = [512, 224]                       # one displayed GS field (shown as 512x448)
+tick_hz       = [60000, 1001]                    # one game tick per NTSC field
+audio_rate    = 48000
+
+[tool.video_compare.addr]                        # what the original side samples / stops at
+counter         = 0x70003B64    # main-loop iteration counter (scratchpad)
+area            = 0x00810700    # area byte (0 = title), +1 sub, +2 entry
+bd8             = 0x00275BD8    # loader busy byte
+spad            = 0x70003B8C    # +1 = cutscene / menu selector
+task0           = 0x0028A750    # slot-0 task record (+9 == 5: load)
+pos             = 0x00810350    # player position (3 floats)
+yaw             = 0x00810374    # player heading
+movie           = 0x00821058    # 1 while a blocking movie plays
+vsync           = 0x00810E90    # the game's own vsync counter
+pad_struct      = 0x00810E40    # pad struct; +0x17 gait, +0x24 sticks, +0x30 processed block
+loop_top        = 0x001AAF28    # main-loop top = one game tick
+main_loop_start = 0x001AAE40    # main-loop function span (scanned for the input call)
+main_loop_end   = 0x001AB1DC
+input_step      = 0x001B57E0    # the main loop's input step
+fade            = 0x0028A9A0    # 4 bytes, zero when no fade runs (title driver)
+movie_driver    = 0x00203350    # blocking movie driver entry (stop probe: movie skip)
+frame_idx       = 0x00810E80    # the game's frame index (which buffer it builds)
+field           = 0x00810E88    # the field its vsync handler sampled
+draw_ctx        = 0x00275674    # pointer to the frame lists' draw-environment slots
+draw_state      = 0x00275670    # pointer to the render state (+0x9C: slot built last)
+
+[tool.youtube_video]
+out_dir         = "build/youtube_video"          # capture/, native/ (archives + MANIFEST.json), base_log/
+takes_dir       = "build/guided_play"            # the kept chain (chain.json)
+scripts_dir     = "tools/youtube_video/scripts"  # one caption script per take (the project's own text)
+assets          = "../extermination-port/assets" # the port's exported assets (ignored there), for gamelook.py
+look_files      = ["font.emfn", "scene_snow/panel/status_hub_atlas.emha",
+                   "scene_snow/panel/item_root.emir", "message/message_data.emmd"]
+title_prefix    = "Claude plays Extermination (PS2)"
+labels          = ["OBJECTIVE", "EVENTS"]
+tick_hz_nominal = 59.94                          # clock <-> vsync conversions (scripts, manifest, composer)
+audio_rate      = 48000
+vital_marks     = [50, 75, 100]                  # the infection vital gets a caption line at these marks
+pickup_text     = "Picked up: {{{name}}}"        # the source project used the game's own pickup wording here
+use_text        = "Used: {{{name}}}"
+floor_gb        = 12.0                           # free disk base_run.py keeps
+store_bytes_per_field   = 160000                 # measured about 150 KB a field in the fork's frame store
+archive_bytes_per_field = 60000                  # measured about 49 KB a field packed (+ PCM)
+draw_slot_bytes  = 0x190                         # one draw-environment slot
+draw_env1_offset = 0x40                          # context 1's (FRAME_1, XYOFFSET_1) block inside a slot
+
+[tool.youtube_video.addr]
+vitals = 0x008104D0             # three floats sampled per tick: health (+0) and infection (+8)

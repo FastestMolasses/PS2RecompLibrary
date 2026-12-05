@@ -1,0 +1,26 @@
+{
+ "_comment": "Made-up example of the caption script format yt-captions/2 (script.py drafts one per take; compose.py reads it). Every caption here is invented and names no real game content. Times are take vsyncs (the take's first field is vsync 0). 'source' says where a caption comes from in the run's records and is never drawn; a note's 'tag' is the kind of source and is not drawn either. In 'events', {BRACES} mark text drawn in the game's item-name colour.",
+ "format": "yt-captions/2",
+ "take": "example_take",
+ "stretch": "S01 first room -> corridor -> second room",
+ "vsyncs": 3600,
+ "objectives": [
+  {"vsync": 0, "until": 1500, "text": "Cross the first room", "source": "timeline.json beat first_room (example)"},
+  {"vsync": 1500, "until": 3600, "text": "Open the corridor door", "source": "timeline.json beat corridor_door (example)"}
+ ],
+ "locations": [
+  {"vsync": 0, "text": "First Room", "area": 1, "sub": 0, "source": "timeline.json location"},
+  {"vsync": 1500, "text": "Corridor", "area": 1, "sub": 1, "source": "timeline.json location"}
+ ],
+ "events": [
+  {"vsync": 420, "kind": "pickup", "text": "Picked up: {SMALL KEY}", "source": "timeline.json pickup (example)"},
+  {"vsync": 980, "kind": "hit", "text": "Hit: health 100 to 85", "source": "threats.json t 983 hit (example)"},
+  {"vsync": 1210, "kind": "heal", "text": "Used: {BANDAGE}", "source": "timeline.json heal (example)"},
+  {"vsync": 2900, "kind": "scene", "text": "Scene: the door opens", "source": "timeline.json scene (example)"}
+ ],
+ "notes": [
+  {"vsync": 0, "until": 900, "tag": "plan", "text": "Stay near the left wall: the scouting run was hit twice in the middle of the room.", "source": "run plan, section 'first room' (example)"},
+  {"vsync": 900, "until": 2400, "tag": "monitor", "text": "Health dropped, so heal before the door.", "source": "threats.json t 983 hit (example)"},
+  {"vsync": 2400, "until": 3600, "tag": "scouting", "text": "The door only opens with the small key in hand.", "source": "beat docstring corridor_door (example)"}
+ ]
+}

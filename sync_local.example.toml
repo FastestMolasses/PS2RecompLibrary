@@ -1,0 +1,12 @@
+# Copy to sync_local.toml (git-ignored) and point each source at its checkout on this
+# machine. tools/sync_sources.py reads it; --path and PS2LIB_SOURCE_<NAME> override it.
+# A source you do not have checked out can be left out: `status` reports it as unavailable.
+
+[sources.decomp]
+path = "~/path/to/the-decomp-repo"
+
+[sources.port]
+path = "~/path/to/the-port-repo"
+
+[sources.fork]
+path = "~/path/to/pcsx2-agent"

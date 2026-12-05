@@ -1,0 +1,97 @@
+# TEMPLATE: .gitignore for the MATCHING DECOMP repository of a PS2 game.
+# Derived from the Extermination decomp's ignore file (structure and comments; the
+# game's own file names are placeholders). Copy to <decomp repo>/.gitignore.
+# Policy: knowledge/agents/legal_and_safety_rules.md, section 10. Add patterns
+# PROACTIVELY, as soon as a new disc-derived artifact type appears, and check
+# `git status --ignored` on a sample of each group after editing.
+
+# === Disc-derived material — NEVER commit (see CLAUDE.md hard rules) ===
+# The ISO and everything produced from it stays local; users supply their own copy.
+*.iso
+iso/
+disc/
+extract/
+/extract
+wav/
+voice/
+music/
+dump/
+scratch/
+
+# Boot executable (every regional serial prefix) and any ELF
+SLUS_*
+SLES_*
+SCUS_*
+SCES_*
+SCPS_*
+SLPS_*
+SLPM_*
+*.elf
+# ...but the build config named after the serial IS committed.
+!<SERIAL PREFIX>_*.yaml
+
+# The disc's own filesystem names (list the game's top-level files and folders)
+SYSTEM.CNF
+<GAME ARCHIVE NAMES, e.g. DATA.DAT>
+<GAME FOLDERS, e.g. DATA/ IRX/ MOVIE/ OVERLAY/ STREAM/>
+# ...and un-ignore any tool folder that shares a name with one of them.
+!tools/overlay/
+
+# Raw binary / asset dumps pulled off the disc (both cases)
+*.bin
+*.BIN
+*.dat
+*.DAT
+*.irx
+*.IRX
+*.pss
+*.PSS
+
+# Original-binary disassembly / target objects produced locally
+asm/
+*.s.orig
+expected/
+
+# === Toolchain binaries — not ours to redistribute ===
+*.exe
+tools/mwcc*/
+tools/wibo*/
+tools/bin/
+
+# === Build artifacts ===
+# build/ holds the split original and the compiled objects — all disc-derived; never
+# commit. elf/ holds the locally relinked executable. Recordings, captures and oracle
+# inputs also live under build/ and are therefore never committed (and never deleted:
+# see CLAUDE.md).
+build/
+elf/
+.venv/
+/.venv
+.splache/
+
+# === Local scratch and generated assets ===
+.DS_Store
+*.log
+*.tmp
+assets/
+textures/
+models/
+<THE PROJECT'S OWN INTERCHANGE FORMAT EXTENSIONS>
+
+# Python bytecode cache
+__pycache__/
+*.pyc
+
+# Root-level compile/debug scratch (objdiff probes, single-function test objects)
+/*.o
+/debug_*
+
+# === Third-party tools that sit inside tools/ ===
+# The vendored tree stays OUT (it has its own license). Our own wrapper scripts around it
+# are original tooling and MUST be tracked: they encode load-bearing setup (which object
+# the target is assembled from, assembler flags). Un-ignore each by name.
+tools/permuter/*
+!tools/permuter/<OUR WRAPPER>.sh
+tools/eegcc/*
+!tools/eegcc/*.sh
+tools/m2c/

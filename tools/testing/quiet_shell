@@ -1,0 +1,7 @@
+#!/bin/sh
+# Origin: extermination-port/tools/quiet_shell @ aaa50ba1
+# Status: generic
+# Adapt: in the Makefile: `test-%: SHELL = $(CURDIR)/tools/quiet_shell` (adjust the path).
+# make's SHELL for the test-* targets (see the Makefile "Quiet output"): runs each recipe line
+# through tools/quiet.py, which prints a compact summary and logs the full output.
+exec python3 "$(dirname "$0")/quiet.py" "$@"

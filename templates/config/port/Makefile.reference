@@ -1,0 +1,2786 @@
+# ============================================================================
+# Makefile.reference - the Extermination native port's Makefile, kept whole
+#
+# Origin: extermination-port/Makefile @ aaa50ba1
+# Status: reference
+# Adapt:  Keep the patterns listed below; replace the source list (COMMON) and
+#         every test target with your game's. Nothing was stripped; lines that
+#         start with "# >>>" were added for this library and mark where a
+#         pattern or a game-specific block begins. Not run in this library.
+#         See knowledge/recomp/performance.md (section 6) and
+#         knowledge/recomp/tests_and_sweeps.md.
+#
+# Patterns worth copying
+#
+# 1. Zero dependencies. make + the platform compiler + system frameworks. The
+#    platform block picks sources and link flags from `uname`; game code is one
+#    list (COMMON) shared by every platform and by the iOS static library.
+#
+# 2. One set of flags for everything: -O2 -ffp-contract=off -Wall -Wextra.
+#    The contraction pin is a determinism rule (each compiler fuses a*b+c
+#    differently, the PS2 never does); -O3 / LTO / -mcpu were measured and gave
+#    nothing. Reference-test libraries must be built with the same flags.
+#    Never -ffast-math. On x86-64 Linux: -msse2 -mfpmath=sse.
+#
+# 3. Two build modes that produce the SAME executable byte for byte:
+#      make all            one compiler command over every source (simple,
+#                          ~73 s per edit on one core for ~450 files)
+#      make -j8 INC=1 all  one object per source with -MMD dependencies, linked
+#                          in source order with the same flags (14-23 s clean,
+#                          0.3-0.5 s after one edit)
+#    Start a new project with the per-object mode as the only mode.
+#
+# 4. Lane builds. Parallel agents build private binaries in one checkout:
+#      make -j8 INC=1 BIN=build/<lane>/app MAC_OBJ_DIR=build/<lane>/obj all
+#    BIN and the object directory are variables for exactly this. (Agents in
+#    their own git worktree use the default names; a link script mirrors the
+#    ignored asset folders into the worktree: tools/agents/worktree_link.py.)
+#    Before a commit, build the staged index in isolation
+#    (git checkout-index -a --prefix=<scratch>/ && make all there).
+#
+# 5. Quiet test targets. Every `test-%` target runs its recipe lines through a
+#    wrapper shell (tools/testing/quiet_shell -> quiet.py): one PASS/FAIL line
+#    per check, compiler warnings, a footer with the log path, and on failure
+#    the first failing detail plus the last lines. EM_VERBOSE=1 or V=1 prints
+#    everything. Exit codes and checks are untouched. This is the
+#    `test-%: SHELL = ...` line near the top.
+#
+# 6. Test target shapes (all headless; none opens a window):
+#      a. OS-free unit test: compile the module + its test, run it
+#         (test-input, test-task).
+#      b. Sanitizer fixture: the module built with ASan/UBSan against real
+#         exported assets.
+#      c. Original-instruction reference test: `python3 tools/test_X_reference.py`
+#         builds the module as a shared library itself and compares it with the
+#         original code executed over captured RAM (test-*-reference).
+#      d. Live run + checker: run the real binary headless and uncapped with a
+#         startup fixture and trace variables, then a Python checker reads the
+#         tick log (test-level-smoke, test-newgame-control).
+#    Quick by default (about 10 s); `EM_TEST_FULL=1` turns on exhaustive
+#    sweeps and the long route. A sweep runner (tools/testing/test_sweep.py)
+#    runs every reference test with a baseline of known failures.
+#
+# 7. Local, ignored outputs only: everything lands under build/<task>/.
+#    Exporter targets (export-*, start-saves) read the user's own disc data
+#    and write ignored folders; they are never part of `all`.
+#
+# 8. iOS as a static library of the same sources with one -Dmain=<name> for
+#    the file that holds main(); the app project links it.
+#
+# Game-specific (replace): the COMMON list, every test-* / export-* /
+# verify-* target after the build rules, the level-smoke variables, the
+# GPU-GS experiment targets at the end.
+# ============================================================================
+# Extermination native port — build.
+#
+# Clean-room: no third-party libraries, no build-system dependencies beyond
+# make + the platform's own compiler/frameworks. Per-platform source + flags
+# are selected from `uname`. Cross-compilation targets get their own rules as
+# the Windows/Linux backends are implemented.
+
+UNAME := $(shell uname)
+
+# Quiet output: every test-* target (and the builds it triggers) runs each recipe line through
+# tools/quiet.py: one PASS/FAIL line per check, the first failing detail on a failure, the
+# full output in build/quiet/<name>.log. EM_VERBOSE=1 (or V=1) prints everything as before.
+# The exit codes and the checks are untouched.
+ifneq ($(EM_VERBOSE)$(V),1)
+test-%: SHELL = $(CURDIR)/tools/quiet_shell
+endif
+
+BIN     := build/extermination
+# -ffp-contract=off: no fused multiply-add anywhere (docs/PERFORMANCE.md
+# "Progress", P1). Each a * b + c rounds the product and the sum separately,
+# as the source is written and as the PS2's EE FPU and VU (which have no
+# fused form) compute it. Apple clang defaults to contracting within an
+# expression and fused 915 operations in 29 files on arm64 (the GS model's
+# Z, STQ and barycentric terms among them), GCC defaults to contracting
+# across statements, and a baseline x86-64 target cannot fuse at all, so
+# without the pin each host built different arithmetic. The GS proof set and
+# the level smokes pass both ways; the reference tests build with this pin.
+# Never add -ffast-math. Windows (when its project lands): MSVC /fp:precise
+# without /fp:contract (VS 2022 or later), clang-cl /clang:-ffp-contract=off.
+# -O2 and no -mcpu or LTO, by measurement (docs/PERFORMANCE.md "Progress",
+# P9): -O3 and -flto draw the same bytes but did not speed the tick up (-O3
+# costs the game thread about 0.3 ms a tick, LTO the GS workers about 0.2
+# ms), and -mcpu=apple-m1 is already Apple clang's default for arm64 macOS.
+# The reference tests build their libraries with -O2: change them with it.
+CFLAGS  := -O2 -ffp-contract=off -Wall -Wextra -Isrc
+# >>> [GAME-SPECIFIC] the shared source list: contracts and services first matter
+# >>> less than keeping ONE list for every platform. Replace with your files.
+COMMON  := src/main.c src/em_model.c src/em_input.c src/em_settings.c \
+           src/game/em_area15_route.c src/game/em_area08_route.c src/game/em_area07_route.c src/game/em_area07_probe.c \
+           src/game/em_area03_route_misc.c src/game/em_area03_route_turret.c \
+           src/game/em_area03_arrival_actors.c src/game/em_area03_arrival_probe.c \
+           src/game/em_player_target_live.c src/game/em_level14_port_boot.c src/game/em_level14_port_grip.c src/game/em_level14_port_creature.c src/game/em_level10_port_boot.c src/game/em_level11_port_boot.c src/game/em_level12_port_boot.c src/game/em_level13_port_boot.c src/game/em_level15_creatures.c src/game/em_level15_fountain.c src/game/em_level15_motion.c src/game/em_level16_creature.c src/game/em_level16_beast.c src/game/em_level16_boot.c src/game/em_level17_boot.c src/game/em_area17_creature.c src/game/em_area17_creature_moves.c src/game/em_area17_creature_parts.c src/game/em_area17_creature_spit.c src/game/em_area17_creature_haze.c src/game/em_area16_water.c src/game/em_area21_boot.c src/game/em_area21_boot_small.c src/game/em_area21_creature_b.c src/game/em_area21_creature_b_moves.c src/game/em_area21_creature_b_parts.c src/game/em_area21_creature_c.c src/game/em_area21_creature_c_moves.c src/game/em_area21_creature_c_parts.c src/game/em_area00s2_creature.c src/game/em_area00s2_creature_moves.c src/game/em_area00s2_creature_parts.c src/game/em_area14_overlay.c src/game/em_area17_overlay.c src/game/em_area17_overlay_npc.c src/game/em_area16_overlay.c src/game/em_area16_overlay_b.c src/game/em_area16_overlay_c.c src/game/em_area16_overlay_d.c src/game/em_area16_overlay_e.c src/game/em_area16_overlay_f.c src/game/em_area20_overlay.c src/game/em_level15_perception.c src/game/em_level15_particles.c src/game/em_level15_support.c src/game/em_level9_port_anim.c src/game/em_level9_port_area13.c src/game/em_level9_port_exit.c src/game/em_level9_port_turret.c src/game/em_level11_port_area13.c src/game/em_level11_port_creature.c src/game/em_level11_port_creature_b.c src/game/em_level12_port_creature.c src/game/em_level13_port_creature.c src/game/em_level14_port_area15.c src/game/em_level10_port_area19.c src/game/em_level12_port_area19.c src/game/em_level13_port_area19.c src/game/em_level14_port_area19.c src/game/em_area19_route_flame.c src/game/em_area19_route_turret.c src/game/em_area01_hull_live.c src/game/em_area01_transition_services.c \
+           src/game/em_area21_overlay.c src/game/em_area21_overlay_cannon.c src/game/em_area21_owners.c src/game/em_area21_doors.c src/game/em_area21_groups.c src/game/em_area21_use.c \
+           src/game/em_fade.c src/game/em_fade_packets.c src/game/em_startup.c src/game/em_frontend.c src/game/em_startup_audio.c \
+           src/game/em_movie_field.c src/game/em_movie_sound.c \
+           src/game/em_task.c src/game/em_frame.c src/game/em_game.c src/game/em_player_frame.c src/game/em_render_frame.c src/game/em_game_selftest.c src/game/em_props.c src/game/em_scene.c src/game/em_camera.c src/game/em_player_damage.c src/game/em_player.c src/game/em_player_heading.c src/game/em_player_motor.c src/game/em_script.c src/game/em_area11_opening.c \
+           src/game/em_opening_runtime.c src/game/em_cinematic_camera.c src/game/em_random.c src/game/em_opening_control_test.c src/game/em_door_sweep_test.c src/game/em_aim_fire_test.c src/game/em_level_smoke_test.c src/game/em_new_game_switch.c src/game/em_start_at.c \
+           src/game/em_opening_face.c src/game/em_lighting.c \
+           src/game/em_point_light.c \
+           src/game/em_area11_effect.c src/game/em_area11_effect_runtime.c \
+           src/game/em_weather.c src/game/em_snow.c src/game/em_weather_packets.c src/game/em_snow_runtime.c \
+           src/game/em_collision.c src/game/em_actor_collision.c src/game/em_coll_probe_original.c src/game/em_coll_grid_hull.c src/game/em_coll_move_original.c \
+           src/game/em_coll_segment_walkers.c src/game/em_coll_list_passes.c src/game/em_coll_list_passes_walkers.c \
+           src/game/em_collision_world.c src/game/em_player_hull_shove.c src/game/em_sdk_soft_float.c src/game/em_effect_original.c src/game/em_door.c src/game/em_door_candidate.c src/game/em_door_original.c src/game/em_door_original_runtime.c src/game/em_door_transit.c src/game/em_door_program.c src/game/em_area11_door.c src/game/em_bgm.c \
+           src/game/em_sfx.c src/game/em_sfx_bank.c src/game/em_spu2_dsp.c src/game/em_spu2_reverb.c src/game/em_spu2_effects.c src/game/em_spu2_output.c src/game/em_pickup.c src/game/em_pickup_owner.c src/game/em_pickup_program.c src/game/em_pickup_motion.c src/game/em_pickup_items_original.c src/game/em_roger.c \
+           src/game/em_face_slot.c \
+           src/game/em_examine.c src/game/em_panel.c src/game/em_panel_program.c src/game/em_panel_runtime.c src/game/em_battery_ui.c src/game/em_battery_page_live.c src/game/em_status_page_record.c src/game/em_camera_retarget.c \
+           src/game/em_camera_rotation.c src/game/em_camera_live.c src/game/em_camera_commit_original.c \
+           src/game/em_camera_follow_original.c src/game/em_camera_area11_specials.c src/game/em_camera_aim.c src/game/em_sight.c src/game/em_sight_live.c src/game/em_sight_lock.c src/game/em_area22_port.c src/game/em_area00_low.c \
+           src/game/em_area06_port.c src/game/em_area06_port_node.c src/game/em_area00_arena_camera.c \
+           src/game/em_area06_port_overlay.c src/game/em_level8_port_gap.c src/game/em_level8_port_creature.c \
+           src/game/em_level8_port_lift.c src/game/em_level8_port_overlay.c src/game/em_level8_port_probe.c \
+           src/game/em_camera_leftovers.c src/game/em_camera_leftovers_solver.c src/game/em_census_standins.c \
+           src/game/em_script_door_fan.c src/game/em_interaction_frame.c \
+           src/game/em_security_gun.c src/game/em_security_gun_rest.c src/game/em_fan_original.c \
+           src/game/em_interaction_alignment.c src/game/em_interaction_projection.c src/game/em_area11_interaction_host.c \
+           src/game/em_interaction_runtime.c src/game/em_interaction_cinematic.c src/game/em_interaction_scan.c src/game/em_interaction_scene.c src/game/em_status_frame.c \
+           src/game/em_status_page.c src/game/em_item_root.c src/game/em_menu_hover.c src/game/em_item_ui.c \
+           src/game/em_gs_texture.c src/game/em_page_draw.c src/game/em_status_pages_live.c \
+           src/game/em_options_original.c src/game/em_options_live.c src/game/em_memcard.c src/game/em_save_original.c src/game/em_card_original.c \
+           src/game/em_status_pages_helpers.c src/game/em_status_pages_item.c src/game/em_status_pages_spr4.c \
+           src/game/em_status_pages_parts.c src/game/em_area01_ui_pages.c src/game/em_area01_ui_effect.c src/game/em_area01_render_gs.c \
+           src/game/em_item_trail.c src/game/em_item_sdk_math.c src/game/em_item_device.c \
+           src/game/em_item_geometry.c src/game/em_status_hub.c src/game/em_status_draw.c src/game/em_status_hub_ui.c \
+           src/game/em_status_runtime.c src/game/em_status_background.c src/game/em_status_background_draw.c \
+           src/game/em_ui_packet_original.c src/game/em_ui_font_raw.c src/game/em_status_gs_page.c \
+           src/game/em_sdk_math_original.c src/game/em_status_scene_original.c src/game/em_module_loader.c src/game/em_status_models.c \
+           src/game/em_owner_services_original.c src/game/em_owner_draw_original.c src/game/em_object_unit.c src/game/em_owner_draw_live.c src/game/em_face_attach.c \
+           src/game/em_indicator_child.c src/game/em_indicator_bind_live.c src/game/em_effect_kinds.c \
+           src/game/em_packet_chain_original.c src/game/em_status_ui_leftovers.c src/game/em_area_title.c src/game/em_credits_original.c src/game/em_credits_live.c src/game/em_background_live.c \
+           src/game/em_crate_original.c src/game/em_drum_original.c src/game/em_area11_boxes.c src/game/em_area11_roger.c \
+           src/game/em_roger_actor_original.c \
+           src/game/em_message_service.c src/game/em_message_draw_original.c src/game/em_message_glyph_original.c \
+           src/game/em_message_live.c src/game/em_message_presenter_rest.c \
+           src/game/em_message_presenters_live.c \
+           src/game/em_pose_bank.c src/game/em_pose_transition.c src/game/em_player_pose.c src/game/em_player_pose_host.c \
+           src/game/em_player_foot_stop.c src/game/em_player_floor.c \
+           src/game/em_player_stage_workers.c src/game/em_player_stage_live.c \
+           src/game/em_player_record_pose.c src/game/em_pose_host_workers.c \
+           src/game/em_player_reaction.c src/game/em_player_fall.c src/game/em_stream_lanes_original.c \
+           src/game/em_iop_stream.c src/game/em_stream_live.c src/game/em_ee_sound_lib.c src/game/em_sound_bank.c \
+           src/game/em_player_closure_live.c src/game/em_player_hang.c src/game/em_player_recovery.c \
+           src/game/em_player_ladder_climb.c src/game/em_player_ladder_entry.c \
+           src/game/em_player_closure_0e_18.c src/game/em_player_closure_10_12_19.c \
+           src/game/em_player_slide.c src/game/em_player_climb.c src/game/em_player_weapon_states_a.c \
+           src/game/em_player_weapon_states_b.c src/game/em_player_major2.c \
+           src/game/em_aim_fire_control.c src/game/em_aim_fire_machines.c src/game/em_aim_fire_pose.c \
+           src/game/em_aim_fire_target.c src/game/em_aim_fire_shots.c src/game/em_aim_fire_reticle.c \
+           src/game/em_aim_fire_tables.c src/game/em_aim_fire_leaves.c \
+           src/game/em_aim_fire_live.c src/game/em_aim_fire_marker.c src/game/em_aim_fire_projectile.c src/game/em_aim_fire_missile.c src/game/em_aim_fire_missile_node.c src/game/em_aim_fire_flash.c src/game/em_aim_fire_trail.c src/game/em_aim_fire_burst.c src/game/em_bone_burst.c src/game/em_effect_001F77B0.c src/game/em_effect_001E3630.c src/game/em_aim_fire_binding.c src/game/em_aim_fire_soft_float.c \
+           src/game/em_aim_fire_lamp.c \
+           src/game/em_aim_fire_render_live.c src/game/em_aim_fire_world_live.c src/game/em_aim_fire_runtime.c \
+           src/game/em_aim_fire_sdk_memory.c src/game/em_aim_fire_cable_live.c src/game/em_area11_gun_live.c src/game/em_area06_port_strip.c \
+           src/game/em_area00_hud.c src/game/em_area00_world.c src/game/em_area00_fx_exit.c src/game/em_area00_fx_spawn.c src/game/em_area00_fx_gs.c \
+           src/game/em_area00_fx_debris.c src/game/em_area00_fx_trail.c src/game/em_area00_fx_burst.c src/game/em_area00_fx_glow.c src/game/em_area02_misc.c src/game/em_level8_port_fx.c \
+           src/game/em_area01_side.c src/game/em_area02_math.c \
+           src/game/em_player_running_jump.c src/game/em_player_use_dispatch.c \
+           src/game/em_player_record_helpers.c src/game/em_player_heading_record.c \
+           src/game/em_player_misc_workers.c src/game/em_script_host_workers.c \
+           src/game/em_render_verify_rest.c src/game/em_locomotion_display.c \
+           src/game/em_anim_runtime_rest.c src/game/em_startup_load_gaps.c src/game/em_startup_load_gaps_sound.c src/game/em_glue_original.c \
+           src/game/em_elevator.c src/game/em_elevator_program.c src/game/em_elevator_runtime.c \
+           src/game/em_hud.c src/game/em_weapon.c src/game/em_enemy.c \
+           src/game/em_scene_bindings.c src/game/em_scene_task.c src/game/em_scene_frame.c \
+           src/game/em_scene_classify.c src/game/em_frame_trace.c \
+           src/game/em_actor_pool.c src/game/em_actor_roster.c src/game/em_area11_bindings.c \
+           src/game/em_area01_arrival.c src/game/em_area01_state.c src/game/em_area00_state.c src/game/em_area00_overlay.c \
+           src/game/em_area01_actor_view.c src/game/em_area01_player_view.c src/game/em_area01_scene_view.c \
+           src/game/em_area01_model_live.c src/game/em_area01_runtime.c src/game/em_area01_live.c src/game/em_area01_script_live.c src/game/em_area01_script_workers.c src/game/em_area01_revisit.c src/game/em_area02_overlay.c src/game/em_area02_state.c src/game/em_area04_state.c src/game/em_area04_port.c src/game/em_area00_return.c src/game/em_area01_pickup_live.c src/game/em_area01_effects_services.c src/game/em_area01_timeline.c src/game/em_area01_audio_services.c \
+           src/game/em_area01_model_draw.c src/game/em_area01_door_live.c \
+           src/game/em_area01_collision_view.c src/game/em_area01_interaction_live.c src/game/em_area01_room.c src/game/em_area01_camera_services.c src/game/em_area01_indicator_live.c src/game/em_area01_prop_live.c src/game/em_area01_gun_aux.c src/game/em_area01_shared_services.c src/game/em_area01_light_live.c \
+           src/game/em_area01_math_core.c src/game/em_area01_math_actor.c src/game/em_area01_math_owner.c src/game/em_area01_math_player.c \
+           src/game/em_area01_light_owner.c src/game/em_area01_overlay.c src/game/em_area01_overlay_826d40.c \
+           src/game/em_area01_sys.c src/game/em_area01_exita.c src/game/em_area01_exitb.c \
+           src/game/em_world_textures_live.c src/game/em_area01_rcl_workers.c src/game/em_area01_flame_services.c src/game/em_area01_render_hud.c src/game/em_area01_matrix_service.c \
+           src/game/em_spawn_table.c src/game/em_load_veil.c src/game/em_manager_008257A0.c \
+           src/game/em_director_original.c \
+           src/game/em_area_script.c src/game/em_cinematic_playback.c src/game/em_area11_script_host.c \
+           src/game/em_truck_original.c src/game/em_pad_actuator.c \
+           src/game/em_frame_render_heads.c src/game/em_render_context.c src/game/em_render_context_live.c src/game/em_area01_render_vif.c \
+           src/game/em_level9_port_fx.c src/game/em_area13_route.c \
+           src/game/em_replay.c src/game/em_fast.c \
+           src/game/em_static_world.c src/game/em_static_world_compose.c src/game/em_static_world_draw.c \
+           src/game/em_static_world_live.c src/game/em_far_light.c src/game/em_grid_water.c src/game/em_haze_ring.c src/game/em_haze_ring_live.c \
+           src/game/em_load_veil_particles.c src/game/em_actor_light_001D89D0.c src/game/em_player_equipment.c \
+           src/game/em_effect_manager.c src/game/em_head_sprite_original.c src/game/em_player_equipment_sprite.c src/game/em_player_equipment_variants.c \
+           src/game/em_effects_live.c src/game/em_effect_001EB440.c src/game/em_equipment_live.c src/game/em_player_draw_live.c \
+           src/game/em_shadow_original.c src/game/em_shadow_actor_route.c src/game/em_shadow_decal_original.c \
+           src/game/em_shadow_live.c src/game/em_chain_page.c src/game/em_chain_page_live.c src/game/em_load_veil_live.c \
+           src/game/em_gs_blocks_original.c src/game/em_frame_kick.c src/game/em_gs_frame_live.c \
+           src/game/em_sdk_display_original.c src/game/em_display_env_live.c \
+           src/gs/em_gs_raster.c src/gs/em_gs_frame.c src/gs/em_gs_world.c src/gs/em_gs_display.c
+
+# >>> [PATTERN] per-platform sources, frameworks and flags (macOS, Linux; Windows note).
+# ---------------------------------------------------------------- macOS
+# (the GPU GS model, EM_GS_GPU=1, an experiment: docs/GS_GPU_DESIGN.md section 18)
+GS_GPU_LIVE_SRC := src/gs/gpu/em_gs_gpu_pack.c src/gs/gpu/em_gs_gpu.m src/gs/gpu/em_gs_gpu_live.m
+ifeq ($(UNAME),Darwin)
+CC        := clang
+SRC       := $(COMMON) \
+             src/platform/mac/em_platform_mac.m src/platform/mac/em_gamepad_mac.m \
+             src/platform/mac/em_movie_mac.m \
+             src/gfx/metal/em_gfx_metal.m \
+             src/audio/mac/em_audio_mac.c $(GS_GPU_LIVE_SRC)
+FRAMEWORKS := -framework Cocoa -framework GameController -framework Metal -framework QuartzCore \
+              -framework AudioToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo
+LDFLAGS   := $(FRAMEWORKS)
+endif
+
+# ---------------------------------------------------------------- Linux
+ifeq ($(UNAME),Linux)
+CC        := cc
+# glibc exposes Dl_info for the existing random-call trace with _GNU_SOURCE.
+# Keep the contraction rule even when callers supply their own CFLAGS.
+override CFLAGS += -D_GNU_SOURCE -ffp-contract=off
+ifeq ($(shell uname -m),x86_64)
+override CFLAGS += -msse2 -mfpmath=sse
+endif
+LINUX_GFX := src/gfx/vulkan/em_gfx_vk.c
+ifeq ($(HEADLESS),1)
+LINUX_GFX := src/gfx/offscreen/em_gfx_offscreen.c
+endif
+SRC       := $(COMMON) \
+             src/platform/linux/em_movie_cache.c \
+             src/platform/linux/em_platform_linux.c \
+             src/platform/linux/em_gamepad_linux.c \
+             $(LINUX_GFX) \
+             src/audio/linux/em_audio_linux.c
+LDFLAGS   := -pthread -ldl -lm
+ifneq ($(HEADLESS),1)
+LDFLAGS   += -lX11 -lvulkan
+endif
+LINUX_OBJ_DIR ?= build/linux-$(notdir $(CC))-$(if $(filter 1,$(HEADLESS)),headless,vulkan)
+LINUX_OBJ := $(SRC:%.c=$(LINUX_OBJ_DIR)/%.o)
+$(BIN): $(LINUX_OBJ)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LINUX_OBJ) $(LDFLAGS) -o $@
+$(LINUX_OBJ_DIR)/%.o: %.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+-include $(LINUX_OBJ:.o=.d)
+endif
+
+# Windows is built via its own toolchain (cl/clang-cl); see src/platform/win
+# and src/gfx/d3d12. A nmake/msbuild project will be added when that backend
+# is implemented; it must pin floating-point contraction off like CFLAGS
+# above (MSVC: /fp:precise, no /fp:contract; clang-cl: /clang:-ffp-contract=off).
+
+# >>> [PATTERN] the two build modes (pattern 3) and lane builds (pattern 4).
+.PHONY: all clean run test-input
+all: $(BIN)
+
+ifneq ($(UNAME),Linux)
+ifeq ($(INC),1)
+# INC=1: one object per source with its own header dependencies (-MMD), so an
+# edit recompiles only what it touches and `make -j8 INC=1 all` compiles in
+# parallel (decomp docs/PIPELINE_PERF.md: the one-command build below takes
+# about 73 s on one core for every edit; INC=1 about 14 s clean at -j8 and
+# under a second for one edited file). The objects link in SRC order with the
+# same flags: the same executable byte for byte. A private lane build:
+# make -j8 INC=1 BIN=build/<lane>/extermination MAC_OBJ_DIR=build/<lane>/obj all
+MAC_OBJ_DIR ?= build/mac-obj
+MAC_OBJ := $(SRC:%=$(MAC_OBJ_DIR)/%.o)
+$(BIN): $(MAC_OBJ)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(MAC_OBJ) $(LDFLAGS) -o $@
+$(MAC_OBJ_DIR)/%.c.o: %.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+$(MAC_OBJ_DIR)/%.m.o: %.m Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+-include $(MAC_OBJ:.o=.d)
+else
+$(BIN): $(SRC) $(wildcard src/*.h src/game/*.h src/game/*.inc)
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) -o $(BIN)
+endif
+endif
+
+run: $(BIN)
+	$(BIN)
+
+# >>> [PATTERN, platform-specific] iOS static library (pattern 8).
+# ---------------------------------------------------------------- iOS
+# Cross-built on macOS with the iOS SDK (docs/IOS.md): the same game code,
+# the UIKit layer (src/platform/ios), the RemoteIO audio backend
+# (src/audio/ios) and the Apple code macOS already uses (GameController pad,
+# AVFoundation movies, Metal renderer), compiled into a static library.
+# tools/ios/build.sh links, bundles and signs it with
+# tools/ios/Extermination.xcodeproj. main.c's main() is the engine bring-up;
+# UIKit owns main() on iOS and runs it as em_port_main() on the game thread.
+#   make ios-lib IOS_SDK=iphoneos | iphonesimulator
+IOS_SDK    := iphoneos
+IOS_MIN    := 17.0
+IOS_DIR    := build/ios/$(IOS_SDK)
+IOS_TRIPLE := arm64-apple-ios$(IOS_MIN)$(if $(filter iphonesimulator,$(IOS_SDK)),-simulator,)
+IOS_CC     := xcrun --sdk $(IOS_SDK) clang -target $(IOS_TRIPLE)
+IOS_SRC    := $(COMMON) \
+              src/platform/ios/em_platform_ios.m \
+              src/platform/mac/em_gamepad_mac.m src/platform/mac/em_movie_mac.m \
+              src/gfx/metal/em_gfx_metal.m \
+              src/audio/ios/em_audio_ios.m
+IOS_OBJ    := $(IOS_SRC:%=$(IOS_DIR)/obj/%.o)
+IOS_LIB    := $(IOS_DIR)/libextermination.a
+
+.PHONY: ios-lib
+ios-lib: $(IOS_LIB)
+
+$(IOS_LIB): $(IOS_OBJ)
+	@rm -f $@
+	xcrun --sdk $(IOS_SDK) libtool -static -o $@ $(IOS_OBJ)
+
+$(IOS_DIR)/obj/src/main.c.o: IOS_DEFS := -Dmain=em_port_main
+
+$(IOS_DIR)/obj/%.o: %
+	@mkdir -p $(@D)
+	$(IOS_CC) $(CFLAGS) $(IOS_DEFS) -MMD -MP -c $< -o $@
+
+-include $(wildcard $(IOS_OBJ:.o=.d))
+
+# >>> [GAME-SPECIFIC from here to the end of the file] test, export and verify
+# >>> targets of one game. Read them as examples of the four shapes in pattern 6;
+# >>> the first three (test-input, test-task, test-fade) are shape (a).
+# Unit test for the OS-free input model: links only em_input.c + the test,
+# no platform/gfx/audio objects, so it runs headless on any host.
+test-input: tests/input_test.c src/em_input.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/input_test.c src/em_input.c -o build/input_test
+	./build/input_test
+
+# OS-free task table checks: registration, promotion, dispatch ordering,
+# current-task replacement, and the original's preserved trailing bytes.
+.PHONY: test-task
+test-task: tests/task_test.c src/game/em_task.c src/game/em_task.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/task_test.c src/game/em_task.c -o build/task_test
+	./build/task_test
+
+.PHONY: test-fade
+test-fade: tests/fade_test.c src/game/em_fade.c src/game/em_fade.h \
+           src/game/em_frame.c src/game/em_frame.h src/game/em_task.c src/em_input.c \
+           src/game/em_startup_load_gaps.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/fade_test.c src/game/em_fade.c src/game/em_frame.c \
+	    src/game/em_task.c src/em_input.c src/game/em_startup_load_gaps.c -o build/fade_test
+	./build/fade_test
+
+clean:
+	rm -rf build
+
+.PHONY: test-startup test-movie-export test-startup-audio test-movie-field
+
+# The blocking movie 00203350 on the field clock (em_movie_field.h) against
+# the fork's probes of E001 and the New Game movie (GS_EXACT.md 10.4): the
+# gate, two fields per picture, the end stall, the closing waits, field 1 at
+# P, the sound's fields and the START skip; then, where the movie assets
+# exist (macOS), the decoder's pictures and PCM over the whole first-level
+# path's movies (tests/movie_test.m: every picture once in display order,
+# the original's picture counts, the PCM to its end), the live field after
+# the New Game movie entered on D_00810E80 = 0 and on 1
+# (tools/test_movie_field_live.py), the New Game movie skipped with START
+# held from its start against the fork's run of the same
+# (tools/test_movie_skip_reference.py) and the replay's offline audio
+# carrying the movie's PCM bit for bit (tools/test_replay_movie_audio.py).
+# About 14 s.
+test-movie-field: tests/movie_field_test.c src/game/em_movie_field.c src/game/em_movie_field.h \
+                  tests/movie_test.m src/platform/mac/em_movie_mac.m src/em_movie.h $(BIN)
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/movie_field_test.c \
+	    src/game/em_movie_field.c -o build/movie_field_test
+	./build/movie_field_test
+	@if [ "$(UNAME)" = Darwin ] && [ -f assets/startup/intro.mov ] && [ -f assets/movies/e001.mov ]; then \
+	    echo "$(CC) -Wall -Wextra -Werror -Isrc tests/movie_test.m src/platform/mac/em_movie_mac.m -o build/movie_test"; \
+	    $(CC) -Wall -Wextra -Werror -Isrc tests/movie_test.m src/platform/mac/em_movie_mac.m \
+	        -framework Foundation -framework AVFoundation -framework CoreMedia -framework CoreVideo \
+	        -o build/movie_test && ./build/movie_test; \
+	else echo "movie decode: skipped (macOS with the exported movies only: tools/export_movie.py)"; fi
+	@if [ "$(UNAME)" = Darwin ] && [ -f assets/startup/intro.mov ]; then \
+	    python3 tools/test_movie_field_live.py && python3 tools/test_movie_skip_reference.py && \
+	    python3 tools/test_replay_movie_audio.py; \
+	else echo "movie field live, skip reference, replay audio: skipped (macOS with the exported movies only: tools/export_movie.py)"; fi
+
+test-startup: tests/startup_test.c src/game/em_startup.c src/game/em_startup.h src/game/em_fade.c src/game/em_fade.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/startup_test.c src/game/em_startup.c src/game/em_fade.c -o build/startup_test
+	./build/startup_test
+
+test-movie-export:
+	python3 tests/movie_export_test.py
+
+test-startup-audio: tests/startup_audio_test.c src/game/em_startup_audio.c src/game/em_startup_audio.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/startup_audio_test.c src/game/em_startup_audio.c -o build/startup_audio_test
+	./build/startup_audio_test
+
+# AREA11 event gates: no graphics/audio or disc data required.
+# Distinct original segment, player-movement, and camera surface gates.
+.PHONY: test-collision
+test-collision: tests/collision_test.c src/game/em_collision.c src/game/em_collision.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/collision_test.c src/game/em_collision.c -lm -o build/collision_test
+	build/collision_test
+
+.PHONY: test-script test-area11-opening
+test-script: tests/script_test.c src/game/em_script.c src/game/em_script.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/script_test.c src/game/em_script.c -o build/script_test
+	build/script_test
+
+test-area11-opening: tests/area11_opening_test.c src/game/em_area11_opening.c src/game/em_script.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/area11_opening_test.c src/game/em_area11_opening.c src/game/em_script.c -o build/area11_opening_test
+	build/area11_opening_test
+
+.PHONY: test-area11-opening-reference
+test-area11-opening-reference:
+	python3 tools/test_area11_opening_reference.py
+
+.PHONY: test-cinematic-camera
+test-cinematic-camera: tests/cinematic_camera_test.c src/game/em_cinematic_camera.c src/game/em_cinematic_camera.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -ffp-contract=off tests/cinematic_camera_test.c src/game/em_cinematic_camera.c -lm -o build/cinematic_camera_test
+	build/cinematic_camera_test
+
+.PHONY: test-script-reference
+
+.PHONY: test-unfilled-slots
+# Worker slots the translations read that no host fills (FINISH_LINE L14, lane SLOTS), and
+# every other function-pointer field (R13, lane ENDING): exits 1 on a new one not in
+# tools/unfilled_slots.json / tools/unfilled_pointers.json.
+test-unfilled-slots:
+	python3 tools/unfilled_slots.py
+
+.PHONY: test-area11-return
+# ~30 s: the guided run's AREA11 return (chain g11 from card g49 through g50's area change)
+# on the row, with no opening request and no fault (FINISH_LINE section 27, lane TITLEFIX:
+# a latch held from that visit broke the title chain 11 takes later).
+test-area11-return: $(BIN)
+	python3 tools/test_area11_return.py
+
+.PHONY: test-opening-face-reference
+test-opening-face-reference:
+	python3 tools/test_opening_face_reference.py
+
+test-script-reference:
+	python3 tools/test_script_reference.py
+
+.PHONY: test-pickup-lights
+test-pickup-lights: tests/pickup_light_test.c src/game/em_pickup.c src/game/em_pickup.h src/game/em_effect_kinds.c
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc -ffp-contract=off tests/pickup_light_test.c src/game/em_effect_kinds.c $(PICKUP_ORIGINAL_TEST_SRC) -o build/pickup_light_test
+	build/pickup_light_test
+
+# em_startup_load_gaps.c: em_pickup_reset runs 001AF2C0's 001AF470 (em_slg_001AF470).
+PICKUP_ORIGINAL_TEST_SRC := src/game/em_pickup_items_original.c src/game/em_pickup_owner.c src/game/em_pickup_program.c src/game/em_script.c src/game/em_interaction_runtime.c src/game/em_interaction_frame.c src/game/em_startup_load_gaps.c
+.PHONY: test-pickup-owner-reference test-pickup-original
+test-pickup-owner-reference:
+	python3 tools/test_pickup_owner_reference.py
+	python3 tools/test_pickup_motion_reference.py
+
+.PHONY: test-pickup-items-reference
+test-pickup-items-reference:
+	python3 tools/test_pickup_items_reference.py
+
+.PHONY: test-roger-reference
+test-roger-reference:
+	python3 tools/test_roger_reference.py
+	python3 tools/test_roger_pose_reference.py
+
+.PHONY: test-door-original test-door-original-runtime
+test-door-original:
+	python3 tools/test_door_original_reference.py
+
+test-door-original-runtime:
+	python3 tools/test_door_original_runtime.py
+
+.PHONY: test-cinematic-playback-reference
+test-cinematic-playback-reference:
+	python3 tools/test_cinematic_playback_reference.py
+
+.PHONY: test-continue-reset-reference
+test-continue-reset-reference:
+	python3 tools/test_continue_reset_reference.py
+
+.PHONY: test-area11-fog-reference
+test-area11-fog-reference:
+	python3 tools/test_area11_fog_reference.py
+
+.PHONY: test-player-random-reference
+test-player-random-reference:
+	python3 tools/test_player_random_reference.py
+
+.PHONY: test-input-block-reference
+test-input-block-reference:
+	python3 tools/test_input_block_reference.py
+
+.PHONY: test-title-menu-reference
+test-title-menu-reference:
+	python3 tools/test_title_menu_reference.py
+
+.PHONY: test-attract-demo
+test-attract-demo: all
+	python3 tools/test_attract_demo.py
+
+# 001B5BC0, the attract demo's recorded-pad step, vs the original instructions
+# (docs/ATTRACT_DEMO.md section 4).
+.PHONY: test-pad-record-reference
+test-pad-record-reference:
+	python3 tools/test_pad_record_reference.py
+
+.PHONY: test-random-seed-reference
+test-random-seed-reference:
+	python3 tools/test_random_seed_reference.py
+
+# The rand() call order against the decomp's C7 per-call capture (a headless
+# New Game to first control + 30 ticks with EM_RAND_TRACE; about 10 s).
+# docs/RAND_ORDER.md.
+.PHONY: test-rand-order
+test-rand-order: $(BIN)
+	python3 tools/test_rand_order.py
+
+.PHONY: test-frame-input
+test-frame-input:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/frame_input_test.c src/game/em_frame.c src/game/em_fade.c src/game/em_task.c src/em_input.c src/game/em_startup_load_gaps.c -lm -o build/frame_input_test && ./build/frame_input_test
+
+.PHONY: test-scene-classify
+test-scene-classify:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/scene_classify_test.c src/game/em_scene_classify.c -o build/scene_classify_test && ./build/scene_classify_test
+
+.PHONY: test-scene-no-shadow
+test-scene-no-shadow:
+	python3 tools/test_scene_no_shadow.py
+
+.PHONY: test-scene-classify-reference
+test-scene-classify-reference:
+	python3 tools/test_scene_classify_reference.py
+
+.PHONY: test-scene-frame-reference
+test-scene-frame-reference:
+	python3 tools/test_scene_frame_reference.py
+
+.PHONY: test-scene-task-reference
+test-scene-task-reference:
+	python3 tools/test_scene_task_reference.py
+
+.PHONY: test-actor-pool
+test-actor-pool:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/actor_pool_test.c src/game/em_actor_pool.c -o build/actor_pool_test && ./build/actor_pool_test
+	python3 tools/test_actor_pool_reference.py
+
+.PHONY: test-frame-trace
+test-frame-trace:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/frame_trace_test.c src/game/em_frame_trace.c -o build/frame_trace_test && ./build/frame_trace_test
+	python3 tools/compare_frame_order.py --self-test
+
+.PHONY: test-actor-census
+test-actor-census:
+	python3 tools/test_actor_census_reference.py
+
+# S12a: spawn placement 001B07C0/001B0250 over the exported D_0024D650 window
+# (tools/export_spawn_table.py), the record-13 manager 008257A0, and the area
+# load: the veil 0021B180/0021B550/0021B840 plus a headless New Game run
+# (first control, then an EM_AREA_CHANGE_TEST reload) whose chain ticks are
+# replayed through the executed original.
+.PHONY: test-spawn-place-reference
+test-spawn-place-reference:
+	python3 tools/test_spawn_place_reference.py
+
+.PHONY: test-manager-8257a0-reference
+test-manager-8257a0-reference:
+	python3 tools/test_manager_8257a0_reference.py
+
+.PHONY: test-newgame-control
+test-newgame-control: $(BIN)
+	EM_STARTUP_TEST=newgame-control $(BIN)
+
+.PHONY: test-area-load-reference
+test-area-load-reference: $(BIN)
+	mkdir -p build/area_load_reference
+	EM_UNCAPPED=1 EM_STARTUP_TEST=newgame-control EM_AREA_CHANGE_TEST=1 \
+	    EM_AREA_CHANGE_LOG=build/area_load_reference/ticks.jsonl $(BIN) > build/area_load_reference/run.log 2>&1
+	grep -q "newgame control test: PASS" build/area_load_reference/run.log
+	grep -q "area change test: PASS" build/area_load_reference/run.log
+	python3 tools/test_area_load_reference.py --log build/area_load_reference/ticks.jsonl
+
+# S12b: the room move's 0018AB00 against the executed original. The live room
+# move (the fence door's commit, B8 = 2, state 4's re-place) is compared with
+# route 09 by the level smoke's fence_door phase (census L18), which runs this
+# script's sequence checks over its tick log.
+.PHONY: test-room-move-reference
+test-room-move-reference:
+	python3 tools/test_room_move_reference.py
+
+# S13: the live first-level smoke. A headless New Game walks the route of
+# docs/FIRST_LEVEL_ROUTE.md phase by phase (EM_LEVEL_SMOKE_UNTIL, default
+# the whole route); live phases must pass in process and against the
+# original captures (tools/test_level_smoke.py), later phases report
+# NOT-LIVE with the step they wait on (docs/LEVEL_SMOKE.md).
+# Census L07: the live collision world's cells and class-4 list against the
+# route captures 00 / 04 (runs the level smoke once with EM_COLL_WORLD_DUMP).
+.PHONY: test-collision-world-capture
+test-collision-world-capture: $(BIN)
+	python3 tools/test_collision_world_capture.py
+
+# The default run ends at battery (first_control, status, battery; about
+# 15 s, docs/LEVEL_SMOKE.md "Adding a phase" rule 4). battery is the shortest
+# supported end: a run ending at first_control or status fails
+# check_render_context's 100-gameplay-tick minimum, and most of the 15 s is
+# the New Game path every run plays to first control (1,393 of the run's
+# 1,919 logged ticks).
+# test-level-smoke-full (or EM_TEST_FULL=1) plays the whole live route
+# through the level exit and the AREA01 arrival idle (a01_arrival, route 15
+# f741..f801) with --require-through last (about 150 s), then the side
+# runs 00 and 09 with side 1 (about 70 s more). Every run's checker requires
+# each phase the run was asked to play to be checked live against its
+# capture (--require-through: a NOT-LIVE, driven or unreached phase fails
+# the target).
+# The runs use the switches in the environment (src/em_settings.h): by
+# default the Original profile, whose disc answers at host speed.
+# test-level-smoke-ps2-drive plays the whole main route through the level
+# exit and the AREA01 arrival idle (a01_arrival) with the PS2 disc-drive
+# timing switch on (EM_PS2_DISC_DRIVE_TIMING=1, LAUNCHER_OPTIONS.md), where
+# the voiced lines and the opening compare the capture's drive fields and
+# the departure movie E001 is entered on D_00810E80 = 0, as the fork's
+# route 15 (the field rule's relation change; about 150 s). The checker
+# reads the mode from the run's "stream drive:" line (LEVEL_SMOKE.md "The
+# stream drive's two modes").
+# Every run's EM_PRESENT_LOG goes through tools/check_present_again.py (the
+# frames that draw nothing, read back from the GPU; GS_EXACT.md section 11):
+# the default run checks the START and battery status entries; the panel's
+# BATTERY entry (whose first frame draws the letterbox bars over the kept
+# picture) is reached only with EM_TEST_FULL=1. The checker requires the
+# exact entry count the run's end phase reaches (PRESENT_AGAIN_ENTRIES:
+# START's status at status, the battery's ITEM page at battery, the panel's
+# BATTERY page at panel; 2 by default, 3 for runs through panel or later),
+# so a run that finds none fails instead of passing with nothing checked.
+# The side beats before panel (panel_no_battery, status_pages,
+# br_panel_decline) have no count here: run them with test-level-smoke-side.
+LEVEL_SMOKE_UNTIL = $(if $(EM_TEST_FULL),,battery)
+LEVEL_SMOKE_END = $(or $(EM_LEVEL_SMOKE_UNTIL),$(LEVEL_SMOKE_UNTIL),last)
+LEVEL_SMOKE_PRESENT_ENV = $(if $(filter Darwin,$(UNAME)),EM_PRESENT_LOG=build/level_smoke/present.log)
+PRESENT_AGAIN_ENTRIES = $(strip \
+    $(if $(filter first_control,$(LEVEL_SMOKE_END)),0, \
+    $(if $(filter status,$(LEVEL_SMOKE_END)),1, \
+    $(if $(filter battery elevator_refusal,$(LEVEL_SMOKE_END)),2, \
+    $(if $(filter panel_no_battery status_pages br_panel_decline,$(LEVEL_SMOKE_END)),,3)))))
+
+.PHONY: test-level-smoke
+test-level-smoke: $(BIN)
+	@test -n "$(PRESENT_AGAIN_ENTRIES)" || { echo "test-level-smoke: no status-entry count for the side beat $(LEVEL_SMOKE_END) (make test-level-smoke-side runs it)"; false; }
+	mkdir -p build/level_smoke
+	rm -f "$(CURDIR)/build/level_smoke/status_pages.trace"
+	EM_UNCAPPED=1 EM_STARTUP_TEST=newgame-level EM_LEVEL_SMOKE_UNTIL=$${EM_LEVEL_SMOKE_UNTIL:-$(LEVEL_SMOKE_UNTIL)} \
+	    EM_AREA_CHANGE_LOG=build/level_smoke/ticks.jsonl EM_RAND_TRACE=build/level_smoke/rand.trace \
+	    EM_STATUS_PAGES_TRACE=build/level_smoke/status_pages.trace $(LEVEL_SMOKE_PRESENT_ENV) \
+	    $(BIN) > build/level_smoke/run.log 2>&1 || (grep "level smoke" build/level_smoke/run.log; false)
+	grep "level smoke:" build/level_smoke/run.log
+	python3 tools/test_level_smoke.py --log build/level_smoke/ticks.jsonl --run-log build/level_smoke/run.log \
+	    --rand-trace build/level_smoke/rand.trace --status-pages-trace build/level_smoke/status_pages.trace \
+	    --require-through $${EM_LEVEL_SMOKE_UNTIL:-$(or $(LEVEL_SMOKE_UNTIL),last)}
+ifeq ($(UNAME),Darwin)
+	python3 tools/check_present_again.py --present build/level_smoke/present.log --ticks build/level_smoke/ticks.jsonl \
+	    --entries $(PRESENT_AGAIN_ENTRIES)
+else
+	@echo "present-again: macOS-only Metal readback (docs/LINUX.md); game-state assertions above unchanged"
+endif
+	$(if $(EM_TEST_FULL),$(MAKE) test-level-smoke-side)
+
+.PHONY: test-level-smoke-full
+test-level-smoke-full: $(BIN)
+	$(MAKE) test-level-smoke EM_TEST_FULL=1
+
+.PHONY: test-level-smoke-ps2-drive
+test-level-smoke-ps2-drive: $(BIN)
+	EM_PS2_DISC_DRIVE_TIMING=1 EM_LEVEL_SMOKE_UNTIL=a01_arrival $(MAKE) test-level-smoke
+
+# test-cutscene-skip: a cutscene skipped in the headless game, frame by
+# frame against the original's skip captures (tools/test_cutscene_skip.py,
+# AREA_SCRIPT.md "The skip path"): by default the opening and, from loaded
+# games (EM_START_AT start points, make start-saves), the NPC's first and
+# third talks in AREA01, the AREA00 arrival and door [51] (about 12 s in
+# parallel; 21 s measured under load); EM_TEST_FULL=1 adds a later opening
+# press, the four skippable AREA11 route scenes (level-smoke runs through
+# roger), the AREA00 cage terminal and the revisit's event from loaded
+# games, and AREA01's shaft door and NPC talk on the AREA01 route harness
+# (about 7.5 min in parallel).
+.PHONY: test-cutscene-skip
+test-cutscene-skip: $(BIN)
+	python3 tools/test_cutscene_skip.py
+
+# test-new-game-switch: the developer switch EM_NEW_GAME=1 (STARTUP.md
+# "Developer switches") starts the AREA11 opening from the title
+# route's state: the whole static state, the module loader and the IOP at
+# the opening's first frame against the title's New Game of the same field
+# parity, and the switch's refusals (tools/test_new_game_switch.py; about
+# 9 s). EM_TEST_FULL=1 adds
+# newgame-control on both routes (about 17 s).
+.PHONY: test-new-game-switch
+test-new-game-switch: $(BIN)
+	python3 tools/test_new_game_switch.py
+
+# The side beats, each in its own run: 00 (from slot 04: first control, then
+# the panel without the battery; about 14 s), the designed status_pages run
+# (first control, the status phase, then every bound status page, MAP
+# included, and the takes that open one, each page and MAP node call replayed
+# through the original instructions from EM_STATUS_PAGES_TRACE; about 47 s)
+# and 09 with the fence door's
+# side 1 (the main line through truck_crossing, then the fence door from
+# both sides; about 56 s). LEVEL_SMOKE.md. Each side run writes its own
+# EM_RAND_TRACE and hands it to the checker, so the whole-run rand checks
+# (rand order, sway, marker colour, head sprites) cover its ticks too.
+.PHONY: test-level-smoke-side
+test-level-smoke-side: $(BIN)
+	mkdir -p build/level_smoke_side
+	for side in panel_no_battery status_pages fence_door_side1; do \
+	    rm -f build/level_smoke_side/status_pages.trace; \
+	    EM_UNCAPPED=1 EM_STARTUP_TEST=newgame-level EM_LEVEL_SMOKE_UNTIL=$$side \
+	        EM_AREA_CHANGE_LOG=build/level_smoke_side/ticks.jsonl EM_RAND_TRACE=build/level_smoke_side/rand.trace \
+	        EM_STATUS_PAGES_TRACE=build/level_smoke_side/status_pages.trace \
+	        $(BIN) > build/level_smoke_side/run.log 2>&1 || { grep "level smoke" build/level_smoke_side/run.log; exit 1; }; \
+	    grep "level smoke:" build/level_smoke_side/run.log; \
+	    python3 tools/test_level_smoke.py --log build/level_smoke_side/ticks.jsonl \
+	        --run-log build/level_smoke_side/run.log --rand-trace build/level_smoke_side/rand.trace \
+	        --status-pages-trace build/level_smoke_side/status_pages.trace \
+	        --require-through $$side || exit 1; \
+	done
+	$(MAKE) test-level-smoke-aim
+	$(MAKE) test-level-smoke-damage
+	$(MAKE) test-level-smoke-branch
+	$(MAKE) test-level-smoke-options
+	$(MAKE) test-level-smoke-audio
+
+# The AUDIO side runs (chain step AUDIO, FIRST_LEVEL_AUDIT.md 1b item 1;
+# LEVEL_SMOKE.md "The sound state"): the decomp's three designed audio beats
+# (walk_outdoor from slide, walk_room from fence_door, flame from
+# crevice_prompt), side by side, each checked against its capture's EE
+# sound state (tools/level_smoke_audio.py; about 5 min); part of
+# test-level-smoke-side and -full.
+.PHONY: test-level-smoke-audio
+test-level-smoke-audio: $(BIN)
+	python3 tools/test_level_smoke_audio.py
+
+# The BRANCH side runs (audit 1b item 16; LEVEL_SMOKE.md "The BRANCH side
+# runs"): the AREA11 branches the main route skips, each from the main-line
+# phase its recording starts from: the optional pickups g0.1..g0.6 with
+# their pages, the west-yard and plateau ladders both ways, the boxes r5 / r6
+# broken by the light melee (r3's fall), the terminal's ride back up, the
+# panel's No and Roger's talk after the encounter; side by side, each
+# checked window by window against the decomp's BRANCH recordings (the
+# whole player record and the status block: EM_LOG_AIM_RECORDS=1); about
+# 9 min under a load average near 30 (2026-10-03); part of
+# test-level-smoke-side and -full.
+.PHONY: test-level-smoke-branch
+test-level-smoke-branch: $(BIN)
+	python3 tools/test_level_smoke_branch.py
+
+# The OPTIONS side runs (docs/OPTIONS.md section 6; LEVEL_SMOKE.md "The
+# OPTIONS side runs"): from truck_crossing, the nine beats of the capture
+# lane OPTIONS (opt_00..opt_08: SELECT's options screen, its rows and row
+# screens, the load row's card screen to its slot choice, the quit prompt),
+# each compared with its recording state by state; part of
+# test-level-smoke-side and -full.
+.PHONY: test-level-smoke-options
+test-level-smoke-options: $(BIN)
+	python3 tools/test_level_smoke_options.py
+
+# The DAMAGE side runs (docs/DAMAGE.md section 8; LEVEL_SMOKE.md "The DAMAGE
+# side runs"): dmg_flame (from crevice_prompt: the flame's contacts, the
+# low-health heartbeat, the death, the game over, the title after a death
+# and the New Game to first control), dmg_load (the same way to the title,
+# then its LOAD GAME: the memory-card screen to its slot choice and back;
+# docs/OPTIONS.md section 6), dmg_crevice_fall (the landing hit),
+# dmg_pit_fall (from truck_preview: the fall start's 001755B0, the pit
+# floor's death and the game over) and dmg_fan (from roger: fan r2's hit
+# and the reaction 0021E9C0), side by side, each checked window by window
+# against the decomp's DAMAGE recordings; part of test-level-smoke-side and
+# -full.
+.PHONY: test-level-smoke-damage
+test-level-smoke-damage: $(BIN)
+	python3 tools/test_level_smoke_damage.py
+
+# The fan-hit side run alone (docs/DAMAGE.md section 8): dmg_fan, from roger:
+# dmg_08's pad replayed on fan r2's cycle, the hit and the reaction 0021E9C0
+# compared row for row with the recording (about 2 min); part of
+# test-level-smoke-damage.
+.PHONY: test-level-smoke-damage-fan
+test-level-smoke-damage-fan: $(BIN)
+	EM_DAMAGE_SIDES=dmg_fan python3 tools/test_level_smoke_damage.py
+
+# The aim/fire side runs (LEVEL_SMOKE.md "aim_r1_hold, aim_r2_hold" and "The
+# AIM replays"; AIM_FIRE.md section 10.4): the main line through
+# truck_crossing (about 5,550 ticks: the port has no state restore at route
+# 08's end), then R1 (R2) held and released at the start of the AIM
+# captures aim_00 / aim_01, and the replays aim_fire, aim_melee, aim_light,
+# aim_world (aim_04, with the stick), aim_cable (aim_10 then aim_11) and
+# aim_burst (aim_05: the status screen's SELECTOR picks the burst; EM_TEST_FULL=1
+# adds aim_both, aim_reload, aim_reload_empty), each checked row for row
+# against its capture, whole records included (the player record, the gun
+# and knife nodes, the camera and the status block: EM_LOG_AIM_RECORDS=1).
+# The runs side by side, then their checks: 8 min 57 s for the default
+# seven, measured 2026-10-02 with the machine's load average near 50; part
+# of test-level-smoke-side and -full.
+.PHONY: test-level-smoke-aim
+test-level-smoke-aim: $(BIN)
+	python3 tools/test_level_smoke_aim.py
+
+.PHONY: test-message-service
+test-message-service:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/message_service_test.c src/game/em_message_service.c -o build/message_service_test && ./build/message_service_test
+
+.PHONY: test-message-service-reference
+test-message-service-reference:
+	python3 tools/test_message_service_reference.py
+
+.PHONY: test-message-area-reference
+test-message-area-reference:
+	python3 tools/test_message_area_reference.py
+
+.PHONY: test-area01-light-owner-reference test-area01-math-views
+test-area01-light-owner-reference:
+	python3 tools/test_area01_light_owner_reference.py
+
+test-area01-math-views:
+	mkdir -p build/level2
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/area01_math_views_test.c src/game/em_area01_math_core.c src/game/em_area01_math_owner.c -lm -o build/level2/area01_math_views_test
+	./build/level2/area01_math_views_test
+
+.PHONY: test-area01-state-reference test-level2-render-packets-reference test-world-model-bank-reference
+test-area01-state-reference:
+	python3 tools/test_area01_state_reference.py
+
+test-level2-render-packets-reference:
+	python3 tools/test_level2_render_packets_reference.py
+
+test-world-model-bank-reference:
+	python3 tools/test_world_model_bank_reference.py
+
+.PHONY: test-fan-original
+test-fan-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/fan_original_test.c src/game/em_fan_original.c -lm -o build/fan_original_test && ./build/fan_original_test
+
+.PHONY: test-fan-original-reference
+test-fan-original-reference:
+	python3 tools/test_fan_original_reference.py
+
+.PHONY: test-truck-original
+test-truck-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc -ffp-contract=off tests/truck_original_test.c src/game/em_truck_original.c -lm -o build/truck_original_test && ./build/truck_original_test
+	python3 tools/test_truck_original_reference.py
+
+.PHONY: test-truck-original-capture
+test-truck-original-capture:
+	python3 tools/test_truck_original_reference.py --compare-capture
+
+.PHONY: test-crate-drum-original
+test-crate-drum-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc -ffp-contract=off tests/crate_drum_original_test.c src/game/em_crate_original.c src/game/em_owner_services_original.c src/game/em_effect_original.c src/game/em_drum_original.c src/game/em_item_sdk_math.c src/game/em_interaction_scan.c src/game/em_item_trail.c -lm -o build/crate_drum_original_test && ./build/crate_drum_original_test
+	python3 tools/test_crate_original_reference.py
+	python3 tools/test_drum_original_reference.py
+
+# The first-control record against the original (census L12): the New Game
+# control fixture with the run-stop interruption, then 56 callbacks of the
+# player record compared with collision_run_poll.json (docs/FIRST_CONTROL.md).
+.PHONY: test-first-control-reference
+test-first-control-reference: $(BIN)
+	mkdir -p build/player_pose_channels
+	EM_UNCAPPED=1 EM_STARTUP_TEST=newgame-control EM_CONTROL_REENTRY_TEST=1 EM_CONTROL_TRACE=1 \
+	    $(BIN) > build/player_pose_channels/live_reentry.log 2>&1 || \
+	    (grep "newgame" build/player_pose_channels/live_reentry.log; false)
+	python3 tools/test_player_pose_live_reference.py
+
+.PHONY: test-player-loco-workers-reference
+test-player-loco-workers-reference:
+	python3 tools/test_player_loco_workers_reference.py
+
+.PHONY: test-player-footstep-reference
+test-player-footstep-reference:
+	python3 tools/test_player_footstep_reference.py
+
+.PHONY: test-player-floor-reference
+test-player-floor-reference:
+	python3 tools/test_player_floor_reference.py
+
+.PHONY: test-player-probe-reference
+test-player-probe-reference:
+	python3 tools/test_player_probe_reference.py
+
+.PHONY: test-player-hull-shove-reference
+test-player-hull-shove-reference:
+	python3 tools/test_player_hull_shove_reference.py
+
+.PHONY: test-shadow-original
+test-shadow-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/shadow_original_test.c src/game/em_shadow_original.c -lm -o build/shadow_original_test && ./build/shadow_original_test
+
+.PHONY: test-shadow-original-reference
+test-shadow-original-reference:
+	python3 tools/test_shadow_original_reference.py
+
+.PHONY: test-player-states-host
+test-player-states-host:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/player_states_host_test.c src/game/em_player.c src/game/em_player_floor.c src/game/em_player_motor.c src/game/em_player_heading.c src/game/em_player_slide.c src/game/em_player_climb.c src/game/em_actor_collision.c src/game/em_collision.c src/game/em_actor_pool.c src/game/em_player_reaction.c src/game/em_player_fall.c src/game/em_player_record_helpers.c src/game/em_script_host_workers.c src/game/em_script.c src/game/em_effect_original.c src/game/em_coll_probe_original.c src/game/em_owner_services_original.c src/game/em_player_stage_workers.c src/game/em_sdk_math_original.c -lm -o build/player_states_host_test && ./build/player_states_host_test
+
+.PHONY: test-ee-float-model
+test-ee-float-model:
+	python3 tools/test_ee_float_model.py
+
+.PHONY: test-player-stage-workers-reference
+test-player-stage-workers-reference:
+	python3 tools/test_player_stage_workers_reference.py
+
+.PHONY: test-coll-probe-reference
+test-coll-probe-reference:
+	python3 tools/test_coll_probe_reference.py
+
+.PHONY: test-coll-move-reference
+test-coll-move-reference:
+	python3 tools/test_coll_move_reference.py
+
+.PHONY: test-player-fall-reference
+test-player-fall-reference:
+	python3 tools/test_player_fall_reference.py
+
+.PHONY: test-player-major2-reference
+test-player-major2-reference:
+	python3 tools/test_player_major2_reference.py
+
+.PHONY: test-player-reaction-reference
+test-player-reaction-reference:
+	python3 tools/test_player_reaction_reference.py
+
+.PHONY: test-player-hang-reference
+test-player-hang-reference:
+	python3 tools/test_player_hang_reference.py
+
+# 001645D0 (state 0x0A, the climb up from a hang) against em_player_hang_up_state.
+.PHONY: test-player-hang-up-reference
+test-player-hang-up-reference:
+	python3 tools/test_player_hang_up_reference.py
+
+.PHONY: test-player-recovery-reference
+test-player-recovery-reference:
+	python3 tools/test_player_recovery_reference.py
+
+.PHONY: test-player-recovery-route
+test-player-recovery-route:
+	EM_TEST_ROUTE=1 python3 tools/test_player_recovery_reference.py
+
+.PHONY: test-owner-services
+test-owner-services:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/owner_services_test.c src/game/em_owner_services_original.c -o build/owner_services_test && ./build/owner_services_test
+
+.PHONY: test-owner-services-reference
+test-owner-services-reference:
+	python3 tools/test_owner_services_reference.py
+
+.PHONY: test-effect-original
+test-effect-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/effect_original_test.c src/game/em_effect_original.c -lm -o build/effect_original_test && ./build/effect_original_test
+
+.PHONY: test-effect-original-reference
+test-effect-original-reference:
+	python3 tools/test_effect_original_reference.py
+
+.PHONY: test-effect-001F77B0-reference
+test-effect-001F77B0-reference:
+	python3 tools/test_effect_001F77B0_reference.py
+
+.PHONY: test-head-sprite-original
+test-head-sprite-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/head_sprite_original_test.c src/game/em_head_sprite_original.c -lm -o build/head_sprite_original_test && ./build/head_sprite_original_test
+
+.PHONY: test-head-sprite-reference
+test-head-sprite-reference:
+	python3 tools/test_head_sprite_reference.py
+
+.PHONY: test-message-draw
+test-message-draw:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/message_draw_test.c src/game/em_message_draw_original.c -o build/message_draw_test && ./build/message_draw_test
+
+.PHONY: test-message-draw-reference
+test-message-draw-reference:
+	python3 tools/test_message_draw_reference.py
+
+.PHONY: test-message-glyph
+test-message-glyph:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/message_glyph_test.c src/game/em_message_glyph_original.c -o build/message_glyph_test && ./build/message_glyph_test
+
+.PHONY: test-message-glyph-reference
+test-message-glyph-reference:
+	python3 tools/test_message_glyph_reference.py
+
+.PHONY: test-message-capture
+test-message-capture: $(BIN)
+	python3 tools/test_message_capture.py
+
+# test-replay-audio: the replay's offline audio pull (EM_REPLAY_AUDIO) puts
+# what one field renders at one WAV position for the SFX and the stream
+# backend alike (src/game/em_replay_audio.h; under a second).
+.PHONY: test-replay-audio
+test-replay-audio:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/replay_audio_test.c -o build/replay_audio_test && ./build/replay_audio_test
+
+.PHONY: test-stream-lanes
+test-stream-lanes:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/stream_lanes_test.c src/game/em_stream_lanes_original.c -o build/stream_lanes_test && ./build/stream_lanes_test
+	python3 tools/test_stream_lanes_reference.py
+
+.PHONY: test-player-weapon-states-a-reference
+test-player-weapon-states-a-reference:
+	python3 tools/test_player_weapon_states_a_reference.py
+
+.PHONY: test-player-weapon-states-b-reference
+test-player-weapon-states-b-reference:
+	python3 tools/test_player_weapon_states_b_reference.py
+
+.PHONY: test-player-ladder-entry-reference
+test-player-ladder-entry-reference:
+	python3 tools/test_player_ladder_entry_reference.py
+
+.PHONY: test-player-ladder-climb-reference
+test-player-ladder-climb-reference:
+	python3 tools/test_player_ladder_climb_reference.py
+
+.PHONY: test-player-running-jump-reference
+test-player-running-jump-reference:
+	python3 tools/test_player_running_jump_reference.py
+
+.PHONY: test-stick-ring-reference
+test-stick-ring-reference:
+	python3 tools/test_stick_ring_reference.py
+
+.PHONY: test-pose-host-workers-reference
+test-pose-host-workers-reference:
+	python3 tools/test_pose_host_workers_reference.py
+
+.PHONY: test-player-misc-workers-reference
+test-player-misc-workers-reference:
+	python3 tools/test_player_misc_workers_reference.py
+
+.PHONY: test-load-veil-particles-reference
+test-load-veil-particles-reference:
+	python3 tools/test_load_veil_particles_reference.py
+
+.PHONY: test-gs-blocks-reference
+test-gs-blocks-reference:
+	python3 tools/test_gs_blocks_reference.py
+
+.PHONY: test-load-veil-gpu
+test-load-veil-gpu:
+	python3 tools/test_load_veil_gpu.py
+
+.PHONY: test-load-veil-particles
+test-load-veil-particles:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/load_veil_particles_test.c src/game/em_load_veil_particles.c -o build/load_veil_particles_test && ./build/load_veil_particles_test
+
+.PHONY: test-camera-area11-specials-reference
+test-camera-area11-specials-reference:
+	python3 tools/test_camera_area11_specials_reference.py
+
+.PHONY: test-player-closure-10-12-19-reference
+test-player-closure-10-12-19-reference:
+	python3 tools/test_player_closure_10_12_19_reference.py
+
+.PHONY: test-roger-actor-original
+test-roger-actor-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/roger_actor_original_test.c src/game/em_roger_actor_original.c -lm -o build/roger_actor_original_test && ./build/roger_actor_original_test
+
+.PHONY: test-roger-actor-original-reference
+test-roger-actor-original-reference:
+	python3 tools/test_roger_actor_original_reference.py
+
+.PHONY: test-player-closure-0e-18-reference
+test-player-closure-0e-18-reference:
+	python3 tools/test_player_closure_0e_18_reference.py
+
+.PHONY: test-coll-segment-walkers-reference
+test-coll-segment-walkers-reference:
+	python3 tools/test_coll_segment_walkers_reference.py
+
+.PHONY: test-script-host-workers-reference
+test-script-host-workers-reference:
+	python3 tools/test_script_host_workers_reference.py
+
+.PHONY: test-script-host-workers
+test-script-host-workers:
+	@mkdir -p build/script_host_workers
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/script_host_workers_test.c src/game/em_script_host_workers.c src/game/em_player_stage_workers.c src/game/em_sdk_math_original.c src/game/em_script.c -o build/script_host_workers/script_host_workers_test
+	build/script_host_workers/script_host_workers_test build/script_host_workers
+
+.PHONY: test-sdk-soft-float-reference
+test-sdk-soft-float-reference:
+	python3 tools/test_sdk_soft_float_reference.py
+
+.PHONY: test-aim-fire-soft-float-reference
+test-aim-fire-soft-float-reference:
+	python3 tools/test_aim_fire_soft_float_reference.py
+
+.PHONY: test-sdk-soft-float
+test-sdk-soft-float:
+	@mkdir -p build/sdk_soft_float
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=undefined -Isrc tests/sdk_soft_float_test.c src/game/em_sdk_soft_float.c src/game/em_sdk_math_original.c -lm -o build/sdk_soft_float/sdk_soft_float_test
+	build/sdk_soft_float/sdk_soft_float_test ../Extermination/config/SCUS_971.12
+
+.PHONY: test-shadow-actor-route-reference
+test-shadow-actor-route-reference:
+	python3 tools/test_shadow_actor_route_reference.py
+
+.PHONY: test-camera-follow-original-reference
+test-camera-follow-original-reference:
+	python3 tools/test_camera_follow_original_reference.py
+
+.PHONY: test-camera-follow-original
+test-camera-follow-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/camera_follow_original_test.c src/game/em_camera_follow_original.c src/game/em_sdk_math_original.c -lm -o build/camera_follow_original_test && ./build/camera_follow_original_test
+
+.PHONY: test-effect-manager
+test-effect-manager:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/effect_manager_test.c src/game/em_effect_manager.c src/game/em_effect_original.c src/game/em_owner_services_original.c -lm -o build/effect_manager_test && ./build/effect_manager_test
+
+.PHONY: test-effect-manager-reference
+test-effect-manager-reference:
+	python3 tools/test_effect_manager_reference.py
+
+.PHONY: test-effect-kinds
+test-effect-kinds:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/effect_kinds_test.c src/game/em_effect_kinds.c -lm -o build/effect_kinds_test && ./build/effect_kinds_test
+
+.PHONY: test-effect-kinds-reference
+test-effect-kinds-reference:
+	python3 tools/test_effect_kinds_reference.py
+
+.PHONY: test-player-equipment-reference
+test-player-equipment-reference:
+	python3 tools/test_player_equipment_reference.py
+
+.PHONY: test-player-equipment-variants-reference
+test-player-equipment-variants-reference:
+	python3 tools/test_player_equipment_variants_reference.py
+
+.PHONY: test-frame-render-heads-reference
+test-frame-render-heads-reference:
+	python3 tools/test_frame_render_heads_reference.py
+
+.PHONY: test-render-context-reference
+test-render-context-reference:
+	python3 tools/test_render_context_reference.py
+
+.PHONY: test-render-context
+test-render-context:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/render_context_test.c src/game/em_render_context.c -o build/render_context_test && ./build/render_context_test
+
+# The static world and background channel (docs/STATIC_WORLD.md): 001C1D00's
+# tree against the original instructions over the captures (the channel-3
+# list and the channel-0 run rebuilt byte for byte), and the run drawn from
+# its packets: the level kernel 00237180 and the clip kernel 00239C90 against
+# the original VU1 microcode, kick for kick and triangle for triangle.
+.PHONY: test-static-world-reference
+test-static-world-reference:
+	python3 tools/test_static_world_reference.py
+
+.PHONY: test-far-light-reference
+test-far-light-reference:
+	python3 tools/test_far_light_reference.py
+
+.PHONY: test-far-light-readback-reference
+test-far-light-readback-reference: all
+	python3 tools/test_far_light_readback_reference.py
+
+.PHONY: test-grid-water-reference
+test-grid-water-reference:
+	python3 tools/test_grid_water_reference.py
+
+.PHONY: test-haze-ring-reference
+test-haze-ring-reference:
+	python3 tools/test_haze_ring_reference.py
+
+.PHONY: test-static-world-draw-reference
+test-static-world-draw-reference:
+	python3 tools/test_static_world_draw_reference.py
+
+# The VU lane rules on the host FPU (em_vu_host_lanes.h: round toward zero,
+# flush-to-zero) against em_ee_float.h's integer model, bit for bit.
+.PHONY: test-vu-host-lanes
+test-vu-host-lanes:
+	python3 tools/test_vu_host_lanes.py
+
+# The VU1 page programs' host-float path against their model path, whole
+# MSCALs over the captured pages, synthetic and fuzzed states
+# (em_vu1_page_programs.h em_vu1p_mscal).
+.PHONY: test-vu-page-host-differential
+test-vu-page-host-differential:
+	python3 tools/test_vu_page_host_differential.py
+
+# The Metal pixel path of em_gfx_gs_opaque over a captured static run
+# against the GS pixel model (the original microcode's triangles).
+.PHONY: test-static-world-gpu
+test-static-world-gpu:
+	python3 tools/test_static_world_gpu.py
+
+.PHONY: test-render-context-live-reference
+test-render-context-live-reference:
+	python3 tools/test_render_context_live_reference.py
+
+.PHONY: test-anim-runtime-rest-reference
+test-anim-runtime-rest-reference:
+	python3 tools/test_anim_runtime_rest_reference.py
+
+.PHONY: test-status-ui-leftovers-reference
+test-status-ui-leftovers-reference:
+	python3 tools/test_status_ui_leftovers_reference.py
+
+.PHONY: test-startup-load-gaps-reference
+test-startup-load-gaps-reference:
+	python3 tools/test_startup_load_gaps_reference.py
+
+# The GLUE rows (docs/GLUE_ORIGINAL.md): the original 001FC280 against
+# em_glue_001FC280 (0015CF90 and 001B1190 are test-census-unverified-reference's).
+.PHONY: test-glue-reference
+test-glue-reference:
+	python3 tools/test_glue_reference.py
+
+.PHONY: test-locomotion-display-reference
+test-locomotion-display-reference:
+	python3 tools/test_locomotion_display_reference.py
+
+# The SDK VU0 leaves 001026D0 / 00102900 / 00102948 (em_sdk_vu0.h, their one
+# translation) against the original instructions (docs/SDK_VU0.md).
+.PHONY: test-sdk-vu0-reference
+test-sdk-vu0-reference:
+	python3 tools/test_sdk_vu0_reference.py
+
+.PHONY: test-camera-leftovers-reference
+test-camera-leftovers-reference:
+	python3 tools/test_camera_leftovers_reference.py
+
+.PHONY: test-camera-leftovers
+test-camera-leftovers:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/camera_leftovers_test.c src/game/em_camera_leftovers.c src/game/em_camera_leftovers_solver.c src/game/em_camera_follow_original.c src/game/em_sdk_math_original.c -lm -o build/camera_leftovers_test && ./build/camera_leftovers_test
+
+.PHONY: test-script-door-fan
+test-script-door-fan:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/script_door_fan_test.c src/game/em_script_door_fan.c src/game/em_security_gun.c -lm -o build/script_door_fan_test && ./build/script_door_fan_test
+
+.PHONY: test-script-door-fan-reference
+test-script-door-fan-reference:
+	python3 tools/test_script_door_fan_reference.py
+
+.PHONY: test-security-gun-rest-reference
+test-security-gun-rest-reference:
+	python3 tools/test_security_gun_rest_reference.py
+
+.PHONY: test-render-verify-rest-reference
+test-render-verify-rest-reference:
+	python3 tools/test_render_verify_rest_reference.py
+
+.PHONY: test-main-loop-and-gap-reference
+test-main-loop-and-gap-reference:
+	python3 tools/test_main_loop_and_gap_reference.py
+
+.PHONY: test-player-use-dispatch-reference
+test-player-use-dispatch-reference:
+	python3 tools/test_player_use_dispatch_reference.py
+
+.PHONY: test-coll-list-passes-reference
+test-coll-list-passes-reference:
+	python3 tools/test_coll_list_passes_reference.py
+
+.PHONY: test-iop-stream
+test-iop-stream:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/iop_stream_test.c src/game/em_iop_stream.c src/game/em_stream_lanes_original.c src/game/em_sfx_bank.c -o build/iop_stream_test && ./build/iop_stream_test
+	python3 tools/test_iop_stream_reference.py
+
+.PHONY: test-owner-draw
+test-owner-draw:
+	mkdir -p build/owner_draw && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/owner_draw_test.c src/game/em_owner_draw_original.c -o build/owner_draw/owner_draw_test && ./build/owner_draw/owner_draw_test
+
+.PHONY: test-owner-draw-reference
+test-owner-draw-reference:
+	python3 tools/test_owner_draw_reference.py
+
+# The object-unit path (docs/OWNER_DRAW.md P1/P2): the parser / runner
+# fixture, and the captured owner units against the original VU1 microcode.
+.PHONY: test-object-unit
+test-object-unit:
+	mkdir -p build/object_unit && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/object_unit_test.c src/game/em_object_unit.c -o build/object_unit/object_unit_test && ./build/object_unit/object_unit_test
+
+.PHONY: test-object-unit-reference
+test-object-unit-reference:
+	python3 tools/test_object_unit_reference.py
+
+# The Metal pixel path of em_gfx_object_unit over captured units, headless.
+.PHONY: test-object-unit-gpu
+test-object-unit-gpu:
+	python3 tools/test_object_unit_gpu.py
+
+.PHONY: export-object-textures
+export-object-textures:
+	python3 tools/export_object_textures.py
+
+.PHONY: test-player-heading-record-reference
+test-player-heading-record-reference:
+	python3 tools/test_player_heading_record_reference.py
+
+.PHONY: test-pose-chain-reference
+test-pose-chain-reference:
+	python3 tools/test_pose_chain_reference.py
+
+# The player's one pose owner (docs/PLAYER_CLIPS.md section 6): the live
+# module against the original over the captured player records.
+.PHONY: test-player-record-pose-reference
+test-player-record-pose-reference:
+	python3 tools/test_player_record_pose_reference.py
+
+.PHONY: test-actor-light-001d89d0-reference
+test-actor-light-001d89d0-reference:
+	python3 tools/test_actor_light_001d89d0_reference.py
+
+.PHONY: test-vu1-object-clip-reference
+test-vu1-object-clip-reference:
+	python3 tools/test_vu1_object_clip_reference.py
+
+.PHONY: test-vu1-object-kernel-reference
+test-vu1-object-kernel-reference:
+	python3 tools/test_vu1_object_kernel_reference.py
+
+.PHONY: test-vu1-object-kernel-defects
+test-vu1-object-kernel-defects:
+	python3 tools/test_vu1_object_kernel_reference.py --defects
+
+.PHONY: test-packet-chain-reference
+test-packet-chain-reference:
+	python3 tools/test_packet_chain_reference.py
+
+.PHONY: test-census-unverified-reference
+test-census-unverified-reference:
+	python3 tools/test_census_unverified_reference.py
+
+.PHONY: test-census-standins-reference
+test-census-standins-reference:
+	python3 tools/test_census_standins_reference.py
+
+.PHONY: test-coll-grid-hull-reference
+test-coll-grid-hull-reference:
+	python3 tools/test_coll_grid_hull_reference.py
+
+.PHONY: test-vu1-face-morph-reference
+test-vu1-face-morph-reference:
+	python3 tools/test_vu1_face_morph_reference.py
+
+.PHONY: test-vu1-face-morph-defects
+test-vu1-face-morph-defects:
+	python3 tools/test_vu1_face_morph_reference.py --defects
+
+.PHONY: test-shadow-decal-reference
+test-shadow-decal-reference:
+	python3 tools/test_shadow_decal_reference.py
+
+.PHONY: test-chain-page-reference test-chain-page-gpu test-object-method-reference
+test-chain-page-reference:
+	python3 tools/test_chain_page_reference.py
+
+# The draw methods' VU1 programs and their object units against the original
+# microcode (docs/CHAIN_PAGE.md section 6.6).
+test-object-method-reference:
+	python3 tools/test_object_method_reference.py
+
+test-chain-page-gpu:
+	python3 tools/test_chain_page_gpu.py
+
+# The GS fog rule (em_fog_gs_blend / em_fog_gs_blend7 and their shader
+# copy) against the GS conformance captures' fogged pixels (decomp
+# build/b16): constant F on the CPU and in Metal, the 8.7 weight of a
+# Gouraud F on the CPU.
+.PHONY: test-gs-fog-conformance
+test-gs-fog-conformance:
+	python3 tools/test_gs_fog_conformance.py
+
+# The fb2 pixel harness (docs/GS_EXACT.md section 10): the port's
+# Original-profile frame (the GS field) at the fb2 route points against the
+# decomp's software-renderer fields, word for word. Default: first control;
+# EM_TEST_FULL=1: every point the level smoke aligns.
+.PHONY: test-fb2-pixels test-fb2-pixels-area01
+test-fb2-pixels: $(BIN)
+	python3 tools/test_fb2_pixels.py
+# The AREA01 arrival's fb2 point alone (one run to a01_arrival, about 2.5 min).
+test-fb2-pixels-area01: $(BIN)
+	python3 tools/test_fb2_pixels.py --point 15_level_exit
+
+# The CPU GS model against the GS conformance captures (docs/GS_EXACT.md
+# section 7; part F: its row bands draw what one model draws).
+.PHONY: test-gs-raster-reference
+test-gs-raster-reference:
+	python3 tools/test_gs_raster_reference.py
+
+# The Original profile's GS memory (GS_EXACT.md section 9): the library image
+# and the area load's uploads through the C model against the disc model.
+.PHONY: test-gs-memory-reference
+test-gs-memory-reference:
+	python3 tools/test_gs_memory_reference.py
+
+# 001DDE10's depth-of-field pass against the original's GS memory on both
+# sides of it (decomp build/dof_capture, the PCSX2 fork's software renderer;
+# CHAIN_PAGE.md section 6.2, GS_EXACT.md section 7): the captured GIF bytes
+# through the model, the port's own packets from the captured EE state, and
+# the Original profile's path (pass walk + GS world workers), all bit-exact.
+# Default: three captures; EM_TEST_FULL=1: all of them.
+.PHONY: test-dof-pass-reference
+test-dof-pass-reference:
+	python3 tools/test_dof_pass_reference.py
+
+# The slot-0xFFF ramp passes (001DF180's via 001DF5A0, 001DF110's) against
+# the original (decomp build/ramp_capture, the PCSX2 fork's software
+# renderer; CHAIN_PAGE.md section 6.3): the captured GIF bytes through the
+# model and the Original profile's path (pass walk + GS world workers),
+# every word of GS memory equal to the original's after the pass.
+.PHONY: test-ramp-pass-reference
+test-ramp-pass-reference:
+	python3 tools/test_ramp_pass_reference.py
+
+# The status pages' GS lists against the original (decomp
+# build/status_field_capture, the PCSX2 fork's software renderer;
+# STATUS_FIELD.md, GS_EXACT.md sections 3.4, 7 and 8.8): the original's
+# BATTERY page lists through the model bit-exact, the drawn field equal to
+# the displayed one, in strict mode too (nothing refused); the four column
+# probes (p10_cols, p11_open, p12_open, the held-out p13_holdout) exact in
+# both modes. Default: one frame; EM_TEST_FULL=1: all five.
+.PHONY: test-status-field-reference
+test-status-field-reference:
+	python3 tools/test_status_field_reference.py
+
+# The status pages' GS packet builders (src/game/em_ui_packet_original.c,
+# STATUS_FIELD.md section 3a) against the original instructions, every byte
+# and the cursor, and the five captured slot-1 chains rebuilt byte for byte
+# and drawn to the displayed field. Default: a sample and one frame drawn;
+# EM_TEST_FULL=1: every case and five frames.
+.PHONY: test-ui-packet-reference
+test-ui-packet-reference:
+	python3 tools/test_ui_packet_reference.py
+
+# The status pages' GS packets as the live game builds them
+# (src/game/em_status_gs_page.c, STATUS_FIELD.md section 3b): the headless
+# game to the battery take with EM_STATUS_GS_DUMP; every dumped frame decodes
+# into the builders' packets, route 01's f300 / f400 are built byte for byte
+# at the frames the counts give and drawn to the displayed field (about 16 s;
+# EM_TEST_FULL=1, about 25 s: on to route 03's panel page, both drawn).
+.PHONY: test-status-gs-page
+test-status-gs-page: $(BIN)
+	python3 tools/test_status_gs_page.py
+
+# The Original profile's GS frame (src/gs/em_gs_world.h, GS_EXACT.md section
+# 9): 1, 2, 3 and 8 workers draw the same fields and memory over designed
+# frames, under the thread sanitizer (a missing barrier is a reported race).
+.PHONY: test-gs-world
+test-gs-world:
+	mkdir -p build/gs_world_test && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=thread -Isrc \
+	    tests/gs_world_test.c src/gs/em_gs_world.c src/gs/em_gs_raster.c src/gs/em_gs_frame.c -lm \
+	    -o build/gs_world_test/gs_world_test && TSAN_OPTIONS=halt_on_error=1 ./build/gs_world_test/gs_world_test
+
+# The CPU GS model's separable address tables (em_gs_raster.c section 1b,
+# PERFORMANCE.md M1): the table sums the drawing path uses against
+# em_gs_addr32 / addr8 / addr4 at every position and width, and every base
+# block (EM_TEST_FULL=1: every width), with negative controls.
+.PHONY: test-gs-swizzle
+test-gs-swizzle:
+	mkdir -p build/gs_swizzle_test && $(CC) -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -ffp-contract=off \
+	    -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc tests/gs_swizzle_test.c src/gs/em_gs_raster.c -lm \
+	    -o build/gs_swizzle_test/gs_swizzle_test && ./build/gs_swizzle_test/gs_swizzle_test
+
+# The Original profile's picture placement (src/gs/em_gs_display.h,
+# GS_EXACT.md section 11): the field presentation (both parities) and the
+# options' screen position (offsets 0 and +-20, the uncovered edge, the
+# crop), from the registers the SDK translations produce.
+.PHONY: test-gs-display
+test-gs-display:
+	mkdir -p build/gs_display_test && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -Wpedantic \
+	    -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc tests/gs_display_test.c src/gs/em_gs_display.c \
+	    src/game/em_sdk_display_original.c -lm -o build/gs_display_test/gs_display_test && \
+	    ./build/gs_display_test/gs_display_test
+
+# Steps R and U (GS_EXACT.md section 11): the original 001002E0, 00100550
+# and the live composition 001AB4E0 + 001002E0 against em_sdk_display_original
+# and em_display_env_live's chain.
+.PHONY: test-display-env-reference
+test-display-env-reference:
+	python3 tools/test_display_env_reference.py
+
+.PHONY: test-chain-page
+test-chain-page:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc \
+	    tests/chain_page_test.c src/game/em_chain_page.c -o build/chain_page_test && ./build/chain_page_test
+
+.PHONY: test-status-page-record-reference
+test-status-page-record-reference:
+	python3 tools/test_status_page_record_reference.py
+
+.PHONY: test-message-presenter-rest-reference
+test-message-presenter-rest-reference:
+	python3 tools/test_message_presenter_rest_reference.py
+
+.PHONY: test-ee-float-header
+test-ee-float-header:
+	python3 tools/test_ee_float_header.py
+
+.PHONY: test-level-material-reference
+test-level-material-reference:
+	python3 tools/test_level_material_reference.py
+
+.PHONY: test-area-script
+test-area-script:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/area_script_test.c src/game/em_area_script.c src/game/em_script.c src/game/em_message_service.c src/game/em_interaction_frame.c src/game/em_interaction_cinematic.c src/game/em_cinematic_playback.c src/game/em_cinematic_camera.c src/game/em_camera_rotation.c src/game/em_owner_services_original.c src/game/em_effect_original.c src/game/em_item_sdk_math.c src/game/em_interaction_scan.c src/game/em_item_trail.c src/game/em_fan_original.c src/game/em_sdk_math_original.c src/game/em_pickup_motion.c -lm -o build/area_script_test && ./build/area_script_test assets/scene_snow/roger/programs.emsc assets/scene_snow/elevator.emsc assets/scene_snow/panel/scripts.emsc ../Extermination/extract/OVERLAY/AREA11.BIN
+
+.PHONY: test-area-script-reference
+test-area-script-reference:
+	python3 tools/test_area_script_reference.py
+
+.PHONY: test-player-climb-reference
+test-player-climb-reference:
+	python3 tools/test_player_climb_reference.py
+
+.PHONY: test-player-slide-reference
+test-player-slide-reference:
+	python3 tools/test_player_slide_reference.py
+
+.PHONY: test-player-record-helpers-reference
+test-player-record-helpers-reference:
+	python3 tools/test_player_record_helpers_reference.py
+
+.PHONY: test-background-reference
+test-background-reference:
+	python3 tools/test_background_reference.py
+
+.PHONY: test-director-original
+test-director-original:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc -ffp-contract=off tests/director_original_test.c src/game/em_director_original.c -lm -o build/director_original_test && ./build/director_original_test ../Extermination/extract/OVERLAY/AREA11.BIN ../Extermination/config/SCUS_971.12
+	python3 tools/test_director_original_reference.py
+
+.PHONY: test-actor-collision
+test-actor-collision:
+	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc -ffp-contract=off tests/actor_collision_test.c src/game/em_actor_collision.c src/game/em_collision.c src/game/em_actor_pool.c src/game/em_coll_probe_original.c src/game/em_effect_original.c -lm -o build/actor_collision_test && ./build/actor_collision_test
+
+.PHONY: test-actor-collision-reference
+test-actor-collision-reference:
+	python3 tools/test_actor_collision_reference.py
+
+.PHONY: test-roger-media-reference
+test-roger-media-reference:
+	python3 tools/test_roger_media_reference.py
+
+.PHONY: test-roger-cinematic-reference
+test-roger-cinematic-reference:
+	python3 tools/test_roger_cinematic_reference.py
+
+.PHONY: test-interaction-cinematic-reference
+test-interaction-cinematic-reference:
+	python3 tools/test_interaction_cinematic_reference.py
+
+.PHONY: test-player-cinematic-reference
+test-player-cinematic-reference:
+	python3 tools/test_player_cinematic_reference.py
+
+.PHONY: test-roger-encounter-capture test-face-allocation-reference
+test-roger-encounter-capture:
+	python3 tools/test_roger_encounter_capture.py
+
+test-face-allocation-reference:
+	python3 tools/test_face_allocation_reference.py
+
+test-pickup-original: tests/pickup_original_test.c tests/pickup_light_test.c src/game/em_pickup.c src/game/em_effect_kinds.c src/game/em_security_gun_rest.c $(PICKUP_ORIGINAL_TEST_SRC)
+	@mkdir -p build/pickup_owner_reference
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/pickup_original_test.c src/game/em_effect_kinds.c src/game/em_security_gun_rest.c src/game/em_security_gun.c $(PICKUP_ORIGINAL_TEST_SRC) -o build/pickup_original_test
+	build/pickup_original_test
+
+.PHONY: test-panel-reference test-panel-interaction
+test-panel-reference:
+	python3 tools/test_panel_reference.py
+
+.PHONY: test-panel-program
+.PHONY: test-camera-retarget-reference
+test-camera-retarget-reference:
+	python3 tools/test_camera_retarget_reference.py
+
+.PHONY: test-camera-interaction-fixture test-interaction-frame-reference test-collision-faces-reference
+test-camera-interaction-fixture:
+	python3 tools/test_camera_interaction_fixture.py
+
+.PHONY: test-camera-rotation-reference
+.PHONY: test-camera-live-reference test-interaction-recovery-reference
+# Census L13..L16: the camera commit 0018C0D0, 00102798 and 00193660 against
+# the executed original with every callee (docs/CAMERA_LIVE.md section 4).
+test-camera-live-reference:
+	python3 tools/test_camera_live_reference.py
+
+test-interaction-recovery-reference:
+	python3 tools/test_interaction_recovery_reference.py
+
+test-camera-rotation-reference:
+	python3 tools/test_camera_rotation_reference.py
+
+.PHONY: test-interaction-geometry-reference
+test-interaction-geometry-reference:
+	python3 tools/test_interaction_alignment_reference.py
+	python3 tools/test_interaction_projection_reference.py
+
+test-interaction-frame-reference:
+	python3 tools/test_interaction_frame_reference.py
+
+.PHONY: test-player-pose test-pose-reference
+test-player-pose: tests/player_pose_test.c src/game/em_player_pose.c src/game/em_pose_bank.c \
+                 src/game/em_pose_transition.c \
+                 src/game/em_player_pose.h src/game/em_pose_bank.h src/game/em_pose_transition.h src/game/em_pose_math.h
+	@mkdir -p build/player_pose_channels
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc \
+	    tests/player_pose_test.c src/game/em_player_pose.c src/game/em_pose_bank.c \
+	    src/game/em_pose_transition.c -lm \
+	    -o build/player_pose_channels/player_pose_test
+	./build/player_pose_channels/player_pose_test
+
+test-pose-reference:
+	python3 tools/test_pose_transition_reference.py
+	python3 tools/test_pose_bank_reference.py
+	python3 tools/test_player_pose_reference.py
+
+# The player's one pose owner (em_player_record_pose over em_pose_host_workers)
+# and the translations it reaches (docs/PLAYER_CLIPS.md section 6).
+PLAYER_RECORD_POSE_SRC := src/game/em_player_record_pose.c src/game/em_pose_host_workers.c \
+    src/game/em_player_stage_workers.c src/game/em_player_floor.c src/game/em_player_reaction.c \
+    src/game/em_player_fall.c src/game/em_owner_services_original.c src/game/em_stream_lanes_original.c
+
+.PHONY: test-player-pose-host
+test-player-pose-host:
+	@mkdir -p build/player_pose_channels
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc \
+	    tests/player_pose_host_test.c src/game/em_player_pose_host.c src/game/em_player_pose.c \
+	    src/game/em_locomotion_display.c src/game/em_anim_runtime_rest.c src/game/em_sdk_math_original.c \
+	    src/game/em_player_ladder_climb.c src/game/em_player_major2.c \
+	    src/game/em_pose_bank.c src/game/em_pose_transition.c src/game/em_fade.c \
+	    src/game/em_player_foot_stop.c src/game/em_camera_rotation.c src/game/em_effect_original.c \
+	    $(PLAYER_RECORD_POSE_SRC) -lm \
+	    -o build/player_pose_channels/player_pose_host_test
+	./build/player_pose_channels/player_pose_host_test
+
+.PHONY: test-player-foot-stop-reference
+test-player-foot-stop-reference:
+	python3 tools/test_player_foot_stop_reference.py
+
+.PHONY: test-interaction-runtime
+test-interaction-runtime:
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/interaction_runtime_test.c src/game/em_interaction_runtime.c src/game/em_interaction_frame.c src/game/em_script.c src/em_model.c -lm -o build/interaction_runtime_test
+	build/interaction_runtime_test
+
+.PHONY: test-interaction-scan-reference test-interaction-scan test-interaction-scene
+test-interaction-scan-reference:
+	python3 tools/test_interaction_scan_reference.py
+	python3 tools/test_interaction_pickup_reference.py
+
+test-interaction-scan: tests/interaction_scan_test.c src/game/em_interaction_scan.c src/game/em_interaction_scan.h
+	@mkdir -p build/interaction_scan_reference
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/interaction_scan_test.c src/game/em_interaction_scan.c -lm -o build/interaction_scan_reference/interaction_scan_test
+	build/interaction_scan_reference/interaction_scan_test
+
+.PHONY: test-door-candidate-reference
+test-door-candidate-reference:
+	python3 tools/test_door_candidate_reference.py
+
+test-interaction-scene: tests/interaction_scene_test.c src/game/em_interaction_scene.c src/game/em_interaction_scan.c
+	@mkdir -p build/interaction_scan_reference
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/interaction_scene_test.c src/game/em_interaction_scene.c src/game/em_interaction_scan.c -lm -o build/interaction_scan_reference/interaction_scene_test
+	build/interaction_scan_reference/interaction_scene_test assets/scene_snow/interaction.emis
+
+.PHONY: test-status-frame-reference
+test-status-frame-reference:
+	python3 tools/test_status_frame_reference.py
+
+.PHONY: test-status-page-reference test-item-root-reference test-item-ui-reference
+test-status-page-reference:
+	python3 tools/test_status_page_reference.py
+
+# The options screen and its memory-card screen (docs/OPTIONS.md section 3):
+# the translations em_options_original against the original instructions
+# over the OPTIONS / DAMAGE recordings' RAM, every branch outcome reached
+# (about 6 s; EM_TEST_FULL=1 the exhaustive sweep, about 5 min).
+.PHONY: test-options-reference
+test-options-reference:
+	python3 tools/test_options_reference.py
+
+# The memory-card save writer (docs/SAVE_GAME.md section 3): the
+# translations em_save_original against the original instructions over the
+# opt_07 and a01_s4 recordings' RAM, the card layout read back from the
+# original's own writes, every reachable branch outcome (under 1 s;
+# EM_TEST_FULL=1 the exhaustive sweep, about 10 s).
+.PHONY: test-save-reference
+test-save-reference:
+	python3 tools/test_save_reference.py
+
+# The memory-card load side (docs/SAVE_GAME.md section 4): the load
+# enumeration 002283B0 / 00228EB0, LOAD GAME's read 00228B60 and their
+# helpers, em_save_original against the original instructions over the
+# same two recordings, every reachable branch outcome (about 1 s;
+# EM_TEST_FULL=1 the exhaustive sweep, about 6 s).
+.PHONY: test-load-reference
+test-load-reference:
+	python3 tools/test_load_reference.py
+
+# The memory-card screen past the slot choice (docs/SAVE_GAME.md section 6):
+# em_card_original against the original instructions over the opt_07 and
+# dmg_05 recordings' RAM, single calls and whole card screens (loads, saves,
+# the error screens), every reachable branch outcome (about 20 s; EM_TEST_FULL=1 the
+# exhaustive sweep, about 19 min).
+.PHONY: test-card-screen-reference
+test-card-screen-reference:
+	python3 tools/test_card_screen_reference.py
+
+# The options binding (em_options_live) on the card screen past the slot
+# choice against the original code, both over the host memory card
+# and its draw and cue calls (docs/SAVE_GAME.md section 6.1; about 9 s
+# warm, 30 to 50 s on a first run, which builds the fixture).
+.PHONY: test-options-card-live
+test-options-card-live:
+	python3 tools/test_options_card_live.py
+
+# The host memory card's file commands (em_memcard) under the original save
+# writer and load enumeration (docs/SAVE_GAME.md section 5; about 4 s,
+# EM_TEST_FULL=1 every slot and port on both recordings, about 18 s).
+.PHONY: test-memcard-host
+test-memcard-host:
+	python3 tools/test_memcard_host.py
+
+# The start-point saves EM_START_AT is to load (docs/SAVE_GAME.md section 7):
+# the original save writer over each area's arrival in the fork recordings,
+# read back by the original load code, into the ignored build/start_saves/
+# (disc-derived). start-saves builds them (about 12 s); test-start-saves
+# builds them into a temporary folder and checks them (3 s warm, about 7 s
+# when it builds its libraries).
+.PHONY: start-saves test-start-saves
+start-saves:
+	python3 tools/build_start_saves.py
+
+test-start-saves:
+	python3 tools/test_start_saves.py
+
+# LOAD GAME on the boot's title (docs/SAVE_GAME.md section 6.4): boot,
+# LOAD GAME, the card screen on a copy of the area01 start-point card
+# (start-saves), into control in AREA01, checked against the slot (the
+# whole 0x640-byte progress block); the same run on an empty card must not
+# hand off a game (about 3 s).
+.PHONY: test-title-load-game
+test-title-load-game: $(BIN)
+	python3 tools/test_title_load_game.py
+
+# The title's OPTIONS (00200A40; docs/OPTIONS.md section 4.5): boot, Down
+# twice to OPTIONS, every page with the original capture's closed-loop
+# presses, back to the title; the distinct states and their lengths
+# against ../Extermination/build/options_ref (tools/capture_title_options.py;
+# about 2 s).
+.PHONY: test-title-options
+test-title-options: $(BIN)
+	python3 tools/test_title_options.py
+
+# EM_START_AT=<name>, the developer switch (docs/STARTUP.md "Developer
+# switches"): area01 through the boot title's LOAD GAME on the start-point
+# card itself (read-only) into control in AREA01, checked as
+# test-title-load-game checks its copy; the switch alone headless; the card
+# unchanged; the refusals (unknown name, other switches, missing, stale or
+# changed cards). Needs start-saves. EM_TEST_FULL=1 also reports how far
+# area00 and area01-revisit get (about 11 s).
+# EM_NO_RENDER=1 changes no game state: the newgame run and one beat, switch off and on,
+# per-frame state digests and logs equal (tools/test_norender_equal.py; the take test1 and more
+# beats behind EM_TEST_FULL=1).
+.PHONY: test-norender-equal
+test-norender-equal: $(BIN)
+	python3 tools/test_norender_equal.py newgame
+	python3 tools/test_norender_equal.py beat a19d_00
+ifdef EM_TEST_FULL
+	python3 tools/test_norender_equal.py beat k01_02 a01u_00
+	python3 tools/test_norender_equal.py take test1
+endif
+
+# The fast-forward start of a playback (EM_FAST_UNTIL, src/game/em_fast.h): a plain run and a
+# fast-to-the-switch run of the guided chain's opening agree on every state digest and every
+# logged tick, and the run paces again after the switch (tools/test_fast_from.py).
+.PHONY: test-fast-from
+test-fast-from: $(BIN)
+	python3 tools/test_fast_from.py
+
+.PHONY: test-start-at
+test-start-at: $(BIN)
+	python3 tools/test_start_at.py
+
+# The first boss against its fork recordings, row by row from the reader's lock
+# (about two minutes a chain; docs/EIGHTH_LEVEL_ROUTE.md section 8).
+.PHONY: test-boss-fight
+test-boss-fight: $(BIN)
+	python3 tools/test_boss_fight.py
+
+# A killed creature's dissolve, the glow node 001F6FB0 (docs/AREA00_FX.md
+# "the glow"): EM_START_AT=a00_04 with a pad that kills two creatures and
+# then stops firing; no fault, every node's 250 ticks and its free on tick
+# 251 with its parent, the 0012A5D0 creature's dissolve tick by tick equal
+# to the original's capture (../Extermination/build/startup-reference/
+# glow_dissolve). Needs start-saves (about 17 s).
+.PHONY: test-glow-dissolve
+test-glow-dissolve: $(BIN)
+	python3 tools/test_glow_dissolve.py
+
+# The status pages (docs/STATUS_PAGES.md) and the one 0020D930 owner
+# (em_menu_hover) against the original instructions; the MAP page's model
+# bank D_0028A570 (tools/export_status_map.py, the EMSP relocation) against
+# the original 001C6120 / 001C6150.
+.PHONY: test-status-pages-reference test-menu-hover-reference test-status-map-reference
+test-status-pages-reference:
+	python3 tools/test_status_pages_reference.py
+
+test-status-map-reference:
+	python3 tools/test_status_map_reference.py
+
+test-menu-hover-reference:
+	python3 tools/test_menu_hover_source_reference.py
+
+# The status pages' GS memory and TEX0 decode (em_gs_texture) against the
+# disc model and the decomp's decoder, and HEALING's player worker
+# 0015C700 / 0015C7C0 against the original instructions.
+.PHONY: test-gs-texture-reference test-player-heal-reference
+test-gs-texture-reference:
+	python3 tools/test_gs_texture_reference.py
+
+test-player-heal-reference:
+	python3 tools/test_player_heal_reference.py
+
+test-item-root-reference:
+	python3 tools/test_item_root_reference.py
+
+test-item-ui-reference:
+	python3 tools/test_item_ui_reference.py
+
+.PHONY: test-item-trail-reference test-item-sdk-math-reference test-status-runtime
+test-item-trail-reference:
+	python3 tools/test_item_trail_reference.py
+
+test-item-sdk-math-reference:
+	python3 tools/test_item_sdk_math_reference.py
+
+.PHONY: test-item-geometry-reference test-status-hub-reference
+test-item-geometry-reference:
+	python3 tools/test_item_geometry_reference.py
+
+test-status-hub-reference:
+	python3 tools/test_status_hub_reference.py
+
+.PHONY: test-status-hub-ui-reference
+test-status-hub-ui-reference:
+	python3 tools/test_status_hub_ui_reference.py
+
+.PHONY: test-status-draw-reference
+test-status-draw-reference:
+	python3 tools/test_status_draw_reference.py
+
+.PHONY: test-status-background-reference
+test-status-background-reference:
+	python3 tools/test_status_background_reference.py
+
+# The boot ELF's SDK float math (docs/SDK_MATH_ORIGINAL.md); its sinf is
+# 0020A7A0's live sine (WP-5).
+.PHONY: test-sdk-math-original-reference test-sdk-math-original
+test-sdk-math-original-reference:
+	python3 tools/test_sdk_math_original_reference.py
+
+test-sdk-math-original:
+	@mkdir -p build/sdk_math_original
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/sdk_math_original_test.c src/game/em_sdk_math_original.c -lm -o build/sdk_math_original/sdk_math_original_test
+	build/sdk_math_original/sdk_math_original_test ../Extermination/config/SCUS_971.12
+
+# The status-screen owners (docs/STATUS_SCENE.md): the static pool
+# D_0028B020, the hub's menu player and equipment letter models, and the
+# module loader; and their live binding em_status_models over the
+# status-hub capture (WP-5).
+.PHONY: test-status-scene-reference test-status-scene-original test-status-models
+test-status-scene-reference:
+	python3 tools/test_status_scene_reference.py
+
+# Every first-level asset from the user's disc (docs/DISC_TEXTURES.md): the
+# textures rebuilt from the disc's GS uploads against the original loaders
+# and the captures, and the other exporters run without a capture against
+# the capture-derived files (the resource table D_0028A490, the weather bits,
+# the door, Roger, the flame, the snow, the panel pages, the props, and
+# interaction.emis / background.embg from the first world frame the original
+# code builds from the disc (tools/export_disc_state.py); full mode also the
+# hub, the Roger banks, the models, the sprite sheets, the light cone and
+# the whole player.emdl). Both need the disc image.
+.PHONY: test-disc-textures-reference test-disc-assets-reference
+test-disc-textures-reference:
+	python3 tools/test_disc_textures_reference.py
+
+test-disc-assets-reference:
+	python3 tools/test_disc_assets_reference.py
+
+# The screen-module loader's disc/DMA layer and its live slot-2 binding
+# (docs/MODULE_LOADER.md): the leaf routines and whole loads against the
+# original instructions, the captured load rows, the ASan/UBSan driver.
+.PHONY: test-module-loader-reference
+test-module-loader-reference:
+	python3 tools/test_module_loader_reference.py
+
+# The module loader's comparison-only drive replay (EM_PS2_DRIVE_REPLAY;
+# docs/IOP_STREAM.md "Drive replay"): a synthetic pack, no disc data.
+.PHONY: test-module-loader-replay
+test-module-loader-replay:
+	@mkdir -p build/module_loader_replay
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/module_loader_replay_test.c \
+	    src/game/em_module_loader.c src/game/em_status_scene_original.c src/game/em_task.c -lm \
+	    -o build/module_loader_replay/module_loader_replay_test
+	build/module_loader_replay/module_loader_replay_test build/module_loader_replay/pack.emml
+
+# The sound-bank upload (docs/IOP_STREAM.md "The sound-bank transfer"): the
+# EE sound library and 001FB370's whole chain against the original
+# instructions over the title capture, and its end state against route 00.
+.PHONY: test-sound-bank-reference
+test-sound-bank-reference:
+	python3 tools/test_sound_bank_reference.py
+
+test-status-scene-original:
+	@mkdir -p build/status_scene_reference
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/status_scene_original_test.c src/game/em_status_scene_original.c -lm -o build/status_scene_reference/status_scene_original_test
+	build/status_scene_reference/status_scene_original_test
+
+test-status-models:
+	@mkdir -p build/status_models
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/status_models_test.c src/game/em_status_models.c src/game/em_status_scene_original.c src/game/em_owner_services_original.c src/game/em_actor_light_001D89D0.c src/game/em_frame_render_heads.c src/game/em_player_pose.c src/game/em_pose_bank.c src/game/em_pose_transition.c src/em_model.c src/game/em_random.c \
+	    src/game/em_area01_math_core.c src/game/em_area01_math_actor.c src/game/em_pose_host_workers.c src/game/em_player_stage_workers.c src/game/em_player_floor.c src/game/em_player_reaction.c src/game/em_player_fall.c src/game/em_stream_lanes_original.c -lm -o build/status_models/status_models_test
+	build/status_models/status_models_test assets/status_models ../Extermination/build/startup-reference/status-hub/eeMemory.bin
+
+.PHONY: test-item-device-reference
+test-item-device-reference:
+	python3 tools/test_item_device_reference.py
+
+test-status-runtime:
+	@mkdir -p build/status_page_reference
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Wl,-dead_strip -Isrc tests/status_runtime_test.c src/game/em_status_hub.c src/game/em_status_runtime.c src/game/em_status_frame.c src/game/em_status_page.c src/game/em_item_root.c src/game/em_menu_hover.c src/game/em_item_ui.c src/game/em_item_trail.c src/game/em_battery_ui.c src/game/em_panel.c src/game/em_status_hub_ui.c src/game/em_status_draw.c src/game/em_item_geometry.c src/game/em_item_sdk_math.c \
+	    src/game/em_battery_page_live.c src/game/em_status_page_record.c src/game/em_status_ui_leftovers.c src/game/em_census_standins.c src/game/em_render_verify_rest.c src/game/em_player_stage_workers.c \
+	    src/game/em_gs_texture.c src/game/em_page_draw.c src/game/em_message_glyph_original.c src/game/em_status_pages_live.c src/game/em_status_pages_helpers.c \
+	    src/game/em_status_pages_item.c src/game/em_status_pages_spr4.c src/game/em_status_pages_parts.c \
+	    src/game/em_area01_ui_pages.c src/game/em_pickup_items_original.c \
+	    src/game/em_status_scene_original.c src/game/em_module_loader.c src/game/em_task.c \
+	    src/game/em_area06_port.c src/game/em_sfx.c -lm -o build/status_page_reference/status_runtime_test
+	build/status_page_reference/status_runtime_test assets/scene_snow/panel/battery.emba assets/scene_snow/panel/item_root.emir \
+	    assets/scene_snow/panel/status_hub.emhs assets/scene_snow/panel/status_hub_atlas.emha \
+	    assets/module_loader/modules.emml
+
+.PHONY: test-panel-message-reference
+test-panel-message-reference:
+	python3 tools/test_panel_message_reference.py
+
+.PHONY: test-overlay-blend
+test-overlay-blend:
+	python3 tools/test_overlay_blend.py
+
+test-collision-faces-reference:
+	python3 tools/test_collision_faces_reference.py
+
+test-panel-program:
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/panel_program_test.c src/game/em_panel_program.c src/game/em_script.c src/game/em_panel.c -lm -o build/panel_program_test
+	build/panel_program_test assets/scene_snow/panel/scripts.emsc
+
+.PHONY: test-camera-aim-reference
+# The aim camera (camera actions 1 / 2 / 5 and what they own, em_camera_aim.c)
+# and camera action 14 (00198AF0 / 00198930) with 00191530 against the
+# original instructions over captured AREA11 RAM (docs/CAMERA_LIVE.md
+# sections 6 and 7). EM_TEST_FULL=1 runs every case.
+test-camera-aim-reference:
+	python3 tools/test_camera_aim_reference.py
+
+.PHONY: test-sight-reference
+# The weapon sights 001999C0 draws (em_sight.c: 001DB830..001DCFF0,
+# 00199770, the packet builders 002082B0 / 002081A0) against the original
+# instructions over designed memory, each arm of 001999C0 as a chain
+# (docs/CAMERA_LIVE.md section 7). EM_TEST_FULL=1 runs every case.
+test-sight-reference:
+	python3 tools/test_sight_reference.py
+
+.PHONY: test-sight-lock-reference
+# 00199770's lock mark as em_sight_lock binds it (001DD170 kind 1 with
+# 001DD2F0 / 001DD600 / 001C5FB0 as original code, vf23 = the fog quadword;
+# a leftover vf23 changes only 0x7000360C). EM_TEST_FULL=1 runs every case.
+test-sight-lock-reference:
+	python3 tools/test_sight_lock_reference.py
+
+.PHONY: test-radar-reference
+# The radar of D_00810CA5 == 6 (item 0x06, UPPER U.R.S.): 0022E7F0 and its
+# blip 0022E630 (em_sight.c) against the original instructions over designed
+# memory, 002082B0 and the SDK leaves as original code on both sides
+# (docs/WHOLE_GAME_LEDGER.md section 4.3). EM_TEST_FULL=1 runs every case.
+test-radar-reference:
+	python3 tools/test_radar_reference.py
+
+.PHONY: test-sight-live
+# The five sights live from their start points (build/start_saves/sight_*,
+# built on demand), R2 held: no fault, the arm's drawers run, and the zoom
+# scope's slot-1 bytes equal the original's capture (decomp
+# build/sights_ref/zoom) on every byte the original writes.
+test-sight-live: all
+	python3 tools/test_sight_live.py
+
+.PHONY: test-slot1-field
+# A world frame's slot-1 packets in the Original profile's GS field
+# (docs/GS_EXACT.md section 9 "Slot 1"): the zoom scope's start point with
+# and without slot 1 (EM_SLOT1_FIELD=0); the pixels slot 1 draws equal the
+# original's displayed field at the three captured frames (decomp
+# build/sights_ref/zoom), ~15 s.
+test-slot1-field: all
+	python3 tools/test_slot1_field.py
+
+.PHONY: test-fade-packets-reference
+# The letterbox and fade GS packets (em_fade_packets.c: 001AEA50 / 001AE900,
+# 001AEBE0, 001AEE70) against the original instructions (GS_EXACT.md 9).
+test-fade-packets-reference:
+	python3 tools/test_fade_packets_reference.py
+
+.PHONY: test-aim-fire-marker-reference
+# The round's impact marker 0018ABA0 (em_aim_fire_marker.c, bound in
+# ordinary play; AIM_FIRE.md section 3) against the original instructions
+# over captured AREA11 RAM.
+test-aim-fire-marker-reference:
+	python3 tools/test_aim_fire_marker_reference.py
+
+.PHONY: test-aim-fire-projectile-reference
+# The sub-weapon's projectile 0018AF50 (em_aim_fire_projectile.c, bound
+# beside the marker; AIM_FIRE.md section 3, AREA21_PORT.md) against the
+# original instructions over captured AREA11 RAM.
+test-aim-fire-projectile-reference:
+	python3 tools/test_aim_fire_projectile_reference.py
+
+.PHONY: test-aim-fire-missile-reference
+# The missile launcher's projectile 0018B3E0 (em_aim_fire_missile.c, bound
+# beside the projectile with its model node em_aim_fire_missile_node;
+# FINISH_LINE.md C13) against the original instructions over captured
+# AREA11 RAM: every reachable word and branch outcome.
+test-aim-fire-missile-reference:
+	python3 tools/test_aim_fire_missile_reference.py
+
+.PHONY: test-area22-port-reference
+# em_area22_port.c against the original instructions over recorded AREA22
+# RAM. A later-level module, in the default set because the first level's
+# aim camera binds its 001028E8 / 00183010 / 0018C850 / 0018C920 (the one
+# owners; CAMERA_LIVE.md section 7). About 5 s.
+test-area22-port-reference:
+	python3 tools/test_area22_port_reference.py
+
+.PHONY: test-area00-low-reference
+# em_area00_low.c against the original instructions over recorded AREA00
+# RAM. A later-level module, in the default set because the first level's
+# aim beam binds its 00102870 and the camera its 00198CE0 / 00198F10
+# (actions 9 / 11; the one owners; AIM_FIRE.md section 7, CAMERA_LIVE.md
+# section 6). About 4 s.
+test-area00-low-reference:
+	python3 tools/test_area00_low_reference.py
+
+.PHONY: test-area01-room-reference
+# em_area01_room.c's own translations (section A) against the original
+# instructions over recorded AREA01 RAM. A later-level module, in the
+# default set because the first level's camera binds its 00198D90 (camera
+# action 10, the one owner; CAMERA_LIVE.md section 6). Section B (the
+# AREA01 closure / world re-checks of other modules) stays outside the
+# first-level set (EM_AREA01_ROOM_EXISTING=0). About 4 s.
+test-area01-room-reference:
+	EM_AREA01_ROOM_EXISTING=0 python3 tools/test_area01_room_reference.py
+
+.PHONY: test-area11-interaction-host
+test-area11-interaction-host:
+	python3 tools/test_area11_interaction_host.py
+
+.PHONY: test-panel-runtime
+test-panel-runtime:
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Wl,-dead_strip -Isrc \
+	    tests/panel_runtime_test.c src/game/em_panel_runtime.c src/game/em_panel_program.c src/game/em_panel.c \
+	    src/game/em_interaction_runtime.c src/game/em_interaction_frame.c \
+	    src/game/em_message_live.c src/game/em_message_service.c src/game/em_message_draw_original.c \
+	    src/game/em_message_glyph_original.c src/game/em_script.c src/em_model.c \
+	    src/game/em_status_page_record.c -lm -o build/panel_runtime_test
+	build/panel_runtime_test
+
+.PHONY: test-elevator-reference
+.PHONY: test-elevator-runtime
+test-elevator-runtime:
+	mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/elevator_runtime_test.c src/game/em_elevator_runtime.c src/game/em_elevator_program.c src/game/em_elevator.c src/game/em_interaction_runtime.c src/game/em_interaction_frame.c src/game/em_script.c src/em_model.c -lm -o build/elevator_runtime_test
+	build/elevator_runtime_test assets/scene_snow/elevator.emsc
+
+test-elevator-reference:
+	python3 tools/test_elevator_reference.py
+	python3 tools/test_elevator_commands_reference.py
+
+.PHONY: test-elevator-program
+test-elevator-program:
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/elevator_program_test.c src/game/em_elevator_program.c src/game/em_elevator.c src/game/em_script.c -lm -o build/elevator_program_test
+	build/elevator_program_test assets/scene_snow/elevator.emsc
+
+test-panel-interaction: tests/panel_interaction_test.c src/game/em_panel.c src/game/em_panel.h
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/panel_interaction_test.c src/game/em_panel.c -lm -o build/panel_interaction_test
+	build/panel_interaction_test
+
+.PHONY: test-weather-reference
+test-weather-reference:
+	python3 tools/test_weather_reference.py
+
+.PHONY: test-area11-effect-reference
+test-area11-effect-reference:
+	python3 tools/test_area11_effect_reference.py
+
+.PHONY: test-snow-tiles-reference
+test-snow-tiles-reference:
+	python3 tools/test_snow_tiles_reference.py
+
+.PHONY: test-lighting-reference test-lighting
+.PHONY: test-point-light-reference test-point-light
+test-point-light-reference:
+	python3 tools/test_point_light_reference.py
+
+test-point-light: tests/test_point_light.c src/game/em_point_light.c src/game/em_point_light.h src/game/em_owner_services_original.c
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/test_point_light.c src/game/em_point_light.c src/game/em_owner_services_original.c -lm -o build/test_point_light
+	./build/test_point_light
+
+# The skinned path's lighting (em_lighting_matrices / em_lighting_vertex
+# over the bound 001D89D0's A and B, as em_status_models feeds the renderer)
+# against the original kernel slice, and 001D8270 / 001D8690's one
+# translation against the original instructions, over the first-control
+# capture (docs/ACTOR_LIGHTING.md "Verification"; about 5 s).
+.PHONY: test-actor-lighting-reference
+test-actor-lighting-reference:
+	python3 tools/test_actor_lighting_reference.py
+
+test-lighting-reference:
+	python3 tools/audit_opening_lighting.py
+
+test-lighting: tests/test_lighting.c src/game/em_lighting.c src/game/em_lighting.h src/game/em_actor_light_001D89D0.c
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -Isrc tests/test_lighting.c src/game/em_lighting.c src/game/em_actor_light_001D89D0.c src/game/em_frame_render_heads.c src/game/em_owner_services_original.c -lm -o build/test_lighting
+	build/test_lighting
+
+.PHONY: test-indicator-child
+test-indicator-child: tests/indicator_child_test.c src/game/em_indicator_child.c src/game/em_indicator_child.h
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/indicator_child_test.c src/game/em_indicator_child.c -o build/indicator_child_test
+	build/indicator_child_test
+
+.PHONY: test-props-indicators
+test-props-indicators: tests/props_indicator_test.c src/game/em_props.c src/game/em_props.h src/game/em_effect_kinds.c
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc -ffp-contract=off tests/props_indicator_test.c src/game/em_effect_kinds.c -o build/props_indicator_test
+	build/props_indicator_test
+
+.PHONY: test-player-heading-reference
+test-player-heading-reference:
+	python3 tools/test_player_heading_reference.py
+
+.PHONY: test-player-motor-reference
+test-player-motor-reference:
+	python3 tools/test_player_motor_reference.py
+
+# The SFX registry and sound driver against the original (lockstep with
+# 001152D8), and the native driver's fields against an independent SPU2
+# model on the original command stream through the IOP exchange; the panel
+# cue 0x3EF's registry entry against the container (export_area11_sfx.py).
+.PHONY: test-area11-sfx-reference test-area11-sfx
+test-area11-sfx-reference:
+	python3 tools/test_area11_sfx_reference.py
+	python3 tools/export_area11_sfx.py
+
+test-area11-sfx:
+	python3 tools/test_area11_sfx_runtime.py
+
+# Original door transit (001BBE40 on the EE float model, 001BC150).
+.PHONY: test-door-transit
+test-door-transit:
+	python3 tools/test_door_transit_reference.py
+
+.PHONY: test-face-slot-reference
+test-face-slot-reference:
+	python3 tools/test_face_slot_reference.py
+
+.PHONY: test-face-attach-reference
+test-face-attach-reference:
+	python3 tools/test_face_attach_reference.py
+
+.PHONY: test-aim-fire-control-reference
+test-aim-fire-control-reference:
+	python3 tools/test_aim_fire_control_reference.py
+
+.PHONY: test-aim-fire-machines-reference
+test-aim-fire-machines-reference:
+	python3 tools/test_aim_fire_machines_reference.py
+
+.PHONY: test-aim-fire-pose-reference
+test-aim-fire-pose-reference:
+	python3 tools/test_aim_fire_pose_reference.py
+
+.PHONY: test-aim-fire-target-reference
+test-aim-fire-target-reference:
+	python3 tools/test_aim_fire_target_reference.py
+
+# The gun lamp (em_aim_fire_lamp.c: 00187780, 00187690, 001D9530, 001D91A0,
+# 001DA290, 001DA1E0, 001D4E20, 001D4EB0, 001D4B80, 001D4C30) against the
+# original instructions over AREA11 route / AIM captures (AIM_FIRE.md
+# section 10; about 5 s; EM_TEST_FULL=1 every case).
+.PHONY: test-aim-fire-lamp-reference
+test-aim-fire-lamp-reference:
+	python3 tools/test_aim_fire_lamp_reference.py
+
+# The gun lamp live outside AREA11 (AIM_FIRE.md section 10.8): loaded games
+# (EM_START_AT area01, area01-revisit, area02) with the lamp on, the cell
+# record's quadword 0x700030D0, the reload, the lamp off and on, and the
+# cone shells' pages walked again with the ORIGINAL microcode
+# (tools/chain_page_model.py). Needs start-saves (about 16 s; EM_TEST_FULL=1
+# adds area00 and a02_03 and three pages a game).
+.PHONY: test-aim-fire-lamp-cone
+test-aim-fire-lamp-cone: $(BIN)
+	python3 tools/test_aim_fire_lamp_cone.py
+
+.PHONY: test-aim-fire-shots-reference
+test-aim-fire-shots-reference:
+	python3 tools/test_aim_fire_shots_reference.py
+
+.PHONY: test-aim-fire-reticle-reference
+test-aim-fire-reticle-reference:
+	python3 tools/test_aim_fire_reticle_reference.py
+
+.PHONY: test-aim-fire-leaves-reference
+test-aim-fire-leaves-reference:
+	python3 tools/test_aim_fire_leaves_reference.py
+
+.PHONY: test-aim-fire-tables
+test-aim-fire-tables:
+	python3 tools/test_aim_fire_tables.py
+
+.PHONY: test-aim-fire-render-reference
+test-aim-fire-render-reference:
+	python3 tools/test_aim_fire_render_reference.py
+
+.PHONY: test-aim-fire-live
+test-aim-fire-live:
+	mkdir -p build/aim-fire
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/aim_fire_live_test.c src/game/em_aim_fire_live.c src/game/em_aim_fire_lamp.c src/game/em_aim_fire_marker.c src/game/em_aim_fire_projectile.c src/game/em_aim_fire_missile.c src/game/em_aim_fire_control.c src/game/em_aim_fire_pose.c src/game/em_aim_fire_target.c src/game/em_aim_fire_machines.c src/game/em_aim_fire_shots.c -lm -o build/aim-fire/live-test
+	./build/aim-fire/live-test
+
+.PHONY: test-aim-fire-world-live
+test-aim-fire-world-live:
+	mkdir -p build/aim-fire
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/aim_fire_world_live_test.c src/game/em_aim_fire_world_live.c src/game/em_aim_fire_leaves.c src/game/em_area02_math.c src/game/em_area02_misc.c src/game/em_area00_world.c src/game/em_area01_side.c src/game/em_area00_fx_exit.c src/game/em_area00_fx_spawn.c src/game/em_area00_fx_gs.c src/game/em_area00_fx_debris.c src/game/em_area00_fx_trail.c src/game/em_area00_fx_burst.c src/game/em_area00_fx_glow.c src/game/em_area01_ui_effect.c src/game/em_area01_render_gs.c src/game/em_area00_hud.c -lm -o build/aim-fire/world-live-test
+	./build/aim-fire/world-live-test
+
+.PHONY: test-aim-fire-sdk-memory-reference
+test-aim-fire-sdk-memory-reference:
+	python3 tools/test_aim_fire_sdk_memory_reference.py
+
+.PHONY: test-aim-fire-cable-live
+test-aim-fire-cable-live:
+	mkdir -p build/aim-fire
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffunction-sections -fdata-sections -Xlinker $(if $(filter Darwin,$(UNAME)),-dead_strip,--gc-sections) -Isrc tests/aim_fire_cable_live_test.c src/game/em_aim_fire_cable_live.c src/game/em_security_gun_rest.c src/game/em_security_gun.c src/game/em_owner_services_original.c src/game/em_effect_original.c src/game/em_coll_probe_original.c src/game/em_actor_collision.c src/game/em_area06_port_strip.c -lm -o build/aim-fire/cable-live-test
+	./build/aim-fire/cable-live-test
+
+.PHONY: test-aim-fire-effects-live
+test-aim-fire-effects-live:
+	python3 tools/test_aim_fire_effects_live.py
+
+.PHONY: test-aim-fire-equipment-live
+test-aim-fire-equipment-live:
+	python3 tools/test_aim_fire_equipment_live.py
+
+# AREA01 canonical adapters; exhaustive samples remain behind EM_TEST_FULL.
+.PHONY: test-area01-actor-view-reference test-area01-memory-view-reference test-area01-player-view-reference test-area01-model-live-reference test-area01-model-draw-reference test-area01-runtime-reference test-area01-door-live-reference test-level2-dynamic-vu-reference test-world-textures-reference test-level2-floor-vu-reference test-level2-kind6-vu-reference
+test-area01-actor-view-reference:
+	python3 tools/test_area01_actor_view_reference.py
+test-area01-memory-view-reference:
+	python3 tools/test_area01_memory_view_reference.py
+test-area01-player-view-reference:
+	python3 tools/test_area01_player_view_reference.py
+test-area01-model-live-reference:
+	python3 tools/test_area01_model_live_reference.py
+test-area01-model-draw-reference:
+	python3 tools/test_area01_model_draw_reference.py
+
+# 001CB130 -> 001CB070 (kind 9, the AREA19 worms) run in full against the
+# production em_area01_model_draw_call path over captured AREA19 RAM.
+.PHONY: test-area19-kind9-draw-reference
+test-area19-kind9-draw-reference:
+	python3 tools/test_area19_kind9_draw_reference.py
+test-area01-runtime-reference:
+	python3 tools/test_area01_runtime_reference.py
+.PHONY: test-area01-revisit-runtime-reference
+test-area01-revisit-runtime-reference:
+	python3 tools/test_area01_revisit_runtime_reference.py
+test-area01-door-live-reference:
+	python3 tools/test_area01_door_live_reference.py
+test-level2-dynamic-vu-reference:
+	python3 tools/test_level2_dynamic_vu_reference.py
+test-level2-floor-vu-reference:
+	python3 tools/test_level2_floor_vu_reference.py
+test-level2-kind6-vu-reference:
+	python3 tools/test_level2_kind6_vu_reference.py
+test-world-textures-reference:
+	python3 tools/test_world_textures_reference.py
+
+# test-area00-arrival-bindings: the AREA00 arrival's added read views
+# (0022DCD0's D_00269400 / D_0026A900, 0015A2C0's config rows 3 and 4)
+# against the pinned ELF and the retained AREA00 snapshots, the BSS block
+# D_00822CF0..D_008234C0's single decomp user, and the production loader's
+# slices and refusals under ASan/UBSan (about 5 s; opt-in).
+.PHONY: test-area00-arrival-bindings
+test-area00-arrival-bindings:
+	python3 tools/test_area00_arrival_bindings.py
+
+# test-area00-surface-vu-reference: AREA00's surface program D_00234FE0
+# (001E9280's packet) on the original microcode against
+# em_vu1_surface_program_mscal and the native chain page: the retained
+# snapshots' surface runs, synthetic batches on both arithmetic paths and
+# the fail-stops (about 3 s; EM_TEST_FULL=1 every snapshot, ~8 s; opt-in).
+.PHONY: test-area00-surface-vu-reference
+test-area00-surface-vu-reference:
+	python3 tools/test_area00_surface_vu_reference.py
+
+# test-area00-footstep-reference: the live effect pass's footstep handler
+# 001EB980 (effect subtype 0x27, a00_00) against the original instructions
+# and every transform / packet callee, whole RAM and scratchpad, over the
+# retained AREA00 captures' effect nodes; the export's D_00255FB0 window and
+# two refusals (about 7 s; EM_TEST_FULL=1 all 12 captures, ~30 s; opt-in).
+.PHONY: test-area00-footstep-reference
+test-area00-footstep-reference:
+	python3 tools/test_area00_footstep_reference.py
+
+# test-area00-box-lift-reference: the live effect pass's box break lift
+# handler 001EBC30 (effect subtype 8, a00_09's barricade crate) against the
+# original instructions and every transform / packet callee, whole RAM and
+# scratchpad (the lift matrix 0x70003400 included), both node +0x38 values
+# (both sources), over the retained AREA00 captures' effect nodes; the
+# export's D_00256280 window and two refusals (about 9 s; EM_TEST_FULL=1 all
+# 12 captures; opt-in).
+.PHONY: test-area00-box-lift-reference
+test-area00-box-lift-reference:
+	python3 tools/test_area00_box_lift_reference.py
+
+.PHONY: test-area01-collision-view-reference test-area01-shadow-live-reference test-area01-scratch-views
+test-area01-collision-view-reference:
+	python3 tools/test_area01_collision_view_reference.py
+test-area01-shadow-live-reference:
+	python3 tools/test_area01_shadow_live_reference.py
+test-area01-scratch-views:
+	python3 tools/test_area01_scratch_views.py
+
+.PHONY: test-area01-pickup-live-reference test-area01-pickup-aura-reference test-area01-effects-services-reference test-area01-audio-services-reference test-area01-script-host-reference test-area01-script-workers-reference test-area01-timeline-reference
+test-area01-pickup-live-reference:
+	python3 tools/test_area01_pickup_live_reference.py
+test-area01-pickup-aura-reference:
+	python3 tools/test_area01_pickup_aura_reference.py
+test-area01-effects-services-reference:
+	python3 tools/test_area01_effects_services_reference.py
+test-area01-audio-services-reference:
+	python3 tools/test_area01_audio_services_reference.py
+test-area01-script-host-reference:
+	python3 tools/test_area01_script_host_reference.py
+test-area01-script-workers-reference:
+	python3 tools/test_area01_script_workers_reference.py
+test-area01-timeline-reference:
+	python3 tools/test_area01_timeline_reference.py
+
+.PHONY: test-area01-interaction-live-reference
+test-area01-interaction-live-reference:
+	python3 tools/test_area01_interaction_live_reference.py
+
+.PHONY: test-area01-scratch-alias
+test-area01-scratch-alias:
+	python3 tools/test_area01_scratch_alias.py
+
+.PHONY: test-area01-camera-services-reference
+test-area01-camera-services-reference:
+	python3 tools/test_area01_camera_services_reference.py
+
+.PHONY: test-area01-indicator-live-reference test-area01-smoke-harness
+test-area01-indicator-live-reference:
+	python3 tools/test_area01_indicator_live_reference.py
+test-area01-smoke-harness:
+	python3 tools/test_level_smoke_area01.py --verify-harness
+.PHONY: test-area01r-smoke-harness
+test-area01r-smoke-harness:
+	python3 tools/test_level_smoke_area01r.py --verify-harness
+
+.PHONY: test-area01-prop-live-reference
+test-area01-prop-live-reference:
+	python3 tools/test_area01_prop_live_reference.py
+
+.PHONY: test-area01-gun-aux-reference
+test-area01-gun-aux-reference:
+	python3 tools/test_area01_gun_aux_reference.py
+
+.PHONY: test-area01-shared-services-reference
+test-area01-shared-services-reference:
+	python3 tools/test_area01_shared_services_reference.py
+
+.PHONY: test-area01-equipment-live-reference
+test-area01-equipment-live-reference:
+	python3 tools/test_area01_equipment_live_reference.py
+
+.PHONY: test-area01-light-live-reference
+test-area01-light-live-reference:
+	python3 tools/test_area01_light_live_reference.py
+
+.PHONY: test-area01-sfx-registry
+test-area01-sfx-registry:
+	python3 tools/test_area01_sfx_registry.py
+
+.PHONY: test-status-pose69-reference
+test-status-pose69-reference:
+	python3 tools/test_status_pose69_reference.py
+
+.PHONY: test-status-glyph-nodes-reference
+test-status-glyph-nodes-reference:
+	python3 tools/test_status_glyph_nodes_reference.py
+
+.PHONY: test-area01-rcl-workers test-area01-flame-services-reference
+test-area01-rcl-workers:
+	python3 tools/test_area01_rcl_workers_reference.py
+test-area01-flame-services-reference:
+	python3 tools/test_area01_flame_services_reference.py
+
+.PHONY: test-area01-matrix-service
+test-area01-matrix-service:
+	python3 tools/test_area01_matrix_service_reference.py
+
+.PHONY: test-area00-return-reference test-level-readiness verify-level-oracles
+test-area00-return-reference:
+	EM_HEADLESS=1 python3 tools/test_area00_return_reference.py
+
+test-level-readiness:
+	python3 tools/test_level_readiness.py
+	python3 tools/test_level_oracle_audit.py
+
+# Explicit multi-minute aggregate; never part of the default test targets.
+# OUT must be a new ignored directory; EM_TEST_FULL requests exhaustive sweeps.
+verify-level-oracles:
+	python3 tools/level_oracle_audit.py --run $(OUT) $(if $(filter 1,$(EM_TEST_FULL)),--full,)
+
+.PHONY: test-area01-static-ground
+test-area01-static-ground:
+	python3 tools/test_area01_static_ground_reference.py
+
+.PHONY: test-area01-crate-registry
+test-area01-crate-registry:
+	python3 tools/test_area01_crate_registry_reference.py
+
+.PHONY: test-area01-matrix-scratch
+test-area01-matrix-scratch:
+	python3 tools/test_area01_matrix_scratch_reference.py
+
+.PHONY: test-area01-glow-services-reference
+test-area01-glow-services-reference:
+	python3 tools/test_area01_glow_services_reference.py
+
+.PHONY: test-area01-closeout
+test-area01-closeout:
+	python3 tools/test_area01_closeout_reference.py
+
+.PHONY: test-area01-exploration test-area01-exploration-harness
+AREA01_EXPLORE_ARGS ?= --case water
+test-area01-exploration: $(BIN)
+	python3 tools/test_area01_exploration.py $(AREA01_EXPLORE_ARGS)
+test-area01-exploration-harness:
+	python3 tools/test_area01_exploration_harness.py
+
+.PHONY: test-area01-water-reference
+test-area01-water-reference:
+	python3 tools/test_area01_water_reference.py
+
+.PHONY: test-player-target-live-reference
+test-player-target-live-reference:
+	python3 tools/test_player_target_live_reference.py
+
+.PHONY: test-area01-fire-contact-reference
+test-area01-fire-contact-reference:
+	python3 tools/test_area01_fire_contact_reference.py
+
+.PHONY: test-area01-transition-services-reference
+test-area01-transition-services-reference:
+	python3 tools/test_area01_transition_services_reference.py
+
+.PHONY: test-area01-terminal-status-reference test-area01-frame-counter-view test-area01-target-hit-reference
+test-area01-terminal-status-reference:
+	python3 tools/test_area01_terminal_status_reference.py
+test-area01-frame-counter-view:
+	python3 tools/test_area01_frame_counter_view.py
+test-area01-target-hit-reference:
+	python3 tools/test_area01_target_hit_reference.py
+	python3 tools/test_area01_target_hit_live_reference.py
+
+# Level route continuation references (LEVEL_ORACLE_AUDIT.md).
+.PHONY: test-area13-state-reference
+test-area13-state-reference:
+	python3 tools/test_area13_state_reference.py
+
+.PHONY: test-area13-route-reference test-area15-route-reference test-area19-route-reference test-area03-route-reference
+test-area13-route-reference:
+	python3 tools/test_area13_route_reference.py
+test-area15-route-reference:
+	python3 tools/test_area15_route_reference.py
+test-area19-route-reference:
+	python3 tools/test_area19_route_reference.py
+test-area03-route-reference:
+	python3 tools/test_area03_route_reference.py
+
+# The AREA01 crash sweep's remaining original-instruction suites (LEVEL2_CRASHES.md).
+.PHONY: test-aim-fire-target-pool-reference test-area01-aim-model-reference test-area01-crawl-clip-reference test-area01-hull-live-reference test-area01-stream-export test-area01-terminal-progress-reference test-player-spawn-contact-reference test-player-spawn-rotation-reference test-player-stage-position-reference
+test-aim-fire-target-pool-reference:
+	python3 tools/test_aim_fire_target_pool_reference.py
+test-area01-aim-model-reference:
+	python3 tools/test_area01_aim_model_reference.py
+test-area01-crawl-clip-reference:
+	python3 tools/test_area01_crawl_clip_reference.py
+test-area01-hull-live-reference:
+	python3 tools/test_area01_hull_live_reference.py
+test-area01-stream-export:
+	python3 tools/test_area01_stream_export.py
+test-area01-terminal-progress-reference:
+	python3 tools/test_area01_terminal_progress_reference.py
+test-player-spawn-contact-reference:
+	python3 tools/test_player_spawn_contact_reference.py
+test-player-spawn-rotation-reference:
+	python3 tools/test_player_spawn_rotation_reference.py
+test-player-stage-position-reference:
+	python3 tools/test_player_stage_position_reference.py
+
+.PHONY: test-area19-state-reference
+test-area19-state-reference:
+	python3 tools/test_area19_state_reference.py
+
+.PHONY: test-area08-route-reference test-area07-route-reference test-area07-probe-reference
+test-area08-route-reference:
+	python3 tools/test_area08_route_reference.py
+test-area07-route-reference:
+	python3 tools/test_area07_route_reference.py
+test-area07-probe-reference:
+	python3 tools/test_area07_probe_reference.py
+
+.PHONY: test-area15-area03-state-reference
+test-area15-area03-state-reference:
+	python3 tools/test_area15_area03_state_reference.py
+
+.PHONY: test-second-half-state-reference
+test-second-half-state-reference:
+	python3 tools/test_second_half_state_reference.py
+
+.PHONY: test-level16-creature-reference test-level16-beast-reference test-level16-boot-reference
+test-level16-creature-reference:
+	python3 tools/test_level16_creature_reference.py
+test-level16-beast-reference:
+	python3 tools/test_level16_beast_reference.py
+test-level16-boot-reference:
+	python3 tools/test_level16_boot_reference.py
+.PHONY: test-level17-boot-reference
+test-level17-boot-reference:
+	python3 tools/test_level17_boot_reference.py
+.PHONY: test-area17-creature-reference
+test-area17-creature-reference:
+	python3 tools/test_area17_creature_reference.py
+.PHONY: test-area16-water-reference
+test-area16-water-reference:
+	python3 tools/test_area16_water_reference.py
+.PHONY: test-area21-boot-reference
+test-area21-boot-reference:
+	python3 tools/test_area21_boot_reference.py
+.PHONY: test-area21-creature-b-reference
+test-area21-creature-b-reference:
+	python3 tools/test_area21_creature_b_reference.py
+.PHONY: test-area21-creature-c-reference
+test-area21-creature-c-reference:
+	python3 tools/test_area21_creature_c_reference.py
+.PHONY: test-area00s2-creature-reference
+test-area00s2-creature-reference:
+	python3 tools/test_area00s2_creature_reference.py
+.PHONY: test-effect-001E3630-reference
+test-effect-001E3630-reference:
+	python3 tools/test_effect_001E3630_reference.py
+
+.PHONY: test-area14-overlay-reference
+test-area14-overlay-reference:
+	python3 tools/test_area14_overlay_reference.py
+.PHONY: test-area20-overlay-reference
+test-area20-overlay-reference:
+	python3 tools/test_area20_overlay_reference.py
+
+.PHONY: test-area17-overlay-reference test-area18-overlay-reference
+test-area17-overlay-reference:
+	python3 tools/test_area17_overlay_reference.py
+
+test-area18-overlay-reference:
+	python3 tools/test_area18_overlay_reference.py
+
+.PHONY: test-area16-overlay-reference
+test-area16-overlay-reference:
+	python3 tools/test_area16_overlay_reference.py
+
+.PHONY: test-area00-overlay-reference
+test-area00-overlay-reference:
+	python3 tools/test_area00_overlay_reference.py
+
+.PHONY: test-area00-arena-camera-reference
+# 00194DB0 (the AREA00 boss arena camera) and 0018C0C0 against the original
+# instructions (docs/AREA00_OVERLAY_PORT.md "The arena camera").
+test-area00-arena-camera-reference:
+	python3 tools/test_area00_arena_camera_reference.py
+
+.PHONY: test-area21-overlay-reference
+test-area21-overlay-reference:
+	python3 tools/test_area21_overlay_reference.py
+	python3 tools/test_area21_owners_reference.py
+	python3 tools/test_area21_doors_reference.py
+	python3 tools/test_area21_groups_reference.py
+
+.PHONY: test-area21-use-reference
+test-area21-use-reference:
+	python3 tools/test_area21_use_reference.py
+	python3 tools/test_effect_001EB440_reference.py
+
+.PHONY: test-area03-arrival-reference
+test-area03-arrival-reference:
+	python3 tools/test_area03_arrival_reference.py
+
+.PHONY: test-level15-support-reference
+test-level15-support-reference:
+	python3 tools/test_level15_support_reference.py
+
+.PHONY: test-level15-creatures-reference
+test-level15-creatures-reference:
+	python3 tools/test_level15_creatures_reference.py
+
+.PHONY: test-level15-fountain-reference
+test-level15-fountain-reference:
+	python3 tools/test_level15_fountain_reference.py
+
+.PHONY: test-level15-motion-reference
+test-level15-motion-reference:
+	python3 tools/test_level15_motion_reference.py
+
+.PHONY: test-level15-perception-reference
+test-level15-perception-reference:
+	python3 tools/test_level15_perception_reference.py
+
+.PHONY: test-level15-particles-reference
+test-level15-particles-reference:
+	python3 tools/test_level15_particles_reference.py
+
+.PHONY: test-area19-partner-reference
+test-area19-partner-reference:
+	python3 tools/test_area19_partner_reference.py
+
+# Explicit later-area asset checks; no change to default test targets.
+.PHONY: test-level-module-pack-reference
+test-level-module-pack-reference:
+	python3 tools/test_level_module_pack_reference.py
+
+.PHONY: test-level-shadow-receivers-reference
+test-level-shadow-receivers-reference:
+	python3 tools/test_level_shadow_receivers_reference.py
+
+.PHONY: test-area03-assets-reference
+test-area03-assets-reference:
+	python3 tools/test_area03_assets_reference.py
+
+.PHONY: test-level-world-textures-reference
+test-level-world-textures-reference:
+	python3 tools/test_level_texture_page_reference.py
+	python3 tools/test_level_world_textures_reference.py
+	python3 tools/test_level_texture_catalogs.py
+
+.PHONY: test-level-texture-registry
+test-level-texture-registry:
+	@mkdir -p build/levels/texture-registry
+	clang -O2 -Wall -Wextra -Werror -Isrc -Wl,-dead_strip tests/level_texture_registry_test.m -framework Cocoa -framework Metal -framework QuartzCore -o build/levels/texture-registry/test
+	EM_HEADLESS=1 build/levels/texture-registry/test
+
+# SPU2 output experiments: synthetic arithmetic tests are fast; waveform
+# comparison is opt-in and requires an explicit private capture manifest.
+.PHONY: test-spu2-output test-spu2-output-compare
+test-spu2-output:
+	python3 tools/test_spu2_output_unit.py
+	python3 tools/test_spu2_reverb.py
+	python3 tools/test_spu2_effects_export.py
+	python3 tools/test_spu2_output_compare_unit.py
+
+test-spu2-output-compare:
+	@test -n "$(SPU2_COMPARE_MANIFEST)" || { echo "set SPU2_COMPARE_MANIFEST to a private capture manifest"; exit 2; }
+	python3 tools/test_spu2_output_compare.py --manifest "$(SPU2_COMPARE_MANIFEST)" --report build/spu2-output/compare-report.json
+
+# Later-route shared entries remain unwired; these original-entry audits are opt-in.
+.PHONY: test-level5-state-reference test-level5-shared-audio-reference
+test-level5-state-reference:
+	python3 tools/test_level5_state_reference.py
+	python3 tools/test_level5_state_mutations.py
+
+test-level5-shared-audio-reference:
+	python3 tools/test_level5_shared_audio_reference.py
+
+.PHONY: test-level15-shared-services-reference
+test-level15-shared-services-reference:
+	python3 tools/test_level15_shared_services_reference.py
+
+.PHONY: test-level14-shared-player-reference test-level14-player-frame-reference test-level14-player-frame-strict
+test-level14-shared-player-reference:
+	python3 tools/test_level14_shared_player_reference.py --suite closure
+	python3 tools/test_level14_shared_player_reference.py --suite ladder
+	python3 tools/test_level14_shared_player_reference.py --suite major2
+	python3 tools/test_level14_shared_player_reference.py --suite heal
+
+# Expected-failure check: passes only while the strict 0015BCF0 oracle rejects
+# the unfixed production owner with exactly the pinned failure signature
+# (per-signature case counts plus a per-case digest over all 1,384 cases); any
+# new owner regression, partial fix or full match fails it. It then runs two
+# sensitivity controls (an injected owner regression must be rejected; the
+# private proposal, when present, must be rejected as matching). The strict
+# oracle itself (exits nonzero until main applies the proposal) is opt-in and
+# in no aggregate.
+test-level14-player-frame-reference:
+	python3 tools/test_level14_player_frame_expected_failure.py
+test-level14-player-frame-strict:
+	python3 tools/test_level14_player_frame_reference.py
+
+# Explicit offline comparison tooling checks; no device/emulator is started.
+.PHONY: test-spu2-a2-tools
+test-spu2-a2-tools:
+	python3 tools/test_spu2_alignment.py
+	python3 tools/test_spu2_observer.py
+	python3 tools/test_spu2_stage_compare.py
+
+.PHONY: test-credits-reference
+test-credits-reference:
+	python3 tools/test_credits_reference.py
+
+# The GPU GS model's demo and proof (docs/GS_GPU_DESIGN.md section 18): the
+# Metal tile kernel (built offline, strict floating point), the packer (the
+# CPU model compiled into it under its own names) and the replay of dumped
+# frame streams (EM_GS_STREAM_DIR; disc-derived, under build/ only), which
+# compares the GPU's local memory with the CPU model's byte for byte.
+GS_GPU_DIR := build/gs_gpu
+GS_GPU_CFLAGS := -O2 -ffp-contract=off -Wall -Wextra -Werror -Isrc
+$(GS_GPU_DIR)/em_gs_gpu.metallib: src/gs/gpu/em_gs_gpu_kern.metal src/gs/gpu/em_gs_gpu_types.h src/gs/gpu/em_gs_gpu_fx.h
+	@mkdir -p $(GS_GPU_DIR)
+	xcrun metal -std=metal3.0 -fno-fast-math -ffp-contract=off -O2 -Werror -Isrc/gs/gpu -c $< -o $(GS_GPU_DIR)/em_gs_gpu_kern.air
+	xcrun metallib $(GS_GPU_DIR)/em_gs_gpu_kern.air -o $@
+build/gs_gpu_replay: tests/gs_gpu_replay.m src/gs/gpu/em_gs_gpu.m src/gs/gpu/em_gs_gpu_pack.c src/gs/em_gs_raster.c \
+                     $(wildcard src/gs/gpu/*.h) src/gs/em_gs_raster.h
+	@mkdir -p $(GS_GPU_DIR)
+	clang $(GS_GPU_CFLAGS) -c src/gs/gpu/em_gs_gpu_pack.c -o $(GS_GPU_DIR)/pack.o
+	clang $(GS_GPU_CFLAGS) -fobjc-arc tests/gs_gpu_replay.m src/gs/gpu/em_gs_gpu.m $(GS_GPU_DIR)/pack.o \
+	    -framework Metal -framework Foundation -lm -o $@
+.PHONY: gs-gpu-replay test-gs-gpu
+gs-gpu-replay: build/gs_gpu_replay $(GS_GPU_DIR)/em_gs_gpu.metallib
+# The frames dumped on this machine (build/gpugs/streams; none: skipped).
+test-gs-gpu: gs-gpu-replay
+	@python3 tools/test_gs_gpu.py
+

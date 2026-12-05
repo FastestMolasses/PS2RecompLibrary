@@ -1,0 +1,33 @@
+#!/bin/bash
+# ee-compile-29.sh <input.c> <output.o> [opt flags e.g. -O2]
+#
+# Origin: <decomp>/tools/eegcc/ee-compile-29.sh @ edcd99d9
+# Status: reference. STALE in the source project: a transitional copy made while
+#         switching the SDK lane from ee-gcc 2.96 to 2.9. The build never calls it.
+#         Kept here because its two differences from ee-compile.sh are exactly the
+#         traps to check on a new project:
+#           1. it identifies itself to the preprocessor as gcc 2.96
+#              (-D__GNUC_MINOR__=96, -D__ee__, extra underscore variants) while
+#              running the 2.9 cc1: the -D list must come from the driver specs of
+#              the compiler you actually run;
+#           2. its assembler line has NO -G0, the dropped-flag bug described in
+#              ee-compile.sh (every float-constant function mismatched).
+#         Its header comment in the source said "runs ee-gcc 2.96" until 0183ab84,
+#         which replaced it with an UNUSED AND STALE banner listing these same
+#         differences (plus: no EE_AS=2.96 alternative-assembler switch).
+# Adapt:  do not use; use ee-compile.sh.
+set -e
+IN="$1"; OUT="$2"; shift 2 || true; EXTRA="$*"; [ -z "$EXTRA" ] && EXTRA="-O2"
+export QEMU_LD_PREFIX=/
+P="${EEGCC_ROOT:-tools/eegcc/ee-gcc2.9-991111-01}"
+CC1="$P/lib/gcc-lib/ee/2.9-ee-991111-01/cc1"
+AS="$P/ee/bin/as"
+TS="${OUT%.o}.s"
+qemu-i386 "$CC1" -lang-c -D__GNUC__=2 -D__GNUC_MINOR__=96 -D__GNUC_PATCHLEVEL__=0 \
+  -Dmips -DMIPSEL -DR5900 -D_mips -D_MIPSEL -D_R5900 -D__ee__ -D__mips__ -D__MIPSEL__ -D__R5900__ \
+  -D_MIPSEL -D_R5900 -D__mips -D__MIPSEL -D__R5900 -D__LANGUAGE_C -D_LANGUAGE_C -DLANGUAGE_C \
+  "-D__SIZE_TYPE__=unsigned int" "-D__PTRDIFF_TYPE__=int" -D__LONG_MAX__=9223372036854775807L \
+  -D__mips=3 -D__mips64 -D__mips_eabi -D__mips_single_float \
+  "$IN" -G0 -quiet $EXTRA -o "$TS"
+qemu-i386 "$AS" -EL -mabi=eabi -o "$OUT" "$TS"
+rm -f "$TS"

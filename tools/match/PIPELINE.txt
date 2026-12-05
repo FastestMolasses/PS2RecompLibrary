@@ -1,0 +1,77 @@
+Matching-wave pipeline (decode -> idiom -> compile -> measure -> integrate)
+===========================================================================
+Origin: <decomp>/tools/match/PIPELINE.txt @ edcd99d9, generalized. The origin was
+        rewritten in 0183ab84 along the lines of this copy (its first version predated
+        integrate_nearmiss.py); the two now describe the same loop.
+Status: reference text. The full write-up is knowledge/decomp/matching_waves.md.
+
+Scales the conversion of byte-exact stubs (INCLUDE_ASM placeholders, asm-bodied units,
+NEARMISS files) into true objdiff-100% readable C: m2c auto-generates base C, agents
+hand-finish it with the project's idiom catalogue, and an integrator that trusts
+nothing re-measures every result. Scratch lives in <scratch>/ (default build/match,
+git-ignored). Compilers run in the toolchain container; objdiff-cli runs on the host.
+m2c and decomp-permuter are separate checkouts (never copied into the project's
+tracked tree); m2c_support/ and permuter_wrappers/ hold our glue.
+
+SCRIPTS (run from anywhere inside the project; they read ps2project.toml):
+  m2c_clean.py      post-process m2c --valid-syntax so it compiles under CodeWarrior.
+  baseline.py F...  m2c each F, compile + assemble target, objdiff; prints the m2c-only
+                    match% distribution. Ranking only.
+  classify.py LIST  bucket baseline deltas by likely technique (first triage).
+  next_wave.py [N]  emit the next N candidates, excluding <scratch>/attempted.txt;
+                    appends to it. Requeue functions whose agent died.
+  jtbl_prep.py F    make a jump-table dispatcher decodable by m2c.
+  gen_jtbl_rodata.py  write each function's own jump table(s) for the TARGET object.
+  wavekit/trial.py  what an agent runs: N trial files -> % each, scratch only.
+  integrate_nearmiss.py W [MIN]   THE integrator. W = a wave's JSON rows {func,
+                    c_source, wall}. Rebuilds the expected object from the build's
+                    normalized .s (never an existing one), compiles in one container
+                    batch, scores as the build does. 100% and .text not larger than
+                    the target -> KEEP; MIN (default 50) <= % < 100 -> NEARMISS file
+                    + registry row (the linker fills the bytes from the splat .s);
+                    else the prior source is restored. Any failure restores every
+                    candidate. --score-only measures and restores, writing nothing.
+  verify_batch.py LIST      objdiff + size check over a list, one process.
+  clean_registry.py         drop stale / duplicate registry rows.
+  audit_protos.py, wavekit/protoscan.py   find wrong callee prototypes in parked files.
+  cluster_residuals.py      group near-misses by residual kind to find families.
+  spad_symbolize.py, spad_sweep.py        scratchpad literal -> relocated extern.
+  permute.py, permuter_wrappers/          drive decomp-permuter on near-misses.
+                    Its score is not objdiff's: re-measure every output.
+  trim_prelude.py   trim the inlined m2c prelude in a matched file to used symbols.
+  harvest_nearmiss.py       recover near-miss C from agent scratch after a lost wave.
+  workflows/*.js    fan-out workflow prompts, one per campaign. They are dated:
+                    check a prompt's wall statements against the project's idiom
+                    guide before reusing it.
+  test_integrate_nearmiss.py   the integrator's guards on synthetic objects (< 1 s).
+  integrate_wave.py         earlier integrator (superseded; see its docstring).
+  integrate.py, process_wave.py   retired; they exit with a message.
+
+CAMPAIGN LOOP (orchestrator):
+  0. Build from clean and run the gate. Rank only from fresh objects.
+  1. baseline.py over a candidate pool -> rank by match%; next_wave.py -> the list.
+  2. Launch ONE fan-out workflow (workflows/*.js): each agent gets its functions, the
+     measurement command, the idiom catalogue and the hard rules; works only in
+     build/agent_<id>/; returns {func, c_source, wall, pct}.
+  3. Diff the input list against the returned rows; requeue the gap.
+  4. integrate_nearmiss.py <workflow output>: KEEP / NEARMISS / REVERT, re-measured.
+  5. Project build + gate (linked executable byte-identical) + link-provenance audit
+     (the linked object is the compiled C; also check the force-assembly lists of
+     fill_unmatched.py for each promoted function) -> reconcile the function table
+     -> no-disassembly guard on the staged files -> git commit (named paths only).
+  6. next_wave.py -> repeat. Between waves: cluster the residuals, audit prototypes,
+     run controlled compile experiments on a new wall class, add the lever to the
+     idiom guide, re-wave the class. Re-test parked classes periodically.
+
+RULES THAT COST DAYS WHEN BROKEN:
+  - One container invocation per batch; one container workflow at a time.
+  - An agent's percentage is not evidence. Re-measure.
+  - 100% needs the .text size check as well (objdiff ignores extra trailing code).
+  - One definition of the target object: the build's normalized .s. No "only if
+    missing" guard on it; a stale or raw-assembled target is how genuine matches
+    were filed as near-misses.
+  - Stub markers (INCLUDE_ASM, // NEARMISS) are line 1 of the file.
+  - A recorded wall is a hypothesis with preconditions. Grep the matched corpus
+    before believing one (Extermination: jump-table dispatchers, forward
+    branch-likely under ee-gcc and FPU multiply-accumulate were each recorded as
+    walls and each matches today).

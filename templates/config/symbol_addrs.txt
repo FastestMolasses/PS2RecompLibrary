@@ -1,0 +1,33 @@
+// symbol_addrs.txt — FORMAT NOTE and starter file (splat symbol list).
+//
+// The boot ELF is stripped, so every symbol here is recovered by hand or by a naming
+// tool. splat reads this file to name functions and data; entries accumulate as the
+// decomp progresses. It is project annotation (addresses plus our own names), not
+// disc data, so it is committed.
+//
+// One symbol per line:
+//
+//   name = 0xVRAM;  // type:func
+//
+// Attributes after the // (space separated, attr:value):
+//   type:func          a function entry point
+//   type:label         a data label (tables, globals)
+//   size:0xNN          explicit size; on a function it MERGES a pair that splat split
+//                      in two (size = gap to the tail + the tail's size)
+//   ignore:true        do not symbolize this address
+//
+// Rules (tool behaviour, splat 0.40):
+//   - exactly one semicolon per symbol line, so no semicolon inside a trailing comment
+//   - free-text comments go on their OWN line (splat parses attr:value tokens after //)
+//   - a per-overlay symbol file needs at least one real symbol and no "#" comment lines
+//   - generated comments that quote strings from the binary are not our text: strip
+//     them before committing (tools/decomp/name_functions.py writes "strref" comments)
+//
+// After editing: re-run `build.py setup`, delete the .s files of names that no longer
+// exist, rebuild the expected objects, and sweep src/ for callers that still use an
+// old func_<addr> name (knowledge/decomp/splat_and_symbols.md section 3).
+//
+// Naming tools append their own marked blocks at the end and replace them on re-run:
+//   tools/decomp/name_functions.py, name_fptr_tables.py, name_vtables_overlays.py
+
+_start = 0x00000000;  // type:func

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gfx/metal/em_gfx_metal.m @ c0bbc187
+ * Origin: extermination-port/src/gfx/metal/em_gfx_metal.m @ 8817249c
  * Status: reference
  * Adapt:  The only complete backend (macOS + iOS). Reusable as is: device/layer setup,
  *         offscreen frame target + present_commit (take a drawable only at commit), headless
@@ -93,6 +93,13 @@ struct EmGfx {
     id<MTLTexture>               target;
     id<MTLTexture>               offscreen;
     bool                         headless;
+    /* EM_CAPTURE_DISPLAY=1 (a recording aid, never a profile option): the
+     * target is the PS2 display itself, 512 x 448, and the game rectangle
+     * fills it (non-square pixels: shown at 4:3 it is the Original picture).
+     * Each display pixel is then one target pixel, so a capture holds the
+     * picture exactly as the Original profile shows it, before any scaling
+     * to a window (decomp tools/youtube_video/port_run.py). Read at create. */
+    bool                         displayTarget;
     volatile bool                presentHold;   /* em_gfx_present_hold */
     /* The GS world draws its frames (em_gs_world_raster_wanted, read at
      * create): false is the headless raster skip (docs/PERFORMANCE.md P18),
@@ -1045,6 +1052,10 @@ EmGfx *em_gfx_create(EmWindow *win)
     layer.framebufferOnly = NO;
 #endif
     g->headless = em_headless();
+    {
+        const char *d = getenv("EM_CAPTURE_DISPLAY");
+        g->displayTarget = d && d[0] == '1';
+    }
     g->gswRaster = true;   /* (em_gfx_gs_world_raster) */
     g->shadowCurrent = -1;
     return g;
@@ -1160,6 +1171,7 @@ void em_gfx_begin_frame(EmGfx *g, float r, float gr, float b, float a)
     if (scale <= 0) scale = 1.0;
     NSUInteger pw = (NSUInteger)(sz.width * scale), ph = (NSUInteger)(sz.height * scale);
 #endif
+    if (g->displayTarget) { pw = 512; ph = 448; }   /* EM_CAPTURE_DISPLAY: the display itself */
     /* The frame is drawn offscreen (the layer's format and the drawable's
      * size); a windowed run copies it into a drawable when it is committed
      * (present_commit). The command buffer that last drew it may still be
@@ -1206,7 +1218,9 @@ void em_gfx_begin_frame(EmGfx *g, float r, float gr, float b, float a)
         double dw = (double)g->target.width;
         double dh = (double)g->target.height;
         double vw = dw, vh = dh, vx = 0.0, vy = 0.0;
-        if (dw * 3.0 >= dh * 4.0) {            /* wide: pillarbox */
+        if (g->displayTarget) {
+            /* EM_CAPTURE_DISPLAY: the 512 x 448 target is the 4:3 display */
+        } else if (dw * 3.0 >= dh * 4.0) {     /* wide: pillarbox */
             vw = dh * 4.0 / 3.0;  vx = (dw - vw) * 0.5;
         } else {                               /* tall: letterbox */
             vh = dw * 3.0 / 4.0;  vy = (dh - vh) * 0.5;

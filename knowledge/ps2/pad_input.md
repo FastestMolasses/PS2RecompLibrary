@@ -194,7 +194,14 @@ embed them.
   speed). Compare menus by *sequence of distinct states*, with lengths only where
   neither applies.
 - Put the address of the pad block and the latency in the project config (the example
-  config has `[emulator] pad_block` and `pad_latency`).
+  config has `[emulator] pad_block` and `pad_latency`; a project with an emulator
+  profile keeps them there as `memory.pad` and `pad.latency_ticks`). **Say how the
+  number is counted.** The emulator fork's profile counts ticks from the pad set,
+  including the tick that set it, until the named word shows the button: the "after
+  step N + 2" above is **3** by that counting (measured again by the fork's profile
+  discovery, which also found a raw controller word that shows the button at 2). One
+  fact, two numbers: an off-by-one waiting to happen whenever a script is exported
+  from one tool to another.
 
 ---
 
@@ -468,5 +475,6 @@ chained comparison runs:
   `tools/watch_takes.py` (docstring)
 - decomp `tools/pcsx2_session.py` (docstring: pad latency), `docs/FINDINGS.md` ("Input
   path", "Pad-state map"), `docs/VIDEO_COMPARE.md` ("The recording format", "How the
-  sync works"), `docs/FULL_RUN_PLAN.md` section 8, `docs/PCSX2_FORK.md` (takes)
+  sync works"), `docs/FULL_RUN_PLAN.md` section 8, `docs/PCSX2_FORK.md` (takes),
+  `config/pcsx2-agent-profile.json` (the latency counted the fork's way, decomp `513d860d`)
 - project memory: `human-play-recording.md`, `keep-all-recordings.md`

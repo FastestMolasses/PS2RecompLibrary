@@ -48,6 +48,24 @@ class DoctorTest(unittest.TestCase):
             named_rows = {row["item"]: row for row in json.loads(named.stdout)}
             self.assertEqual(named_rows["emulator keep root"]["state"], "ok")
             self.assertEqual(rows["leak guard"]["state"], "ok")
+            # a profile the fork's `profile discover` drafted is filled in but not yet checked
+            profile = dest / "config" / "pcsx2-agent-profile.json"
+            profile.write_text(json.dumps({"schema": "pcsx2-agent-profile/1", "serial": "SLUS-99999",
+                                           "tick": {"pc": "0x00100000"}, "extra": {"draft": True}}),
+                               encoding="utf-8")
+            drafted = run_tool("tools/doctor.py", "--project", str(dest), "--json",
+                               env={"PS2_PCSX2_FORK_REPO": "", "PCSX2_AGENT_BIOS_DIR": "",
+                                    "PCSX2_AGENT_KEEP": ""})
+            draft_row = {row["item"]: row for row in json.loads(drafted.stdout)}["emulator profile"]
+            self.assertEqual(draft_row["state"], "miss")
+            self.assertIn("draft", draft_row["detail"])
+            profile.write_text(json.dumps({"schema": "pcsx2-agent-profile/1", "serial": "SLUS-99999",
+                                           "tick": {"pc": "0x00100000"}, "extra": {}}), encoding="utf-8")
+            checked = run_tool("tools/doctor.py", "--project", str(dest), "--json",
+                               env={"PS2_PCSX2_FORK_REPO": "", "PCSX2_AGENT_BIOS_DIR": "",
+                                    "PCSX2_AGENT_KEEP": ""})
+            self.assertEqual({row["item"]: row for row in json.loads(checked.stdout)}["emulator profile"]["state"],
+                             "ok")
             strict = run_tool("tools/doctor.py", "--project", str(dest), "--strict")
             self.assertEqual(strict.returncode, 1)
             self.assertIn("Nothing was installed or changed", strict.stdout)

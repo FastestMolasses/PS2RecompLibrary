@@ -214,7 +214,11 @@ Tool: `tools/video/youtube_video/port_run.py` (reference), `port_compare.py`.
 - **Two port switches** make it possible (project convention; add their equivalents
   to your port): one capture per main-loop step for *every* step (title, movie,
   load and game steps alike), and a render target that is the display itself at
-  its native size, so a capture is the picture before any window scaling.
+  its native size, so a capture is the picture before any window scaling. They are
+  recording aids, never profile or launcher options; the capture target makes the run
+  headless, and the start-at-an-area switch refuses it. The library's copies carry
+  both (`runtime/core/replay/em_replay.{c,h}`: `EM_REPLAY_CAPTURE_ALL`;
+  `runtime/gfx/metal/em_gfx_metal.m`: `EM_CAPTURE_DISPLAY`; both `reference`).
 - **Nothing raw on disk.** Captures stream through a FIFO; the offline mix streams
   through a second FIFO into one-minute spool chunks that are deleted once every
   finished take is past them.
@@ -240,6 +244,23 @@ Tool: `tools/video/youtube_video/port_run.py` (reference), `port_compare.py`.
   logs identical in every column but the two capture columns; a part recorded
   after a fast-forward equalled the continuous run on all 900 frames and all
   720,720 samples across a take boundary; two separate runs hashed equal.
+- **A resume by fast-forward starts with a cold screen** (**measured**; this refines
+  the line above, which held for the take it was tried on). The fast-forward draws
+  nothing, so at the resume point the screen holds no earlier frame. When the resume
+  point is a segment's first tick, the first two fields differ from the continuous run
+  (effects that read the previous frame). **Resume one take earlier and keep only the
+  later take.** The same applies to a take re-recorded after a fix and swapped into a
+  finished run: prove the swap picture by picture (per-frame hashes) against the run's
+  own copy; in the source project only the movie frames differed, every other frame and
+  the whole sound file were byte-identical.
+- **A window that stops exactly on a take's last frame loses that frame's last sound
+  samples** (the finish check fails with "the sound ends at sample ..."). Give the
+  window two frames more; the stop then overruns into the next take, whose folder is
+  written without a partial mark, so delete that folder before resuming there.
+- **Done once, end to end** (**measured**, the source project): 79 takes, 698,138
+  frames, 3 h 14 min, 38.6 GB, every join proven and every tick on the recording, in
+  two parts (the first stopped cleanly for disk space after 74 takes; plan the disk for
+  the whole run, the rate projection of 0.20 GB a minute held).
 - **Measured** (Extermination, 512x448 pictures, one M1): 50-75 frames a second
   with the encoders niced, about 3 h for a 3 h 14 min run; 0.16-0.24 GB a minute,
   about 38 GB for the run. Lossless codecs on 1,500 fields, relative size: x264rgb
@@ -265,9 +286,16 @@ Tool: `tools/video/youtube_video/port_run.py` (reference), `port_compare.py`.
   on both sides is the signature of a missed lag, not of different sound.
 - **An open residual worth knowing about** (**unverified** which side owns it):
   measured against the capture, the port's sound trailed its own picture by about 9
-  vsyncs in a movie and about 4 in play. Either the emulator's audio tap has its own
-  latency or the port starts a stream early; measure the tap's latency on a known
-  click before attributing an audio/video offset to the port.
+  vsyncs in a movie and about 4 in play; the finished run measured the movies as the
+  same pictures shown early (22 vsyncs in one take, 11 in another) with the picture
+  about 5 vsyncs further ahead of its sound than in the original. Either the emulator's
+  audio tap has its own latency, or the port starts a stream early, or the emulator's
+  disc set-up before a movie is timing the port does not reproduce. Measure the tap's
+  latency on a known click before attributing an audio/video offset to the port. The
+  source project's owner parked these (2026-12-05): the reference recordings are to be
+  regenerated on a newer emulator fork first, and small timing differences against the
+  old ones are not chased until then. A residual measured against a reference that is
+  about to change is provisional; say so beside the number.
 
 ### 3.8 A difference map in video time
 
@@ -290,6 +318,22 @@ residual list) does three things worth repeating:
   0.026%), merged when close, mapped to video time as (frames before the take +
   frame index) / rate. A take the port has not finished is placed by the
   original's vsync count and marked estimated.
+
+Three refinements the finished run forced (**measured**, the same tool):
+
+- **Re-measure when an archive is newer than its measurement.** A cached result outlived
+  a re-recorded take and kept reporting a difference that had been fixed. Key the cache
+  on the archives' modification times, not on the result file's existence.
+- **Classify a stretch where most pixels differ instead of only flagging it.** For each
+  such stretch take a few sample frames, search the original's field offset over a
+  window wide enough for a movie (there -12 to +40 fields, with a one-line shift either
+  way for field parity), and the sound's lag over a full second either side. Then the
+  report can say which of three things it is: *the same pictures shown N vsyncs earlier
+  or later* (a small mean difference once aligned: decoder rounding), *a page the port
+  draws another way* (no shift lines it up and the frames are full pictures, not
+  fields), or *the pictures themselves differ*. Only the last is a defect to chase.
+- **Silence on both sides is not a difference.** A second whose level is under about
+  -60 dBFS on both sides has no correlation to report; skip it.
 
 ## 4. Requirements and where they run
 
@@ -319,6 +363,7 @@ residual list) does three things worth repeating:
 
 ## Sources
 
-- `<decomp>/docs/VIDEO_COMPARE.md` (sync, fork path, audio, drift report, field phase, limits, lossless master), `docs/FULL_RUN_PLAN.md` sections 8.8, 8.9 (including "The movies' framing", decomp `e5001ef7`), `docs/PCSX2_FORK.md` ("Video comparison on the fork", "Field timing probes")
+- `<decomp>/docs/VIDEO_COMPARE.md` (sync, fork path, audio, drift report, field phase, limits, lossless master), `docs/FULL_RUN_PLAN.md` sections 8.8, 8.9 (including "The movies' framing", decomp `e5001ef7`, and "The whole run" with the diff-map's align pass, decomp `1452ef8f`), `docs/PCSX2_FORK.md` ("Video comparison on the fork", "Field timing probes"), `docs/LIBRARY_INBOX.md` (the resumed recording's cold screen, 2026-12-05)
+- port `docs/STARTUP.md` (the two recording switches), `src/game/em_replay.{c,h}`, `src/gfx/metal/em_gfx_metal.m` (port `8817249c`)
 - `<decomp>/tools/video_compare/*.py`, `tools/youtube_video/*.py` (including `port_run.py`, `port_compare.py`, `diffmap.py`)
 - project memory: `comparison-video-format`, `youtube-commentary-video`

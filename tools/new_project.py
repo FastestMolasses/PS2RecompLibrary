@@ -11,7 +11,8 @@ Status: generic (library-internal). Copies; nothing in the new repo links back h
 What lands in the new folder
   decomp: CLAUDE.md, .gitignore, ps2project.toml, config/ (splat yaml, linker script
           skeleton, symbol list, objdiff config, asm prelude, the emulator fork's
-          per-game profile with placeholder addresses), docker/ (toolchain image
+          per-game profile with placeholder addresses: the fork's `profile discover`
+          drafts the real ones once the game runs), docker/ (toolchain image
           files), docs/ (hand-off, index, progress, findings, curiosities, near-miss
           registry, pipeline costs, per-overlay skeleton, lane briefs), the orchestrator
           skill, and tools/ (common, decomp, overlay, match, agents, emulator, iop,
@@ -225,7 +226,10 @@ next:
   4. Copied tools are marked generic / needs-config / reference in each folder README;
      needs-config tools have not run on a second game: prove each on its first use.
   5. Let sessions here use the library (skills + folder access): re-run with
-     --library-access --force, or see the library's USING.md for the other ways.""")
+     --library-access --force, or see the library's USING.md for the other ways.
+  6. A decomp's config/pcsx2-agent-profile.json holds placeholder addresses. Once the
+     emulator fork runs the game, draft the real ones with its `profile discover`
+     and check each against its evidence (library START_HERE.md, "The emulator").""")
     return 0
 
 

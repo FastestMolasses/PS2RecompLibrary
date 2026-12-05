@@ -4,7 +4,8 @@
 Origin: <decomp>/tools/pcsx2_session.py @ edcd99d9
 Status: needs-config (untested on a second game); adapted to the general fork's client
         23474dc19 (version 0.8.0: keep root, instance root from the client, profile
-        check, timing model, busy/gone); not run against an emulator since
+        check, timing model, busy/gone) and, for the configuration fingerprint only,
+        to 86b653378 (version 0.10.0); not run against an emulator since
 Adapt:  fill [emulator] in ps2project.toml (the fork paths, bios_dir, profile; see
         README.md "Config keys") and write the game's profile file (the fork's
         agent/docs/PROFILES.md).  The debugging fork's own Python package `pcsx2dbg`
@@ -41,7 +42,9 @@ Mechanism of the legacy backend (no emulator rebuild needed):
     SIO2).  Measure the latency on your game: a pad state set before step N
     first appears in the game's processed pad block after step N+k
     (Extermination example: block 0x810E70, k = 2; the profile's memory.pad
-    and pad.latency_ticks record it).
+    names the block, and pad.latency_ticks records the same fact counted the
+    fork's way, including the step that set the pad: 3).  No tool here computes
+    with the number.
 
 Where the game's addresses come from: the project's emulator profile (JSON,
 schema pcsx2-agent-profile/1, named by [emulator] profile or
@@ -95,6 +98,13 @@ Timing model (fork 0.8.0): `ForkSession.timing` says which model the instance
 runs (fork_timing); a recording replays exactly only under the model that
 made it, so every take's own metadata records it and probe_blocks_for() says
 what to launch a replay with.
+
+Configuration (fork 0.10.0): `ForkSession.config` is the emulation-affecting
+configuration's fingerprint and whether it is the fork's reference configuration
+(fork_config); speed hacks, clamp and round modes, game fixes and the BIOS are
+part of "the same machine", so everything recorded on the instance stores it and
+config_differs() says whether a replay runs under another one
+(../../knowledge/emulator/exactness.md section 4).
 
 Example:
     from pcsx2_session import open_original
@@ -264,7 +274,7 @@ class _Config:
         return self._addr("pad_block")
 
     @cached_property
-    def PAD_LATENCY(self) -> int | None:    # pad.latency_ticks (optional): frames from pad_set to PAD_BLOCK
+    def PAD_LATENCY(self) -> int | None:    # pad.latency_ticks (optional, informational): ticks from the pad set, counting that one, until PAD_BLOCK shows it
         return self._addr("pad_latency")
 
     @cached_property
@@ -545,6 +555,41 @@ def probe_blocks_for(meta: dict | None) -> str:
         if model in PROBE_BLOCKS_OF_MODEL:
             return PROBE_BLOCKS_OF_MODEL[model]
     return "split"
+
+
+def fork_config(hello: dict) -> dict | None:
+    """The configuration an instance runs under, from its `hello` (fork 0.10.0+):
+    {"fingerprint": "0x...", "reference": True|False|None}, or None for an engine that
+    reports none (before 0.10.0: the configuration of such a recording is unknown).
+    The fingerprint covers the effective emulation settings after the game database was
+    applied (speed hacks, clamp and round modes, game fixes, patches, renderer, timing
+    model, BIOS identity); `reference` says whether they are the fork's reference
+    configuration for ground-truth captures.  Write this dict into the metadata of
+    everything recorded on the instance, under the key "config"; the full key list is
+    the engine's `config` command and the side files the fork writes beside its own
+    recordings."""
+    emu = hello.get("emulator") or {}
+    fingerprint = emu.get("config_fingerprint")
+    if not fingerprint:
+        return None
+    reference = emu.get("reference_config")
+    return {"fingerprint": str(fingerprint), "reference": reference if isinstance(reference, bool) else None}
+
+
+def config_differs(meta: dict | None, now: dict | None) -> bool | None:
+    """Whether a replay runs under another configuration than the recording whose
+    metadata is `meta` (a start.json, a snapshot.json, a launch.log): True or False
+    when both name a fingerprint, None when either does not say (a recording made
+    before fork 0.10.0, or an older engine).  True is a warning, not a verdict: the
+    end machine decides whether the replay is exact, and this says where to look
+    first when it is not."""
+    then = (meta or {}).get("config")
+    if not isinstance(then, dict) or not isinstance(now, dict):
+        return None
+    a, b = then.get("fingerprint"), now.get("fingerprint")
+    if not a or not b:
+        return None
+    return str(a).lower() != str(b).lower()
 
 
 def read_input_log(path):
@@ -1549,8 +1594,9 @@ class ForkSession(OriginalSession):
     moves it or a human removes it (the fork's `sessions clean`).
 
     After the launch: `self.game` is what runs (`hello.game`: kind, serial,
-    crc), `self.timing` the timing model (fork_timing), `self.versions` the
-    client/engine pair.  The project's profile is checked against the running
+    crc), `self.timing` the timing model (fork_timing), `self.config` the
+    configuration fingerprint (fork_config; None before fork 0.10.0),
+    `self.versions` the client/engine pair.  The project's profile is checked against the running
     game with the fork's own rule (serial and optional crc): a profile for
     another game shuts the instance down and raises, unless
     `allow_profile_mismatch`."""
@@ -1662,6 +1708,7 @@ class ForkSession(OriginalSession):
         self.hello: dict = {}
         self.game: dict | None = None        # hello.game (fork 0.6.0+): kind, serial, crc, title
         self.timing: dict = {}               # fork_timing(hello): timing_model, probe_blocks, engine
+        self.config: dict | None = None      # fork_config(hello): fingerprint, reference (fork 0.10.0+)
         self.versions: dict | None = None    # the client's compatibility() with this engine
         self.profile_check: dict | None = None
         self._fs = None
@@ -1746,6 +1793,7 @@ class ForkSession(OriginalSession):
         self.hello = hello.get("emulator", {})
         self.game = hello.get("game")
         self.timing = fork_timing(hello)
+        self.config = fork_config(hello)
         if getattr(self, "probe_blocks", None) in ("split", "whole") \
                 and self.timing["probe_blocks"] != self.probe_blocks:
             # an engine before 0.8.0 knows split blocks only; a client before 0.8.0 ignores the option
@@ -1770,7 +1818,7 @@ class ForkSession(OriginalSession):
         (self.log_dir / "launch.log").write_text(json.dumps(
             {"instance": self._inst.info(), "hello": self.hello, "state": str(self.state),
              "blocks": "upstream" if self.upstream_blocks else "canonical",
-             "timing": self.timing, "engine": self.timing.get("engine"),
+             "timing": self.timing, "config": self.config, "engine": self.timing.get("engine"),
              "game": self._game_id(), "versions": self.versions, "profile_check": self.profile_check,
              "root": str(self.root), "keep_dir": str(self.keep_dir)}, indent=1) + "\n", encoding="utf-8")
         self._ee_cycle = c.call("state").get("ee_cycle")
@@ -1946,7 +1994,8 @@ class ForkSession(OriginalSession):
                 "save_version": sv.get("save_version"), "source_state": str(self.state),
                 # the timing model the snapshot was made under (replay under the same one:
                 # probe_blocks_for), the engine version and what was running
-                "timing": self.timing, "engine": self.timing.get("engine"), "game": self._game_id(),
+                "timing": self.timing, "config": self.config,
+                "engine": self.timing.get("engine"), "game": self._game_id(),
                 "source_sha256": self._digest, "frames_stepped": self.frames_stepped,
                 "main_loop_counter": phase["counter"], "vsync_counter": phase["vsync"],
                 "frame_index": phase["frame_index"], "field": phase["field"],

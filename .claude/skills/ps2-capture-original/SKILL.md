@@ -35,27 +35,39 @@ Library root: `~/Developer/PS2RecompLibrary` (or `$PS2LIB`). Paths are relative 
 | getting the fork for a new project (clone, build, the user's BIOS, first-run check) | `START_HERE.md` ("The emulator"), `knowledge/emulator/debug_fork.md` section 12 |
 | what the fork can do, its tools, its environment variables, the per-game profile and how to find each value for a new game | `knowledge/emulator/debug_fork.md` (section 5), then the fork's own `AGENTS.md` and `agent/docs/` |
 | a recipe (one-frame step, per-tick table, probe, GS frame, aligned audio, drive timing, random order) | `knowledge/emulator/capture_recipes.md` |
-| why a replay differs, take boundaries, chains from New Game | `knowledge/emulator/determinism_and_replay.md` |
+| why a replay differs, take boundaries, chains from New Game, recordings that survive an emulator update | `knowledge/emulator/determinism_and_replay.md` |
+| before a capture is cited as ground truth: what a hash does and does not prove, which observations change the run, the reference configuration | `knowledge/emulator/exactness.md` |
 | an agent playing the game (routes, scouts, checkpoint searches) | `knowledge/emulator/ai_guided_play.md` |
 | recording the user's own play | `knowledge/emulator/human_takes.md` |
 | comparison and commentary videos | `knowledge/emulator/video_compare.md` |
 
-Driver scripts: `tools/emulator/` (adapted to the fork's client at version 0.8.0; not
-run against an emulator since: prove each on first use). Game addresses (tick PC, loop
+Driver scripts: `tools/emulator/` (adapted to the fork's client at version 0.8.0, plus
+the 0.10.0 configuration fingerprint; not run against an emulator since: prove each on
+first use). Game addresses (tick PC, loop
 counter, pad word, input latency) come from the game's profile file (`[emulator] profile`
 in `ps2project.toml`, schema `pcsx2-agent-profile/1`), never from the scripts. The user's
 BIOS folder, the base ini, the keep root and the fork's checkout are named in
 `[emulator]` too.
 
-## Setting up (fork 0.8.0)
+## Setting up (fork 0.10.0)
 
 - After building, run the fork's own tests before the game: the emulator-free ones, the
-  BIOS suite, then `agent/tests/test_game.py`, `test_step.py`, `test_restore.py` and
-  `test_observer.py` with no `--iso`. They run on the fork's generated test program and
-  prove the install without a game (a BIOS is still required). Then the same tests with
-  the game and its profile (the fork's `agent/docs/TESTS.md`).
+  BIOS suite, then `agent/tests/test_game.py`, `test_step.py`, `test_restore.py`,
+  `test_observer.py`, `test_discover.py`, `test_exactness.py` and `test_regen.py` with
+  no `--iso`. They run on the fork's generated test program and prove the install
+  without a game (a BIOS is still required). Then the same tests with the game and its
+  profile (the fork's `agent/docs/TESTS.md`).
+- No profile yet: bring the game to a menu or to gameplay and run the fork's
+  `pcsx2_profile {action: "discover"}`. It drafts the tick PC, counters, pad word and
+  latency with evidence and applies nothing; check the draft before trusting it
+  (`knowledge/emulator/debug_fork.md` section 5.3).
 - The profile's `serial` and optional `crc` are compared with the running disc and a
   mismatch is refused: copy `game.serial` and `game.crc` from the first launch reply.
+- Ground truth is captured under the fork's reference configuration with the software
+  renderer (`hello.emulator.reference_config`); store the configuration fingerprint
+  with every capture and compare captures only within one fingerprint.
+- Root the first kept recording at power-on (`pcsx2_launch {boot_recording: true}`): an
+  emulator update then regenerates every state instead of stranding them.
 - Timing model: a new project leaves the profile's `timing` and `[emulator] blocks` out
   (whole probe blocks, canonical blocks: arming the tick PC changes no timing). A
   recording replays exactly only under the model that made it; the fork records the
@@ -74,4 +86,7 @@ BIOS folder, the base ini, the keep root and the fork's checkout are named in
 - Before a long capture, ask for its disk budget (`capture_start {dry_run: true}`).
 - Prefer exact mid-segment states for searches, and confirm any found timing with a
   straight run. A wait found by a checkpoint search holds only for that timeline.
-- When two runs differ, use the divergence finder before reading logs.
+- When two runs differ, use the divergence finder before reading logs, and compare
+  their configurations before the game.
+- Equal hashes are not equal machines: compare both cycle counts too. No memory watch,
+  v1 breakpoint or hardware-renderer GS read inside a run you compare.

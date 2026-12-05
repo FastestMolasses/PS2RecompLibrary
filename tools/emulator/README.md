@@ -29,6 +29,20 @@ the client of **version 0.8.0** (branch `agent-debug`, commit `23474dc19`):
 - input logs are read through the client (every pad slot; the `.ports` sidecar is kept
   with each take).
 
+**The client at 0.10.0** (commit `86b653378`) only adds to that interface, so the
+drivers still follow it. One addition was taken up: the **configuration fingerprint**
+(`fork_config(hello)`, `ForkSession.config`, `config_differs(meta, now)`). `launch.log`,
+`snapshot.json` and every take's `start.json` record `config` (the fingerprint and
+whether it is the fork's reference configuration; `None` on an engine before 0.10.0),
+and a verify records the replay's against the take's
+(`../../knowledge/emulator/exactness.md` section 4). Not taken up, because the fork's
+own tools do them: `profile discover` (run it once per game, through the fork), the
+`pcsx2dbg.provenance` comparisons, and **boot-rooted recordings**
+(`pcsx2dbg.recording`). The recorders here still make **state-rooted** takes with pads
+sent per tick: such a chain does not survive an emulator update by itself
+(`../../knowledge/emulator/determinism_and_replay.md` section 14 says what to record
+first on a new project, and what a project with such takes must do).
+
 Every call was compared with the client's signatures, the modules import with the
 client on the path, launch configurations build and the emulator-free checks pass;
 **nothing was run against an emulator after either adaptation**. Prove each tool on
@@ -228,16 +242,23 @@ How each file follows the 0.8.0 client:
 | `route_capture.py`, `load_wait_probe.py` | a start that finds the emulator gone is retried with a new launch; busy is not retried |
 | `fork_states.py` | header only (it goes through `ForkSession`) |
 
-The recorders keep their own measured replay offset (the vsync a log record belongs to
-depends on the input source: `../../knowledge/emulator/determinism_and_replay.md`
-section 4) and select the timing model at launch, instead of calling the client's
-`replay()`.
+The recorders keep their own measured replay offset and select the timing model at
+launch, instead of calling the client's `replay()`. The fork now documents its rule
+(record k is the pad applied at the (k+1)-th vsync start after the log began; a replay
+from the same paused start adds nothing), with host controller input as the case it
+never tested: `../../knowledge/emulator/determinism_and_replay.md` section 4. Which
+holds for a person's take on the current engine still needs one emulator run.
+
+A take's exactness check compares the end region hashes and the EE cycle. The hashes
+alone would not do (the cycle counters are in no hashed region); a recorder written new
+should store and compare the IOP cycle too.
 
 ## Tests
 
 - `test_pcsx2_session_fork.py` (unit part): **run** in this library with no config and
-  no emulator, 18/18 pass, with and without the fork's client on the path (re-run after
-  the adaptation to the 0.8.0 client). The origin's copy had gone stale against the
+  no emulator, 23/23 pass, with and without the fork's client on the path (re-run after
+  the configuration-fingerprint helpers were added for the 0.10.0 client; five of the
+  checks are theirs). The origin's copy had gone stale against the
   driver (fixed in the copy, see its header). `--live` was **not** run.
 - After the adaptation to the 0.8.0 client (2026-12-05), without an emulator: with the
   fork's real client on the path the guarded client subclassed its `Client`, the
@@ -292,7 +313,8 @@ section 4) and select the timing model at launch, instead of calling the client'
 ## Knowledge docs
 
 `../../knowledge/emulator/debug_fork.md`, `session_safety.md`, `capture_recipes.md`,
-`determinism_and_replay.md`, `ai_guided_play.md`, `human_takes.md`, `video_compare.md`.
+`determinism_and_replay.md`, `exactness.md`, `ai_guided_play.md`, `human_takes.md`,
+`video_compare.md`.
 
 ## Sources
 
@@ -300,8 +322,9 @@ Decomp repo @ 61be81f3: `tools/pcsx2_session.py`, `tools/test_pcsx2_session_fork
 `tools/fork_states.py`, `tools/ps2_card.py`, `tools/parse_pcsx2_state.py`,
 `tools/record_original_play.py`, `tools/record_guided_run.py`,
 `tools/guided_take_probe.py`, `tools/load_wait_probe.py`; `docs/PCSX2_FORK.md`
-(session ownership paragraphs). The general fork's docs at `23474dc19` (fork
+(session ownership paragraphs). The general fork's docs at `86b653378` (fork
 `agent/docs/SETUP.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/SAFETY.md`, fork
 `agent/docs/API.md`, fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`,
-fork `agent/docs/CHANGELOG.md`) and, for call signatures only, its MIT client
+fork `agent/docs/CHANGELOG.md`, fork `agent/docs/EXACTNESS.md`, fork
+`agent/docs/RECIPES.md`) and, for call signatures only, its MIT client
 `agent/python/pcsx2dbg` (not copied).

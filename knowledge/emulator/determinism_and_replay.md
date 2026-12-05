@@ -5,13 +5,14 @@ to (a) replay exactly in the emulator, (b) chain into one continuous run, and (c
 drive the port so every tick can be compared. It lists what a replay depends on, how
 exactness is proven, and every way it broke.
 
-Related: [debug_fork.md](debug_fork.md) (the features), [capture_recipes.md](capture_recipes.md),
+Related: [debug_fork.md](debug_fork.md) (the features), [exactness.md](exactness.md)
+(what a comparison can see, observer effects, the configuration), [capture_recipes.md](capture_recipes.md),
 [human_takes.md](human_takes.md), [ai_guided_play.md](ai_guided_play.md). Tools:
 `../../tools/emulator/record_original_play.py`, `record_guided_run.py`,
 `port_side_reference/`.
 
 Claim kinds: **tool** = emulator behaviour (PCSX2 v2.9.x fork, x86 recompilers; the
-fork's docs at version 0.8.0), **measured** = from the source project's receipts or,
+fork's docs at version 0.10.0), **measured** = from the source project's receipts or,
 where it says so, from the fork's own tests, **convention** = our rule.
 
 ## 1. The model in one paragraph (tool)
@@ -31,7 +32,7 @@ A take is a folder holding one stretch of play and the proof that it replays:
 
 | File | Content |
 |---|---|
-| `start.json` | start machine: vsync, tick, EE cycle, PC, region hashes; the previous take (`after`); card name; block mode; `timing` (timing model, probe-block shape, engine version: section 13); renderer |
+| `start.json` | start machine: vsync, tick, EE cycle, PC, region hashes; the previous take (`after`); card name; block mode; `timing` (timing model, probe-block shape, engine version: section 13); `config` (the configuration fingerprint, fork 0.10.0+: [exactness.md](exactness.md) section 4); renderer |
 | `input.log`, `input.log.ports` | the pad **applied at every vsync**. The first file holds fixed-size records of one port (vsync, tick, buttons, four stick bytes, source; a flag marks a card re-seat); the `.ports` sidecar (fork 0.6.0+) holds every pad slot, and its header names the timing model. Keep both |
 | `rows.tbl` | one row of game words per game tick (in-emulator watch table) |
 | `movie.tbl` | per-vsync flag for movies that run inside one tick |
@@ -41,8 +42,11 @@ A take is a folder holding one stretch of play and the proof that it replays:
 | a port-side recording (`take.rec`) | the same play in the port's replay format, derived from the tables without a replay |
 
 **Machine identity** = region hashes over EE RAM, scratchpad, VU0/VU1 data and IOP RAM,
-plus vsync, tick, EE cycle and PC. Do not compare the debug server's own vsync counter
-across a state load (a load does not restore it).
+plus vsync, tick, EE cycle and PC. The hashes alone are not identity: the cycle counters
+are in no hashed region, so a replay can reach the recorded memory at another emulated
+instant ([exactness.md](exactness.md) section 2); the library's takes compare the EE
+cycle, and a new recorder should store and compare the IOP cycle as well. Do not compare
+the debug server's own vsync counter across a state load (a load does not restore it).
 
 ## 3. Checklist: what a tick-exact replay depends on
 
@@ -57,7 +61,7 @@ across a state load (a load does not restore it).
 | **Renderer and VU1 thread** | Record them; replay with the take's renderer when a software replay differs; MTVU off | A late area replayed exact only under the take's renderer (EE RAM buffer order, IOP timestamps; nothing visible) |
 | **Memory card** | Replay from a scratch copy of `card_start.ps2`; re-schedule logged re-seats | Saves that fail or succeed differently |
 | **Fixed RTC** | Every cold boot uses one fixed clock | Boots that differ by the host's time |
-| **The base ini** | One base `PCSX2.ini` per project (`[emulator] ini`); record it with the take. Settings that change emulation (EE/VU rounding and clamping, the VU1 thread, cycle rate) come from it and are part of "the same machine" (**tool**, the fork's `SETUP.md`). The minimal ini the fork generates when none is given passes its game tests with one commercial game | Two captures taken on different inis are captures of two machines |
+| **The configuration** | One configuration per project: the fork's reference configuration unless the game needs otherwise (the generated minimal ini writes it out since 0.10.0; with a base ini of your own, `[emulator] ini`, nothing is forced). Settings that change emulation (speed hacks, EE/VU rounding and clamping, the VU1 thread, cycle rate, the game database's fixes, the BIOS) are part of "the same machine": the engine fingerprints them, the fork's recordings carry them, and the library's takes store the fingerprint as `config` (**tool**, [exactness.md](exactness.md) section 4) | Two captures taken under different settings are captures of two machines, and before 0.10.0 nothing said so |
 | **Every pad slot** | Since fork 0.6.0 the input log records all eight pad slots in the `.ports` sidecar and a replay applies every recorded slot; a slot takes input only when it holds a controller (launch with `pads: 2` for a second one). Read logs through the client (`pcsx2dbg.inputs.read_log`; the library's `read_input_log`), not by hand. Logs made by older engines hold one port and still replay (**tool**, the fork's `FORMATS.md`) | A replay that silently drops the second player |
 | **No memory writes** | A recording session refuses memory writes (pad only) | A "recording" nobody could have played |
 | **Transport failures are not outcomes** | [capture_recipes.md](capture_recipes.md) section 14 | Replays "differ" under load |
@@ -78,11 +82,23 @@ across a state load (a load does not restore it).
   vsyncs before the tick; an agent's take: adjusted by its `shift`), because the two
   sources are logged one vsync apart. The pitfall cost a day of "port drift" that was
   the playback tool feeding the pad one tick early.
-- The fork's own `pcsx2dbg.inputs.replay()` installs a log with offset 0 = the next
-  vsync, replays every recorded pad slot and re-schedules card re-seats (**tool**, the
-  fork's `RECIPES.md`; its BIOS suite replays logs this way). The library's recorders
-  keep their own measured offset instead, because the offset depends on the input
-  source (above); whichever you use, the end hash decides, not the documentation.
+- **The fork's rule for which instant a log record belongs to** (**tool**, the fork's
+  `RECIPES.md` section 6 and `FORMATS.md` "Input records"; checked on a BIOS boot, 48
+  vsyncs with five presses): record k (from 0) is the pad the controller held from the
+  (k+1)-th vsync start after the log began, that is the vsync the input was **applied**
+  at, not the tick a client sent it on and not the tick the game read it. A pad set
+  while paused reaches the controller at the first vsync start of the next run.
+  `pcsx2dbg.inputs.replay()` puts record k back at the (k+1)-th vsync start after the
+  install, so from the same paused start there is nothing to add or subtract; it also
+  replays every recorded pad slot and re-schedules card re-seats. A recorder with
+  another time base (the tick it sent on, the tick the game saw) converts with this
+  rule, not with an offset found by trial.
+- **Host input is the uncovered case** (**unverified**; the fork's ledger, REPLAY-08):
+  by the fork's own reading a record is written before that vsync's host poll, so a
+  take played on a real keyboard or controller may replay one vsync late through the
+  plain rule. That agrees with what the source project measured (its two kinds of take
+  were logged one vsync apart, below), and is why the library's recorders keep their
+  own measured offset; whichever you use, the end machine decides, not the documentation.
 - Port-side inputs derived from per-tick rows: a pad seen in the game's pad block at
   tick k was an input at frame k - (pad latency). Keep that constant in the config.
 - A take's first pad changes can fall in the previous take's last rows. Stitching must
@@ -95,7 +111,8 @@ across a state load (a load does not restore it).
    state, copy the card.
 3. Replay hidden and uncapped from the start state with the logged pad as a timeline,
    under the take's timing model (section 13).
-4. **Exact** = end region hashes and EE cycle equal the recording's.
+4. **Exact** = end region hashes and EE cycle equal the recording's (the hashes alone
+   would pass a replay that stands at another emulated instant).
 5. Up to 3 tries. A try that died of a transport error proves nothing and is retried.
 6. Not exact after the tries -> the take is not kept. Re-record; do not explain it away.
 
@@ -268,8 +285,14 @@ Port-side method: [../recomp/fidelity_method.md](../recomp/fidelity_method.md),
       lock given to every tool.
 - [ ] Exact states carry pad and card seat; timing model 3 (canonical blocks, whole
       probe blocks): `[emulator] blocks` left out, no `timing` key in the profile.
-- [ ] The fork's four game tests pass on its test program, then on this game with this
-      profile and a gameplay state ([debug_fork.md](debug_fork.md) section 12).
+- [ ] The reference configuration (`hello.emulator.reference_config` true), software
+      renderer; the fingerprint stored with every take ([exactness.md](exactness.md)
+      section 4).
+- [ ] The fork's game tests pass on its test program, then on this game with this
+      profile and a gameplay state, `test_exactness.py` among them
+      ([debug_fork.md](debug_fork.md) section 12).
+- [ ] The first kept recording is **rooted at power-on** (section 14), so that an
+      emulator update can regenerate every later state.
 - [ ] A durable keep root named (`[emulator] keep_root`).
 - [ ] Probe: 2 minutes of scripted pad from the title replays exact; shift recorded.
 - [ ] Hidden vs visible: byte-equal input logs and end hashes for one segment.
@@ -359,9 +382,85 @@ for its neighbour; compare the instrumented run with the **uninstrumented** one,
 smallest unit the system has (cycles, not hashes after a second); and own a test target
 whose behaviour you control, because a commercial game can hide a defect by rounding.
 
+## 14. Recordings rooted at power-on outlive the emulator version
+
+**A recording that starts from a save state dies with the emulator version that saved
+the state** (**tool**, the fork's `DETERMINISM.md` "Recordings across emulator
+versions"). A state is a dump of the emulator's own structures under one version number;
+upstream raises the number when a structure changes and keeps no reader for older
+layouts. The inputs, hashes and tables stay readable, but there is no machine to apply
+them to. The same holds for checkpoints on disk and a frame store's state keyframes.
+
+**A recording that starts at power-on does not.** Power-on is not a file: every build
+constructs it from the same BIOS, NVRAM, card images, disc and settings, given a fixed
+clock and an instance created paused. From there the inputs alone determine the run, as
+far as two builds emulate the same machine. Since 0.10.0 the fork's client has this as a
+format (`pcsx2-agent-recording/1`; the fork's `FORMATS.md` section 9, `RECIPES.md`
+section 15, module `pcsx2dbg.recording`, MCP `pcsx2_launch {boot_recording}` and the
+`record_*` / `regenerate` actions of `pcsx2_capture`):
+
+- It keeps the launch settings, the **identity** (hashes, serial, CRC; never content) of
+  the BIOS files and the disc, the card images the instance started with, every pad
+  slot's input from the first vsync, the profile's words at every tick, and cycle counts
+  and region hashes at every vsync. States inside it are **accelerators**, tagged with
+  the save version that wrote them.
+- A recording is a **chain of takes**; a later take may be recorded in another process
+  from the previous take's end state, and the whole chain still regenerates from the
+  first take's power-on in one pass (each take's recorded start is checked against the
+  replay's end of the take before it).
+- `regenerate` replays it from power-on on another build, saves every state again at its
+  recorded instant, and reports per take the first vsync and the first tick that differ.
+
+Two alignments, proving different things (**tool**):
+
+| Alignment | Inputs applied | `identical` proves | Limit |
+|---|---|---|---|
+| `vsync` | at the recorded vsync index | the build computed the same machine at every vsync (hashes, both cycle counters, every tick's words); regenerated states stand at the recorded instants | one vsync of changed emulated timing and every later input lands elsewhere: the report's first difference is the measurement, the rest is another run |
+| `tick` | when the game's tick counter reaches the recorded tick (and as many vsyncs into a long tick as recorded) | with equal words at every tick: the game's logic went through the same values although emulated time passed differently | says nothing about memory the profile does not name; fails for a game whose loop keeps ticking while it waits for the disc |
+
+Verdicts: `identical`; `timing-only` (every tick's words equal, emulated time differs:
+run again keyed by tick); `game-visible` (a tick's words differ: under tick alignment
+the build computes other values, and the recording must be made again from the last
+state that agrees).
+
+**Measured** (the fork's `UPSTREAM_SYNC.md` "What survives an upstream update,
+measured"; one machine, software renderer, the minimal ini, a fixed clock): recorded
+from power-on on base v2.9.114 under timing model 2 and replayed on base v2.9.217 under
+the same model, the BIOS with two controllers (800 vsyncs), the fork's test program
+(1,199 vsyncs) and one commercial game's first 146 s (8,749 vsyncs: cold boot, menus,
+3D play with stick and button input) were **identical** at every vsync and tick, and
+every state was saved again by the new build. Four save-version bumps and 134 upstream
+emulator commits lay between the two bases. It is evidence for those three programs in
+those windows, not a proof for another game or a later part of that one. This refines
+the earlier statement that an input recording from a cold boot "is not guaranteed" to
+replay across an upstream update: still not guaranteed, but it can now be measured, and
+on this evidence it is likely.
+
+Rules for a project (**convention**):
+
+- **Root the first kept recording at power-on** and keep states only as accelerators.
+  Give memory cards at launch so their images travel with the recording; record with a
+  fixed set of stop probes (the profile's tick PC armed from power-on); write no memory
+  from outside during a recording (the take is marked, and inputs alone do not
+  reproduce it).
+- **Before an emulator update**, record reference recordings on the current base; after
+  it, regenerate them with the old build as the control (the fork's `UPSTREAM_SYNC.md`
+  steps 1 and 7). Controls that are not identical mean the set-up is at fault (another
+  BIOS or NVRAM file, another ini), not the update.
+- **A project whose takes are state-rooted with pads sent per tick by its own scripts**
+  (the source project's chain, and the library's recorders as they stand) has no boot
+  prefix and no input log from power-on. To carry it across an update: record one new
+  boot-rooted take on the old build that reaches the first take's start and check it
+  against that take's recorded words, then regenerate the chain on the new build; a
+  converter from per-tick pad scripts to takes of such a recording is open work in the
+  fork. Old states with no inputs leading to them load only in the old build.
+- Not carried by a recording: the BIOS and the disc themselves, host-side settings of a
+  full base ini (named by hash), the card images at the end of a take recorded in
+  another process.
+
 ## Sources
 
-- fork (general fork, branch `agent-debug`, at version 0.8.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`
+- fork (general fork, branch `agent-debug`, at version 0.10.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/RECIPES.md` (sections 6 and 15), fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"), fork `agent/docs/EXACTNESS.md`
 - `<decomp>/docs/PCSX2_FORK.md` (step_ticks, card re-seat, restore-then-run, a person's play), `docs/FULL_RUN_PLAN.md` sections 0, 7, 8, 9, 10, 38, `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8
 - `<port>/docs/IOP_STREAM.md` ("Guided takes"), `docs/RAND_ORDER.md`, `CLAUDE.md`
 - `<decomp>/tools/record_original_play.py`, `tools/record_guided_run.py`; `<port>/tools/watch_takes.py`, `tools/guided_chain.py`

@@ -8,8 +8,9 @@ Status: reference (the framework is game-agnostic: GuidedSession, the take chain
         Adapted to the general fork's client 23474dc19 (version 0.8.0: the write root
         comes from the client, the keep root from [emulator] keep_root, a take's files
         are moved out of the root, start.json records the timing model and every replay
-        launches under the take's, a transport failure says busy or gone); not run
-        against an emulator
+        launches under the take's, a transport failure says busy or gone; start.json
+        and verify.json also record the configuration fingerprint of fork 0.10.0,
+        pcsx2_session.fork_config); not run against an emulator
 Adapt:  write your own guided_run_reference/segments.py (SEGMENTS, PLAN, OBJECTIVES; a
         segment has name, stretch, src, run(route, info), done(route, session), floor
         (checkpoint)), replace player() with your game's checkpoint fields, and set
@@ -356,6 +357,7 @@ class GuidedSession(session.ForkSession):
         self.versions = session.check_fork_server(h)
         self.hello, self.server_version = h.get('emulator', {}), h.get('server_version')
         self.timing, self.game = session.fork_timing(h), h.get('game')     # as ForkSession._start sets them
+        self.config = session.fork_config(h)                               # fork 0.10.0+: the configuration fingerprint
         if 'canonical_blocks' in self.hello and bool(self.hello['canonical_blocks']) != (self.blocks == 'canonical'):
             raise RuntimeError(f'asked for {self.blocks} blocks, the server reports '
                                f'canonical_blocks={self.hello["canonical_blocks"]}')
@@ -471,7 +473,8 @@ def replay(take: Path, shift: int = SHIFT) -> dict:
         c = s._client
         # timing: what the replay ran under; take_timing: what the take recorded (None = before 0.8.0)
         mode_used = dict(blocks=s.blocks, server_version=s.server_version, timing=s.timing,
-                         take_timing=start.get('timing'))
+                         take_timing=start.get('timing'), config=s.config, take_config=start.get('config'),
+                         config_differs=session.config_differs(start, s.config))
         got0 = s.start_machine
         if {k: got0[k] for k in ('vsync', 'hashes')} != {k: start[k] for k in ('vsync', 'hashes')}:
             # a replay that does not start from the take's machine proves nothing: a hard failure
@@ -577,6 +580,7 @@ def record_try(name: str, seg, after: str | None, mode: str, folder: Path, chain
     t_launch = time.time()
     with GuidedSession(state, folder, folder / 'card_start.ps2', mode, events=True, blocks=blocks) as s:
         start = dict(s.start_machine, blocks=s.blocks, server_version=s.server_version, timing=s.timing,
+                     config=s.config,
                      state=os.path.relpath(state, P.ROOT), state_abs=str(state), after=after,
                      card='card_start.ps2', segment=seg.name, stretch=seg.stretch, src=seg.src, mode=mode,
                      guided=True)

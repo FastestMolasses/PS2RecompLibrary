@@ -452,11 +452,11 @@ the one row that said "not compared" for the picture was the row that was wrong
   `src/platform/linux/em_movie_cache.c`, `src/platform/em_movie_unavailable.c`
 - extermination-port `docs/GS_EXACT.md` 10.4 ("The field clock", "The end-of-movie
   stall", "The START skip") and 11 (movie display environment, frames that draw
-  nothing; "The movie picture inside the field", port commit `34eeae47` on its
-  `opening-frame` branch, read for section 4.3), `docs/FIRST_LEVEL_EXIT.md` section 7, `docs/STARTUP.md` ("Local assets",
+  nothing; "The movie picture inside the field", port commit `34eeae47`, merged to the
+  port's main line at `8817249c`, read for section 4.3), `docs/FIRST_LEVEL_EXIT.md` section 7, `docs/STARTUP.md` ("Local assets",
   "Behavior and verification", EM_MUTE), `docs/IOS.md` ("Movies"), `docs/LINUX.md`
   ("Decoded movie cache"), `docs/FIDELITY_FEATURES.md` ("Movies play on the game's own
-  field clock"), `docs/MAIN_LOOP_AND_GAP.md` 2.2
+  field clock", "Movies framed as the original's display shows them"), `docs/MAIN_LOOP_AND_GAP.md` 2.2
 - extermination-port `tools/export_movie.py`, `tests/movie_export_test.py`,
   `tests/movie_test.m`, `tools/test_movie_field_live.py`,
   `tools/test_movie_skip_reference.py`, `tools/test_replay_movie_audio.py`

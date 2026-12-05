@@ -6,10 +6,11 @@ Status: generic (the unit checks: no emulator, no config, < 1 s); --live is need
 Adapt:  --live needs ps2project.toml and a fork state saved at the main-loop top; name
         it with --state (a fork-states manifest key or alias).
 Fork:   the driver under test was adapted to the general fork's client 23474dc19
-        (version 0.8.0); the unit checks were re-run after that (18/18, with and without
-        the fork's client on the path), --live was not (no emulator was started).
-        The checks added for 0.8.0 (timing model, busy/gone mapping, keep root) are this
-        library's own; they use a stand-in for the fork's client module, so they need
+        (version 0.8.0) and, for the configuration fingerprint, to 86b653378 (0.10.0); the
+        unit checks were re-run after that (23/23, with and without the fork's client on
+        the path), --live was not (no emulator was started).
+        The checks added for 0.8.0 and 0.10.0 (timing model, busy/gone mapping, keep root,
+        the configuration fingerprint) are this library's own; they use a stand-in for the fork's client module, so they need
         neither the fork nor a config.
 History: the origin's unit checks had gone stale against the driver (the fake session
         lacked `step_ticks`, and a non-tick stop is now a TransportError, not a
@@ -118,6 +119,28 @@ def timing_checks() -> list[tuple[str, bool]]:
                 ps.probe_blocks_for({}) == "split" and ps.probe_blocks_for(None) == "split"
                 and ps.probe_blocks_for({"timing": {"timing_model": 2}}) == "split"
                 and ps.probe_blocks_for({"timing": {"timing_model": 3}}) == "whole"))
+    return out
+
+
+def config_checks() -> list[tuple[str, bool]]:
+    """fork_config / config_differs (fork 0.10.0): which configuration an instance runs
+    under, and whether a replay runs under the recording's."""
+    out = []
+    now = {"server_version": "0.10.0", "emulator": {"config_fingerprint": "0x00AB", "reference_config": True}}
+    out.append(("fork_config: an 0.10.0 engine reports a fingerprint and the reference bit",
+                ps.fork_config(now) == {"fingerprint": "0x00AB", "reference": True}))
+    out.append(("fork_config: an engine before 0.10.0 reports none",
+                ps.fork_config({"server_version": "0.8.0", "emulator": {"timing_model": 3}}) is None
+                and ps.fork_config({}) is None))
+    same = {"config": {"fingerprint": "0x00ab", "reference": True}}
+    other = {"config": {"fingerprint": "0x00AC", "reference": False}}
+    out.append(("config_differs: equal fingerprints (any case) do not differ",
+                ps.config_differs(same, ps.fork_config(now)) is False))
+    out.append(("config_differs: another fingerprint differs",
+                ps.config_differs(other, ps.fork_config(now)) is True))
+    out.append(("config_differs: a recording or an engine that does not say gives None, not a verdict",
+                ps.config_differs({}, ps.fork_config(now)) is None and ps.config_differs(None, None) is None
+                and ps.config_differs(same, None) is None))
     return out
 
 
@@ -252,7 +275,7 @@ def main() -> int:
     ap.add_argument("--state", default="04", help="--live: a fork state saved at the main-loop top "
                                                   "(manifest key or alias; Extermination example: 04)")
     a = ap.parse_args()
-    results = unit() + timing_checks() + error_checks() + (live(a.state) if a.live else [])
+    results = unit() + timing_checks() + config_checks() + error_checks() + (live(a.state) if a.live else [])
     for name, ok in results:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}")
     passed = sum(ok for _, ok in results)

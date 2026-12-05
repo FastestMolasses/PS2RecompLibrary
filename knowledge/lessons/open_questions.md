@@ -101,9 +101,19 @@ is no native arm64 build because the upstream recompilers and the fork's probes 
 x86-only, and the doc notes the translation layer is available "through macOS 27"
 [decomp `docs/PCSX2_FORK.md` status table]. Merging newer upstream was declined because
 it changes the save-state version (every stored state would be invalid) and could shift
-replays [PERF §8]. **Unresolved:** how the reference keeps running on future hosts, and
-how to carry recordings across an emulator upgrade. *Settle early*: store recordings as
-inputs plus start conditions that can be re-recorded, not only as save states.
+replays [PERF §8]. **Unresolved:** how the reference keeps running on future hosts.
+**Answered since, in the fork (0.10.0), for new recordings:** a recording rooted at
+power-on (launch settings, card images, every pad slot's input from the first vsync,
+per-tick words, per-vsync hashes) replays on another build and re-saves its states
+there; measured identical across the fork's two upstream bases for the BIOS, its test
+program and 146 s of one game
+([../emulator/determinism_and_replay.md](../emulator/determinism_and_replay.md) section
+14). **Still open for the source project:** its takes are state-rooted with pads sent
+per tick by its own scripts, so they need one new boot-rooted take that reaches the
+first take's start (and a converter the fork has not built) before they can be
+regenerated; the owner decided (2026-12-05) to regenerate the recordings on the general
+fork and not to chase small timing differences until then. *Settle early*: root the
+first kept recording at power-on; keep states only as accelerators.
 
 ### 1.9 Whether the emulator's closed loop is fully repeatable
 
@@ -116,7 +126,11 @@ inputs plus start conditions that can be re-recorded, not only as save states.
 - A renderer choice changed emulator memory and timestamps from one area onward (nothing
   displayed), so verification was pinned to the renderer each take used [SKILL §8].
 - **For a new project.** Run the repeatability test (same take, three times idle and
-  three times under load, both renderers) in week 1.
+  three times under load, both renderers) in week 1, and the fork's `test_exactness.py`
+  on the game (every observation against the run without it, in cycles and whole-machine
+  state). What the fork's audit settled and what it left untested, input-log replay on a
+  game that reads the pad among the untested rows:
+  [../emulator/exactness.md](../emulator/exactness.md).
 
 ### 1.10 Original translation-unit boundaries
 
@@ -186,7 +200,8 @@ is not.
 3. What is "a function" for the metric (the population), and which script derives it?
 4. How does the game load code at run time, and can those modules be rebuilt identically?
 5. Where are the main-loop top, the frame counter, the pad block and the RNG state?
-6. Is a recorded take replay-exact on this emulator build, idle and under load?
+6. Is a recorded take replay-exact on this emulator build, idle and under load, and
+   under which emulator configuration (its fingerprint) are captures taken?
 7. What will be compared in the port (state per tick, picture at which points, audio at
    which boundary), and what is recorded with each take to make that possible?
 8. Which functions have no C form, and how are they built without committing their text?
@@ -201,8 +216,9 @@ is not.
   "2026-09-22 UTC"); `docs/PIPELINE_PERF.md` (sections 1, 4, 5, 7, 8);
   `docs/PS2_DECOMP_PLAYBOOK.md` (section 6a); `docs/fanout/MATCHING_REFERENCE.md` (section
   2.4); `docs/fanout/NEARMISS_CENSUS.md`; `docs/PCSX2_FORK.md` (status table);
-  `docs/FULL_RUN_PLAN.md` (section 0); `.claude/skills/orchestrator/SKILL.md` (sections 3, 8);
+  `docs/FULL_RUN_PLAN.md` (section 0; 8.9 for the regeneration decision); `.claude/skills/orchestrator/SKILL.md` (sections 3, 8);
   `git log`; first-line directive counts under `src/`
+- fork (documentation only, at 0.10.0): fork `agent/docs/DETERMINISM.md` ("Recordings across emulator versions"), fork `agent/docs/EXACTNESS.md`, fork `agent/docs/ROADMAP.md` (section 3)
 - port repo: `README.md`; `CLAUDE.md`; `docs/FINISH_LINE.md` (sections 2-7);
   `docs/PERFORMANCE.md` (section 1); `git log`
 - project memory: the index; walls-are-usually-our-bugs, asm-bodies-decision,

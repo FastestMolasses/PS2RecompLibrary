@@ -34,7 +34,9 @@ exact GS path: `knowledge/ps2/gs_exact.md`, `runtime/gs/`.
 2. Keep the default run short and headless; the exhaustive sweep sits behind a switch
    (`knowledge/recomp/tests_and_sweeps.md`).
 3. Wire it, then compare the port against a recording frame by frame
-   (`knowledge/emulator/determinism_and_replay.md`).
+   (`knowledge/emulator/determinism_and_replay.md`). Before a capture is cited as what
+   "the original does", check what the observation can prove and under which emulator
+   configuration it was taken (`knowledge/emulator/exactness.md`).
 4. Update the census and the fidelity list only with evidence
    (`knowledge/recomp/census_and_completion.md`).
 

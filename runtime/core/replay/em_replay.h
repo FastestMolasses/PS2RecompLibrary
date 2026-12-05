@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_replay.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_replay.h @ 8817249c
  * Status: reference
  * Adapt:  Input record / playback as a filter on the outer input layer, with phase-segment re-sync and
  *         an offline audio pull. The method is reusable; the phase classifier reads this game's state
@@ -40,6 +40,12 @@
  *                            the same path (a FIFO the tool reads).
  *   EM_REPLAY_CAPTURE_EVERY=<k>  capture ticks whose segment offset is a
  *                            multiple of k (default 1), never title ticks.
+ *   EM_REPLAY_CAPTURE_ALL=1  instead: capture every main-loop step of the
+ *                            playback (title, movie, load and game steps
+ *                            alike: one capture per displayed field, in
+ *                            step order; row column "cap"). With
+ *                            EM_CAPTURE_DISPLAY=1 (em_gfx_metal.m) each
+ *                            capture is the 512 x 448 display itself.
  *   EM_REPLAY_MAX_OVERRUN=<n>    stop (desync) when a live segment runs n
  *                            ticks past its recorded length (default 1800).
  *   EM_REPLAY_AUDIO=<file.wav>   during playback, no audio device: the

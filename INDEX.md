@@ -7,7 +7,7 @@ CodeWarrior `mwccps2` + `ee-gcc`); statuses and evidence labels inside each doc 
 far to trust a rule on another.
 
 Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
-[knowledge/00_principles.md](knowledge/00_principles.md) (110 lines) and stop.
+[knowledge/00_principles.md](knowledge/00_principles.md) (112 lines) and stop.
 
 ## By question
 
@@ -31,6 +31,8 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | Pixels differ | [ps2/gs_exact.md](knowledge/ps2/gs_exact.md) |
 | How do I get ground truth out of the original? | [emulator/capture_recipes.md](knowledge/emulator/capture_recipes.md) |
 | A replay is not exact | [emulator/determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) |
+| Can I cite this capture as ground truth? Two captures of the same run differ | [emulator/exactness.md](knowledge/emulator/exactness.md) |
+| An emulator update: will my states and recordings survive? | [emulator/determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) (section 14) |
 | How do I crack an asset format? | [assets/re_method.md](knowledge/assets/re_method.md) |
 | How do I run this with agents? | [agents/orchestration.md](knowledge/agents/orchestration.md), [agents/lane_briefs.md](knowledge/agents/lane_briefs.md) |
 | Has someone already paid for this mistake? | [agents/pitfalls.md](knowledge/agents/pitfalls.md), [lessons/time_sinks.md](knowledge/lessons/time_sinks.md) |
@@ -82,7 +84,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [iop_and_disc_streams.md](knowledge/ps2/iop_and_disc_streams.md) | 559 | sound driver on the host, disc reads, streams, drive timing as a replay table |
 | [memory_card_and_saves.md](knowledge/ps2/memory_card_and_saves.md) | 507 | card boundary at SDK-call level, images, formatted-card pitfall |
 | [movie_playback.md](knowledge/ps2/movie_playback.md) | 469 | movie path, field pacing, nothing on its own clock |
-| [pad_input.md](knowledge/ps2/pad_input.md) | 472 | pad block, latency, replay alignment, host gamepads |
+| [pad_input.md](knowledge/ps2/pad_input.md) | 480 | pad block, latency, replay alignment, host gamepads |
 | [overlays_and_module_loading.md](knowledge/ps2/overlays_and_module_loading.md) | 485 | modules in a native port, dispatch keyed by (area, address) |
 | [frame_timing_and_boot.md](knowledge/ps2/frame_timing_and_boot.md) | 400 | the tick, vblank and field, main loop, boot to first control |
 
@@ -91,7 +93,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | Doc | Lines | Holds |
 |---|---:|---|
 | [architecture.md](knowledge/recomp/architecture.md) | 454 | contracts, frame loop, single storage of original bytes, bindings, fail-stop, profiles |
-| [fidelity_method.md](knowledge/recomp/fidelity_method.md) | 324 | the rules, what counts as proof, claim audits, bounded mutation |
+| [fidelity_method.md](knowledge/recomp/fidelity_method.md) | 334 | the rules, what counts as proof, claim audits, bounded mutation |
 | [original_instruction_oracle.md](knowledge/recomp/original_instruction_oracle.md) | 272 | the EE interpreter harness and how to write a reference test |
 | [translation_patterns.md](knowledge/recomp/translation_patterns.md) | 280 | shape of a translation, pointers, workers, the inputs people forget |
 | [tests_and_sweeps.md](knowledge/recomp/tests_and_sweeps.md) | 232 | short headless tests, sweep with baseline, no-render equality |
@@ -105,14 +107,15 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 
 | Doc | Lines | Holds |
 |---|---:|---|
-| [debug_fork.md](knowledge/emulator/debug_fork.md) | 585 | what the debugging PCSX2 fork adds (exact stepping, probes, timing models, every-slot input logs, busy/gone, keep root); setting it up (environment variables, the per-game profile with its disc check, how to find its values); build notes; open limits; the firewall; where the fork lives, the test program to run first, versions, what was tested and on which platforms |
-| [fork_history_lessons.md](knowledge/emulator/fork_history_lessons.md) | 125 | why a stock emulator with PINE was retired; the order to build a debugging emulator's features in; keep game knowledge and personal paths out of a tool from its first commit |
-| [session_safety.md](knowledge/emulator/session_safety.md) | 356 | lock (one path for every tool), ownership, hidden windows, scratch (disposable) against the keep root (never deleted), safe cleaning commands, busy versus gone, the capture disk budget, renderer and audio rules, never-delete list |
-| [capture_recipes.md](knowledge/emulator/capture_recipes.md) | 426 | stepping, per-tick tables, probes, GS and audio captures, drive and random-order recording, replaying an input log, the fork's open gaps and how to work around them |
-| [determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) | 368 | what makes a take replay exactly, chains from New Game, the three timing models (a recording replays only under the one that made it) and what an armed probe really cost |
+| [debug_fork.md](knowledge/emulator/debug_fork.md) | 610 | what the debugging PCSX2 fork adds (exact stepping, probes, timing models, every-slot input logs, busy/gone, keep root, configuration provenance, boot-rooted recordings); setting it up (environment variables, the per-game profile with its disc check, `profile discover` and how to check its draft); build notes; open limits; the firewall; where the fork lives, the test program to run first, versions, what was tested and on which platforms |
+| [fork_history_lessons.md](knowledge/emulator/fork_history_lessons.md) | 147 | why a stock emulator with PINE was retired; the order to build a debugging emulator's features in; keep game knowledge and personal paths out of a tool from its first commit; what an upstream emulator update taught |
+| [session_safety.md](knowledge/emulator/session_safety.md) | 362 | lock (one path for every tool), ownership, hidden windows, scratch (disposable) against the keep root (never deleted), safe cleaning commands, busy versus gone, the capture disk budget, renderer and audio rules, never-delete list |
+| [capture_recipes.md](knowledge/emulator/capture_recipes.md) | 476 | stepping, per-tick tables, probes, GS and audio captures, drive and random-order recording, replaying an input log, a recording that outlives the emulator version, the fork's open gaps and how to work around them |
+| [determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) | 467 | what makes a take replay exactly, which instant an input-log record belongs to, chains from New Game, the three timing models (a recording replays only under the one that made it) and what an armed probe really cost, recordings rooted at power-on that are regenerated on a newer emulator build |
+| [exactness.md](knowledge/emulator/exactness.md) | 172 | what a capture of the original proves: what a hash, cycle counts and a whole end state can and cannot see, which observations change the run (memory watches, hardware-renderer GS reads) and which do not, the configuration as part of the machine (the reference configuration, the fingerprint every recording carries), statements the fork's audit overturned |
 | [ai_guided_play.md](knowledge/emulator/ai_guided_play.md) | 360 | an agent playing the whole game: routes, scouts, checkpoint searches |
-| [human_takes.md](knowledge/emulator/human_takes.md) | 120 | the user's own recordings as routes and QA |
-| [video_compare.md](knowledge/emulator/video_compare.md) | 324 | side-by-side and commentary videos |
+| [human_takes.md](knowledge/emulator/human_takes.md) | 130 | the user's own recordings as routes and QA |
+| [video_compare.md](knowledge/emulator/video_compare.md) | 369 | side-by-side and commentary videos |
 
 ## knowledge/assets — formats, repack, mods
 
@@ -134,7 +137,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [orchestration.md](knowledge/agents/orchestration.md) | 292 | the orchestrator role, lanes, concurrency, merge and verify, authority |
 | [lane_briefs.md](knowledge/agents/lane_briefs.md) | 207 | the brief template, hard-rules block, re-measure and requeue |
 | [model_tiers_and_costs.md](knowledge/agents/model_tiers_and_costs.md) | 195 | which tier for which lane (measured), token and build costs |
-| [pitfalls.md](knowledge/agents/pitfalls.md) | 211 | ~95 symptom → cause → rule rows |
+| [pitfalls.md](knowledge/agents/pitfalls.md) | 221 | ~95 symptom → cause → rule rows |
 | [docs_system.md](knowledge/agents/docs_system.md) | 205 | hand-off, index, progress, findings, registries; what bloated |
 | [memory_lessons.md](knowledge/agents/memory_lessons.md) | 187 | standing decisions distilled; the day-one question list |
 | [legal_and_safety_rules.md](knowledge/agents/legal_and_safety_rules.md) | 249 | the hard rules, generalized |
@@ -146,9 +149,9 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 |---|---:|---|
 | [retrospective.md](knowledge/lessons/retrospective.md) | 346 | phases, dates, measures of the first project |
 | [time_sinks.md](knowledge/lessons/time_sinks.md) | 438 | what wasted the most time, ranked, with evidence |
-| [what_paid_off.md](knowledge/lessons/what_paid_off.md) | 363 | the highest-leverage investments and how early they could be made |
-| [next_project_plan.md](knowledge/lessons/next_project_plan.md) | 280 | phases with gates, day-one decisions, effort estimate |
-| [open_questions.md](knowledge/lessons/open_questions.md) | 211 | what was never resolved or measured; contradictions in the record |
+| [what_paid_off.md](knowledge/lessons/what_paid_off.md) | 423 | the highest-leverage investments and how early they could be made, including how an exactness audit found what passing tests had missed (section 19) |
+| [next_project_plan.md](knowledge/lessons/next_project_plan.md) | 282 | phases with gates, day-one decisions, effort estimate |
+| [open_questions.md](knowledge/lessons/open_questions.md) | 227 | what was never resolved or measured; contradictions in the record |
 | [when_the_game_differs.md](knowledge/lessons/when_the_game_differs.md) | 181 | another compiler, symbols or debug data, no run-time modules, IOP modules, other archives, other regions: what transfers and what to build |
 | [second_project_log.md](knowledge/lessons/second_project_log.md) | 62 | template: rules confirmed and overturned, first run of each tool, on the second game |
 

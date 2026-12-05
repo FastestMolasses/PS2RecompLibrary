@@ -122,7 +122,7 @@ image         = ""                  # REQUIRED: Linux image with qemu-user + wib
 # loop_top      = 0x00000000        # = profile tick.pc
 # frame_counter = 0x00000000        # = profile memory.loop_counter
 # pad_block     = 0x00000000        # = profile memory.pad
-# pad_latency   = 2                 # = profile pad.latency_ticks: MEASURE, do not assume
+# pad_latency   = 2                 # = profile pad.latency_ticks (ticks from the pad set, that one included): MEASURE, do not assume
 # vsync_counter = 0x00000000        # = profile memory.vsync_counter (optional)
 # frame_index   = 0x00000000        # = profile memory.frame_index (optional)
 # field         = 0x00000000        # = profile memory.field (optional)

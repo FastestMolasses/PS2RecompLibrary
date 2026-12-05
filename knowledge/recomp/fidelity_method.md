@@ -229,6 +229,14 @@ checking the port against itself.
 6. Placeholders honestly marked "approximate" are not the audit surface. The confident
    labels are.
 
+The same audit, turned on the **tests** instead of the comments, is what later found the
+defects a passing suite had missed in the emulator tooling: for each claim name what its
+test compares and over which ticks, compare against a reference the instrument does not
+touch, compare whole end state where a digest or a few row words were compared, give
+every check a control that must fail, and keep a status per claim (proven, proven with
+limits, disproved, untested). Method and what it found:
+[../lessons/what_paid_off.md](../lessons/what_paid_off.md) section 19.
+
 ## 5. Reviewing a translation adversarially
 
 Ask of every translation and its test:
@@ -300,7 +308,9 @@ original, not the author's conclusion.
    ([census_and_completion.md](census_and_completion.md)).
 4. Give every translation the worker-table / fail-stop shape from the first one
    ([translation_patterns.md](translation_patterns.md)).
-5. Schedule a claim audit whenever code predates the decomp of what it cites.
+5. Schedule a claim audit whenever code predates the decomp of what it cites, and an
+   audit of what the tests can see (section 4, last paragraph) before the fidelity list
+   is published.
 6. Keep the public fidelity list and the options registry from the first verified
    behaviour.
 

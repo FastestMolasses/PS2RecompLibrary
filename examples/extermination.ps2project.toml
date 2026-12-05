@@ -95,7 +95,7 @@ loop_top      = 0x001AAF28      # tick.pc: main-loop top = the frame boundary (t
 frame_counter = 0x70003B64      # memory.loop_counter: main-loop counter (scratchpad), +1 per iteration
 vsync_counter = 0x00810E90      # memory.vsync_counter: the game's own vsync count (optional)
 pad_block     = 0x00810E70      # memory.pad: where the game's pad state lands
-pad_latency   = 2               # pad.latency_ticks: frames from input to that block
+pad_latency   = 3               # pad.latency_ticks, counted the fork's way (ticks from the pad set, that one included, until the block shows it); the same fact as "after step N+2"
 frame_index   = 0x00810E80      # memory.frame_index (project's name): drawing-buffer selector byte, flips once per iteration
 field         = 0x00810E88      # memory.field (project's name): GS CSR FIELD as the game's vsync handler sampled it
 

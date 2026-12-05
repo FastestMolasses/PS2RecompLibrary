@@ -5,7 +5,8 @@ who calls or writes something, the picture or sound of a tick, the exact frame a
 input lands on, where two runs part. Each recipe says what to do, why it is exact (or
 not), and the symptom that tells you that you got it wrong.
 
-Read first: [session_safety.md](session_safety.md). Tools: `../../tools/emulator/`
+Read first: [session_safety.md](session_safety.md), and [exactness.md](exactness.md)
+before a capture is cited as ground truth. Tools: `../../tools/emulator/`
 (our Python) around the fork ([debug_fork.md](debug_fork.md)). Command names below are
 the fork's protocol commands / our driver's methods (**tool** behaviour); addresses are
 **Extermination examples**. A project keeps its own in the game's emulator profile
@@ -24,8 +25,15 @@ The fork's own worked examples, with placeholder addresses, are its
   names neither is applied unchecked).
 - Arm what you need **while paused**. Stop probes at branch targets (the tick PC,
   function entries) cost no timing since 0.8.0; a stop probe at a PC a path runs
-  through, a v1 breakpoint and a memwatch still do, so arm the same ones in runs you
-  compare ([determinism_and_replay.md](determinism_and_replay.md) section 13).
+  through (flagged in the arming reply since 0.10.0), a v1 breakpoint and a memwatch
+  still do, so arm the same ones in runs you compare, and no memwatch at all
+  ([determinism_and_replay.md](determinism_and_replay.md) section 13,
+  [exactness.md](exactness.md) section 3).
+- **Ground truth is captured under the reference configuration with the software
+  renderer** (**tool**, 0.10.0): `hello.emulator.reference_config` says whether the
+  instance runs it, `config` lists every deviation. Speed hacks, clamp and round modes,
+  game fixes and the BIOS are part of the machine ([exactness.md](exactness.md)
+  section 4).
 - **Where output lands** (**tool**, since 0.7.0): the emulator writes only under the
   instance's write root, which lives under the **keep root**
   (`<keep root>/<session id>/<instance>/`) and is never deleted by a tool. Give paths
@@ -35,8 +43,11 @@ The fork's own worked examples, with placeholder addresses, are its
   the default one is in the temp folder, which the system clears. Tools then move
   finished files into the project's `build/<task>/` (ignored).
 - Record with every capture: emulator build (`server_version`), the timing model
-  (`hello.emulator.timing_model`: block mode and probe-block shape), renderer, MTVU,
-  source state + its hash, the tick and vsync, the game's frame index and field.
+  (`hello.emulator.timing_model`: block mode and probe-block shape), the configuration
+  fingerprint (`hello.emulator.config_fingerprint`, 0.10.0+), renderer, MTVU, source
+  state + its hash, the tick and vsync, **both cycle counts**, the game's frame index
+  and field. The fork's own recordings carry the configuration by themselves (a frame
+  store's `run.json`, a `.json` beside a saved state or an input log).
 - Before a long capture ask `capture_start {dry_run: true}`: it reports free space, the
   estimate for `max_frames` and how many frames fit, and starts nothing
   ([session_safety.md](session_safety.md) section 9).
@@ -91,8 +102,12 @@ Keep wall-clock data out of rows (slow ticks go in the meta).
 
 Do: from a state with free control, set a button before step N and watch the game's
 *processed* pad block per tick; note the first row that shows it. Repeat for a stick.
-Record the result in the profile (`memory.pad`, `pad.latency_ticks`); the fork's
-`PROFILES.md` step 3 shows how to find the pad word when you do not know it yet.
+Record the result in the profile (`memory.pad`, `pad.latency_ticks`). The fork's
+`profile discover` runs this experiment itself (two buttons held and released from a
+checkpoint) and proposes the word, its role and the latency
+([debug_fork.md](debug_fork.md) section 5.3); check its answer in gameplay and after a
+state load. The profile's number is counted the fork's way: ticks, counting the one
+that set the pad, until the named word shows the button.
 
 - **Extermination example**: a pad set before step N first appears in the processed
   block after step N+2 (libpad latency of two iterations). Counted in rows where row f
@@ -102,6 +117,9 @@ Record the result in the profile (`memory.pad`, `pad.latency_ticks`); the fork's
   (the driver calls the first step after the set N, so the third is N+2; "two
   frames" counts the delay past the first step that runs with the new state). Write
   down which convention each tool uses, and say which is meant when exporting a script.
+  The fork's discovery measured **3** ticks for the processed word by its counting and 2
+  for an earlier raw controller word: the same fact again, and a fourth reason to name
+  the word a latency belongs to.
 - Every input source applies at a **vsync start** (**tool**). With `step_ticks` the
   pad rides the step request and reaches the controller at that step's first vsync.
 - The reply's `pad.now` is what the controller holds at the stop. If it differs from
@@ -140,8 +158,9 @@ More on the game side: [../ps2/pad_input.md](../ps2/pad_input.md).
 `memwatch_add {start, len, access:"w"}`, run a **short** window, read the log (pc,
 symbol, ra, old, new, vsync, tick), remove.
 
-- Slows the run and changes block shapes while armed: never leave armed during a
-  recording you will compare.
+- Slows the run and changes its timing while armed, even log-only on bytes that are
+  never written (**measured**, 0.10.0: 2 to 5 EE cycles at the first vsync, then another
+  path): never armed during a recording you will compare.
 - A change in memory with no memwatch record was written by DMA.
 - EE only. For IOP-side writers, compare frame-store contents.
 - Watch the game's own words. Addresses below the game's load address are the BIOS
@@ -193,7 +212,12 @@ loads one first finishes that iteration. Know which kind you have (read the save
 
 - Capture both the same way, hash-only (`capture_start {contents:false,
   state_every:0}`), then `store diverge {other, align}`: first frame, regions, pages,
-  bytes.
+  bytes. Since 0.10.0 it compares the IOP cycle too and reports `same_length`: only the
+  common prefix is compared, so a store that ended early is not "no divergence".
+- **Equal hashes are not equal machines**: compare `ee_cycle` and `iop_cycle` beside
+  every hash. Compare a store with a store and a stop with a stop (a store's record is
+  taken before the vsync's interrupt bits are raised), and never two state files byte
+  for byte ([exactness.md](exactness.md) section 2).
 - For A/B of a change: `checkpoint_save`, run variant A with a hash log,
   `checkpoint_restore`, run variant B, diverge.
 - For "which value, when": `store history {addr, size}` (every change with its frame)
@@ -224,7 +248,8 @@ example**: 512x224 interlaced fields shown as 448 lines), not the host presentat
   (which half line), the draw offset it was drawn with. Two runs show the same pixels
   only on the same tick **and** the same phase.
 - Software renderer, MTVU off, read at loop tops ([session_safety.md](session_safety.md)
-  section 6).
+  section 6). With a hardware renderer a field or VRAM read is approximate **and changes
+  the GS's state** for what follows (**measured**, 0.10.0, one game).
 - A hitch on the host (one iteration spanning 17 to 22 vsyncs) flips the field phase
   of everything after it; that was the cause of every "renderer difference" between
   two emulator builds except a handful of real pixels.
@@ -373,7 +398,7 @@ Only when references recorded on an old build must be reproduced on a new one:
 
 ## 17. The fork's open gaps (client side)
 
-**Tool** behaviour the fork lists as open in its `ROADMAP.md` at version 0.8.0. Each
+**Tool** behaviour the fork lists as open in its `ROADMAP.md` at version 0.10.0. Each
 needs a habit on the client side until it is fixed.
 
 | Gap | What goes wrong | Do |
@@ -385,15 +410,19 @@ needs a habit on the client side until it is fixed.
 | IOP memwatch | memwatches are EE only | compare frame-store contents, or an IOP stop probe at the writer (exact since 0.8.0) |
 | A stop probe at a PC a path runs through | that path's block ends there while the probe is armed (bounded, and the same in every run with the probe) | choose branch targets; otherwise arm the same probes in every run you compare |
 | v1 breakpoints and memwatches | compiled as upstream compiles them: they split blocks while armed | use probes; arm memwatches for short windows; remove both before a run you compare |
-| Save states across PCSX2 versions | refused; `pcsx2_state {action: "info"}` tells before loading | regenerate states with the build you measure with |
+| Save states across PCSX2 versions | refused; `pcsx2_state {action: "info"}` tells before loading | root recordings at power-on and regenerate their states on the new build (section 19); a state with no inputs leading to it loads only in the build that saved it |
+| A state of another game | `pcsx2_state {action: "info"}` names the file's game and the MCP `load` action refuses another game's state; the engine's own `state_load` and a launch with a state file do not check | ask `info` first when a state comes from elsewhere |
+| A project's own per-tick pad scripts | they are not a boot-rooted recording: no input log from power-on, no regeneration | record one boot-rooted take that reaches the first take's start ([determinism_and_replay.md](determinism_and_replay.md) section 14) |
 | A single output file written to an existing path | overwritten without a question (only a capture folder is refused when not empty) | new names per run |
-| Finding a new game's profile values | the procedures are manual (a helper is being worked on in the fork) | [debug_fork.md](debug_fork.md) section 5.3; the fork's `PROFILES.md` worked example |
+| `profile discover` on unusual games | checked on the test program and once on one commercial game; untested on a 30 fps game, a threaded game, a loop per mode | treat its output as a draft: [debug_fork.md](debug_fork.md) section 5.3 |
 
 Closed, so stop working around them: cleaning commands deleting captures and scratch
 folders piling up (0.7.0: [session_safety.md](session_safety.md) section 5); no check of
 the profile against the running disc (0.6.0); a one-port input log (0.6.0); relative
 paths on an attached instance (0.6.0: they resolve against the root the instance
-reports); a 20 GiB free-disk floor for every capture (0.7.0: 2 GiB and an estimate).
+reports); a 20 GiB free-disk floor for every capture (0.7.0: 2 GiB and an estimate);
+finding a profile's values by hand only (0.9.0: `profile discover`); recordings that
+did not say which configuration made them (0.10.0).
 
 ## 18. Replay a recorded input log
 
@@ -411,16 +440,37 @@ pad slot; fork 0.6.0+). Replay from the recording's start state:
   that does not name one was made before 0.8.0 and gets split probe blocks;
   `timing: "keep"` leaves the instance alone). The reply's `timing` says what was chosen.
 - A log made by an engine before 0.6.0 (one file, one port) replays unchanged.
-- Same machine otherwise: renderer, MTVU, base ini, the card the take started with.
-  Confirm every replay by its end hash; the offset between a log record and the vsync
-  the game read it depends on the input source
+- Same machine otherwise: the configuration (since 0.10.0 `replay` returns `config`,
+  the recorded-against-live comparison naming the keys that differ), the card the take
+  started with. Confirm every replay by its end hash **and cycle counts**: the log holds
+  no end hash of its own.
+- Record k is the pad applied at the (k+1)-th vsync start after the log began, and
+  `replay` puts it back there: from the same paused start nothing is added or
+  subtracted. Host controller input is the untested case
   ([determinism_and_replay.md](determinism_and_replay.md) section 4).
 - Do not parse the records by hand in a new tool: the reader handles both formats and
   the header's sizes.
 
+## 19. A recording that outlives the emulator version
+
+Do (**tool**, 0.10.0; the fork's `RECIPES.md` section 15): launch paused at power-on
+(`pcsx2_launch {boot_recording: true}`, or `recording.boot_config(...)` in Python),
+`record_start`, play (timelines, `step_ticks`, runs), `record_state {name}` for
+accelerators, `record_take` to start the next take, `record_stop`; move the folder to
+where the project keeps recordings. After an emulator update, or to check a build:
+`regenerate {recording, out, app, alignment}` replays it there from power-on, saves every
+state again and writes a report with a verdict (`identical`, `timing-only`,
+`game-visible`).
+
+Why and what each alignment proves, the measured result across two upstream bases, and
+what a project with state-rooted takes must do:
+[determinism_and_replay.md](determinism_and_replay.md) section 14. Symptom that you
+needed it: an emulator update after which no state loads and no take replays.
+
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` (step_ticks, fork states, phase lock, correction, pixel references, lanes, pad dropouts, disc timing), `docs/PCSX2_TESTING.md`, `docs/CAPTURES_C7.md` (reproducibility, conclusions), `docs/CAPTURES_AUDIO.md`, `docs/VIDEO_COMPARE.md` (fork path, limits), `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8
-- fork (general fork, branch `agent-debug`, at version 0.8.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 8 to 15 held the recipes): fork `agent/docs/RECIPES.md`, fork `agent/docs/DETERMINISM.md`, fork `agent/docs/AGENT_GUIDE.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/SAFETY.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/API.md`, fork `agent/docs/FORMATS.md`
+- fork (general fork, branch `agent-debug`, at version 0.10.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 8 to 15 held the recipes): fork `agent/docs/RECIPES.md`, fork `agent/docs/DETERMINISM.md`, fork `agent/docs/AGENT_GUIDE.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/SAFETY.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/API.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/EXACTNESS.md`
+- decomp `config/pcsx2-agent-profile.json` (the pad latency counted the fork's way)
 - `<port>/docs/IOP_STREAM.md` ("Guided takes"), `docs/RAND_ORDER.md`
 - `<decomp>/tools/{pcsx2_session,fork_states,route_capture,guided_take_probe,load_wait_probe}.py`; `<port>/tools/{record_drive_replay,record_drive_replay_guided,record_rand_replay,record_beat_rands,take_clock,build_start_saves,mid_route_beats,guided_chain,capture_from_take}.py`

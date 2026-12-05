@@ -34,6 +34,7 @@ from the emulator fork and from this library, after the project.
 | 16 | Leak guard and hard rules in every brief | day 125 | day 1 | fully |
 | 17 | Writing lessons down in the same session (playbook, memory) | day 70 | day 1 | fully |
 | 18 | A generated test program for the emulator tooling; CI on three systems for tool and library | after the project | with the tool's first test | fully (the fork ships it; `../../PLATFORMS.md`) |
+| 19 | An exactness audit of the measuring instrument: a claim inventory, a reference no stop touches, whole end states, controls that must fail | after the project | before the first capture is cited | method fully (a port audit too) |
 
 ---
 
@@ -338,6 +339,65 @@ and run everything that needs no private input on every host from the first comm
 
 ---
 
+## 19. An exactness audit: inventory every claim, then try to break each (after the project; could be before the first cited capture)
+
+**Yield.** The emulator fork had passing determinism tests, months of use and a doc that
+said "exact" in many places. One audit (the fork's `agent/docs/EXACTNESS.md`) inventoried
+93 claims and found 17 false or unprovable as written, among them the tool's strongest
+word ("verified") passing replays that stood at another emulated instant, and recordings
+that did not say which machine made them ([../emulator/exactness.md](../emulator/exactness.md)).
+None of it had failed a test, because no test could see it. The method is not about
+emulators: a port's fidelity claims have the same shape.
+
+How it was run (**method**; each step found defects the others could not):
+
+1. **Inventory the claims before measuring anything.** Read every doc, tool description,
+   code comment and test label; write each claim down with where it is stated, the check
+   that stands behind it, what that check compares (units, horizon, configuration), and
+   an experiment that would falsify it. Words like "exact", "read-only", "no effect",
+   "verified", "by construction" are claims. The list alone exposed claims with no check
+   at all and check labels that said more than the code under them (a "logs the writer"
+   check that tested only a count, a "round trip" that wrote back the value it had read,
+   a status field named `exact` that was a constant).
+2. **Build a reference that the instrument does not touch.** Every existing baseline
+   stopped and hashed at each tick or vsync, so "stepping changes nothing" had only ever
+   been compared with more stepping. One run with no stop inside, compared at its end,
+   is what tied the stepped baseline to the undisturbed machine.
+3. **Compare the widest state you can get, entry by entry, not only a digest.** The
+   hash everybody compared covered memory and registers, not time (the cycle counters),
+   the GS, the event schedule or device internals; equal hashes had been read as equal
+   machines. The audit compared every entry of a save state taken at the end, plus GS
+   memory. That wide comparison also found its own false alarms (two fields of a state
+   that are not machine state), which had to be understood and neutralised with guards,
+   not ignored: a comparison nobody has seen differ, and one that differs for reasons
+   nobody explained, are both unproven.
+4. **Every check gets a control that must fail.** One flipped bit, one cycle count off by
+   one, the old timing model, a recording from another configuration: each comparison
+   was shown to see a violation before its "equal" was believed.
+5. **Vary what was assumed constant.** Settings, host load, the renderer, a second
+   client, random stop times. Four settings everybody had left at their defaults turned
+   out to define the machine's history, and nothing recorded them.
+6. **Give every claim a status and keep the ledger**: proven, proven with limits (which
+   limit), disproved and fixed, disproved and documented (the doc now says what holds),
+   untested (with the experiment that would decide it). A claim that cannot be made true
+   is rewritten until it says exactly what holds. "Untested" is a legitimate row;
+   "exact" without a row is not.
+
+**Why existing tests missed all of it.** They compared like with like (armed against
+armed, stepped against stepped), compared a digest that could not see the difference,
+had no failing control, and ran under one configuration. A green suite proved that runs
+agreed with each other, not that they agreed with the unobserved machine.
+
+**For a port.** The same audit applies to "matches the original": inventory the claims
+in the fidelity list, name what each test compares and over which ticks, add a control
+that must fail (perturb the translation), compare whole state where a per-tick row
+compares a few words, and give each claim a status
+([../recomp/fidelity_method.md](../recomp/fidelity_method.md)). Extermination example of
+the same failure on the port side: a movie's framing was wrong for months under a
+fidelity entry that said "picture: not compared".
+
+---
+
 ## What did not pay off (as far as the record shows)
 
 | Investment | Evidence |
@@ -359,5 +419,5 @@ and run everything that needs no private input on every host from the first comm
   `.claude/skills/orchestrator/SKILL.md`
 - port repo: `git log` subjects and file-add dates; `docs/SCENE_COORDINATOR_DESIGN.md`
   (section 10); `docs/FINISH_LINE.md` (section 1); `docs/PERFORMANCE.md` (section 1)
-- fork `agent/docs/TESTS.md` ("The test program", "Reference results"), fork `agent/docs/DETERMINISM.md` ("Whole probe blocks"), fork `agent/docs/CHANGELOG.md` (0.7.0, 0.8.0); this library's `PLATFORMS.md`
+- fork `agent/docs/TESTS.md` ("The test program", "Reference results"), fork `agent/docs/DETERMINISM.md` ("Whole probe blocks"), fork `agent/docs/CHANGELOG.md` (0.7.0, 0.8.0, 0.10.0), fork `agent/docs/EXACTNESS.md` (the instruments, the defects, the inventory as found and its "Holes noticed"); this library's `PLATFORMS.md`
 - project memory: the files named in the tags

@@ -3,6 +3,119 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-05 — the fork at 0.10.0 (exactness audit, profile discover, boot-rooted recordings); the run video recorded from the port
+
+- **Ranges:** fork docs `23474dc19..86b653378` (branch `agent-debug`, 11 commits: engine
+  0.9.0 and 0.10.0), port `a5c94ce1..8817249c` (3 commits), decomp `ed99a216..1452ef8f`
+  (3 commits) plus the one open line of its `docs/LIBRARY_INBOX.md`.
+- **Read in the fork:** `AGENTS.md`, `README.md`, `agent/README.md`, the diffs of every
+  changed file under `agent/docs/` and `agent/docs/EXACTNESS.md` whole (its status table
+  and instruments; the inventory as found at 0.8.0 was skimmed), `agent/profiles/example.json`,
+  and the MIT client for call signatures only (the launcher's new `preset` and `cards`
+  fields; the profile loader, run offline on the library's template). No emulator source.
+- **New doc:** `knowledge/emulator/exactness.md`: what a hash, the cycle counts and a
+  whole end state can and cannot see; what observing costs (memory watches and
+  hardware-renderer GS reads are not free; inline probes, tables, captures and reads
+  are); the configuration as part of the machine (what changes the machine history, the
+  fingerprint every recording carries, the reference configuration, the launcher
+  preset); the statements the audit overturned; what is still untested.
+- **Transferred, knowledge:**
+  - `determinism_and_replay.md`: machine identity needs the cycle counts; the
+    configuration row of the checklist; the fork's documented rule for which instant an
+    input-log record belongs to, with host input as its untested case; new section 14
+    (recordings rooted at power-on, `regenerate`, the two alignments and verdicts, the
+    measurement across the fork's two bases, what a project with state-rooted takes
+    must do); two checklist items.
+  - `debug_fork.md`: version 0.10.0; feature rows for `profile discover`, configuration
+    provenance, boot-rooted recordings, a state file that names its game, cycle-verified
+    `restore_frame`, the divergence finder's IOP cycle and length; section 5.3 rewritten
+    around `profile discover` and how to check a draft; the reference results and
+    platform table (Windows build green); the pad latency's counting. The lessons of the
+    upstream update moved to `fork_history_lessons.md` section 4 (size rule).
+  - `capture_recipes.md`: ground rules (reference configuration, fingerprint, both cycle
+    counts), the latency counting, the measured cost of a memory watch, what the
+    divergence finder now compares, hardware-renderer reads, the open-gaps table, the
+    replay rule, new section 19 (a recording that outlives the emulator version).
+  - `session_safety.md` (the renderer rule, from the audit's side), `human_takes.md`
+    (a played session is not the reference configuration; host input and the replay rule).
+  - `knowledge/lessons/what_paid_off.md` section 19: how the audit found what passing
+    tests had missed (a claim inventory with a status per claim, a reference no stop
+    touches, whole end states entry by entry, controls that must fail, varying what was
+    assumed constant), and how the same audit applies to a port;
+    `knowledge/recomp/fidelity_method.md` section 4 and its checklist point to it;
+    `knowledge/00_principles.md` principle 13.
+  - `knowledge/agents/pitfalls.md`: seven emulator rows (equal hashes that are not equal
+    machines, unrecorded configuration, byte-compared state files, a store record
+    against a stop, a log-only memory watch, a hardware-renderer GS read, an update
+    that strands states) and three video rows (below).
+  - `knowledge/lessons/open_questions.md` 1.8 and 1.9: carrying recordings across an
+    emulator upgrade is answered for new recordings and still open for the source
+    project's state-rooted takes; `next_project_plan.md` (the emulator row and phase 2).
+- **Transferred, drivers** (**not run against an emulator**): `tools/emulator/pcsx2_session.py`
+  gained `fork_config(hello)`, `config_differs(meta, now)` and `ForkSession.config`;
+  `launch.log`, `snapshot.json` and each take's `start.json` record the configuration
+  fingerprint, and both recorders' verify reports record the replay's against the
+  take's (a difference is said aloud only when the replay is not exact: a played take
+  and its software replay differ in the renderer key by design). Five unit checks added
+  (`test_pcsx2_session_fork.py`: 23/23, with and without the fork's client on the path).
+  The 0.10.0 client only adds to the interface the drivers use, so nothing else changed.
+- **Transferred, entry points:** `START_HERE.md` (draft the profile with `profile
+  discover`, the reference configuration, a boot-rooted first recording), `USING.md`,
+  `PLATFORMS.md` (fork 0.10.0, the Windows build), the skills `ps2-capture-original` and
+  `ps2-port-fidelity`, `tools/emulator/README.md`, `templates/config/pcsx2-agent-profile.json`
+  (two notes: discovery, how the latency is counted; same keys as the fork's example
+  profile, values still neutral), `tools/new_project.py` (its closing steps),
+  `tools/doctor.py` (a profile that is still a discovery draft is reported as not done;
+  one test).
+- **Port, copies refreshed (3):** `runtime/core/replay/em_replay.c`, `em_replay.h`
+  (one capture per main-loop step of a playback, whatever its phase) and
+  `runtime/gfx/metal/em_gfx_metal.m` (a render target that is the display itself): the
+  port's changes applied as they are, `Origin` at `8817249c`. The port's doc changes
+  (`FIDELITY_FEATURES.md`, `GS_EXACT.md`: the movie framing; `STARTUP.md`: the two
+  switches) were already in `knowledge/ps2/movie_playback.md` 4.3 and
+  `knowledge/emulator/video_compare.md` 3.7 from the branch read at the last sync; the
+  source notes now name the merged commit and the switches' names.
+- **Decomp:** `video_compare.md` 3.7 (a resume by fast-forward starts with a cold
+  screen: resume one take earlier and prove a swapped take picture by picture; a window
+  that ends on a take's last frame loses its last sound samples; the finished run's
+  size; the open audio/video residual marked provisional) and 3.8 (re-measure when an
+  archive is newer than its measurement; classify a stretch by searching its own field
+  offset and sound lag; silence is not a difference). The pad latency counted the fork's
+  way: `pad.latency_ticks` and `[emulator] pad_latency` now say how they count
+  (`knowledge/ps2/pad_input.md` section 4, `capture_recipes.md` section 3, the driver's
+  comments, both config files; the example config's value went from 2 to 3, the same
+  fact; no library tool computes with the number).
+- **Inbox line absorbed** (the `PORT-VIDEO` line: a resumed recording's cold screen).
+  **It was not removed from the project:** the line is uncommitted work of another
+  session there, and this sync wrote nothing outside the library. **The next sync
+  clears it.**
+- **Contradictions resolved:** the library had said equal region hashes prove machine
+  identity (now: with both cycle counts); that a memory watch only "changes block
+  shapes" (now: measured timing change, never in a compared run); that a cold-boot
+  recording "is not guaranteed" to survive an upstream update (kept, with the
+  measurement that it did); that finding a profile's values is manual (now: drafted by
+  the fork, checked by hand); that a part recorded after a fast-forward equals the
+  continuous run (true for the take it was tried on, false at a segment's first tick);
+  and it had recorded the pad latency as 2 where the fork's profile counts 3.
+- **Read and left out:** the fork's `IMPLEMENTATION.md` line and its engine file list;
+  the per-key list of `config` and the record layouts of the recording format (the
+  fork's `FORMATS.md` sections 9 and 10 are the reference); the audit's inventory rows
+  with file and line numbers; test counts beyond the current ones; the worked discovery
+  session's addresses; decomp `tools/youtube_video/diffmap.py` and `diffmap_known.json`
+  (again not copied: one game's residual list; the method is in `video_compare.md` 3.8);
+  which takes were re-recorded; `docs/HANDOFF.md` (project state); the port's
+  `tools/test_start_at.py` (one name added to a list).
+- **Open after this sync:** the library's recorders still make state-rooted takes with
+  pads sent per tick (no boot-rooted recording, no regeneration); whether a person's
+  take needs the one-vsync offset on the current engine still needs one emulator run;
+  `tools/video/port_compare.py` still uses one display delay per take.
+- **Appeared during the sync, not marked:** decomp `f21d5d8f` (its `docs/PCSX2_FORK.md`:
+  a boot-rooted route of that game replays identically on the newer base; settings are
+  part of the machine). Read; it agrees with what is written here, and its one general
+  line (record the fingerprint of an old recording's ini once at migration) is in
+  `exactness.md` section 4. The next decomp sync starts at `1452ef8f` and will list it.
+- **`mark`:** fork `86b653378`, port `8817249c`, decomp `1452ef8f`.
+
 ## 2026-12-05 — the fork at 0.8.0: what runs is checked, recordings outlive cleanup, arming the tick is free
 
 - **Range:** fork docs `b8cdddc8e..23474dc19` (branch `agent-debug`, 27 commits: versions

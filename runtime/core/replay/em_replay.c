@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_replay.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_replay.c @ 8817249c
  * Status: reference
  * Adapt:  See em_replay.h. Replace live_phase() (title / load / cutscene / play from your game's
  *         state), the row's anchor columns, and the rand / clock re-seeding hooks. Depends on port
@@ -105,6 +105,7 @@ static struct {
     /* captures */
     const char *capture;
     uint32_t capture_every, captures;
+    int capture_all;   /* EM_REPLAY_CAPTURE_ALL: every step, movies and title included */
     /* offline audio */
     FILE *wav;
     uint64_t audio_frames;
@@ -408,7 +409,7 @@ static void filter(EmPadState *pad, void *user)
             }
             if ((long)s.off - (long)g0->len > s.max_overrun) stop("desync: segment overran the recording");
             if (s.cur_seg + 1 == s.nsegs && s.off + 1 >= g0->len) stop("recording used up");
-            if (s.capture && !em_fast_active() && phase != 'T' && s.off % s.capture_every == 0) {
+            if (s.capture && !s.capture_all && !em_fast_active() && phase != 'T' && s.off % s.capture_every == 0) {
                 char path[1024];
                 if (strstr(s.capture, "%u"))
                     snprintf(path, sizeof path, s.capture, s.captures);
@@ -426,6 +427,20 @@ static void filter(EmPadState *pad, void *user)
             }
         }
         s.prev_phase = phase;
+    }
+
+    /* EM_REPLAY_CAPTURE_ALL=1: one capture per main-loop step, whatever its
+     * phase (title, movie, load, cutscene, play): every displayed field of
+     * the playback, in step order, one per field (the run video,
+     * decomp tools/youtube_video/port_run.py). */
+    if (s.capture && s.capture_all && s.playing && !em_fast_active()) {
+        char path[1024];
+        if (strstr(s.capture, "%u"))
+            snprintf(path, sizeof path, s.capture, s.captures);
+        else
+            snprintf(path, sizeof path, "%s", s.capture);
+        em_gfx_request_capture(em_frame_gfx(), path);
+        cap = (int)s.captures++;
     }
 
     if (s.out) {
@@ -461,6 +476,8 @@ int em_replay_install(void)
         const char *over = getenv("EM_REPLAY_MAX_OVERRUN");
         s.capture = cap && cap[0] ? cap : NULL;
         if (every && atoi(every) > 0) s.capture_every = (uint32_t)atoi(every);
+        const char *all = getenv("EM_REPLAY_CAPTURE_ALL");
+        s.capture_all = all && all[0] == '1';
         if (over && atol(over) >= 0) s.max_overrun = atol(over);
         if (audio && audio[0]) {
             s.wav = fopen(audio, "wb");

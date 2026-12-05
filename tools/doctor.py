@@ -194,8 +194,21 @@ def check_project(r: Report, folder: Path) -> None:
     if profile.is_file():
         text = profile.read_text(encoding="utf-8", errors="replace")
         filled = "<" not in text and "is a placeholder" not in text
-        r.add("ok" if filled else "miss", "emulator profile", "B",
-              tidy(profile) if filled else f"{tidy(profile)} still holds <PLACEHOLDER> addresses: measure them",
+        try:
+            extra = json.loads(text).get("extra")
+            draft = isinstance(extra, dict) and bool(extra.get("draft"))
+        except (ValueError, AttributeError):
+            draft = False
+        if not filled:
+            detail = (f"{tidy(profile)} still holds <PLACEHOLDER> addresses: draft them with the fork's "
+                      "`profile discover`, then check each one")
+        elif draft:
+            detail = (f"{tidy(profile)} is still a draft from the fork's `profile discover`: check the tick PC in "
+                      "every mode, the counters, the pad word and its latency against the evidence file, then "
+                      "remove extra.draft")
+        else:
+            detail = tidy(profile)
+        r.add("ok" if filled and not draft else "miss", "emulator profile", "B", detail,
               "knowledge/emulator/debug_fork.md section 5; the fork's agent/docs/PROFILES.md")
     keep = os.environ.get("PCSX2_AGENT_KEEP") or emu.get("keep_root") or ""
     r.add("ok" if keep else "warn", "emulator keep root", "B",

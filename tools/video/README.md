@@ -55,7 +55,11 @@ No emulator, port or ffmpeg run was made from this library.
 Not copied: the source project's caption scripts (game captions); its `diffmap.py` and
 `diffmap_known.json` (where the port's recording differs from the original in video time:
 the known list is that game's residuals; the method is in
-`knowledge/emulator/video_compare.md` section 3.8).
+`knowledge/emulator/video_compare.md` section 3.8, including what the finished run added:
+re-measuring a take whose archive is newer than its measurement, and classifying a
+stretch where most pixels differ by searching its own field offset and sound lag).
+`port_compare.py` here still uses one display delay per take: inside a movie, search the
+offset per stretch as that section says before reading its numbers.
 
 ## Config keys
 

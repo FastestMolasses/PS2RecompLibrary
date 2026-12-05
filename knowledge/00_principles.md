@@ -78,7 +78,9 @@ weeks before it was a rule. The detail lives in the linked docs.
 13. **Build the instruments first.** The debugging emulator fork (exact frame stepping,
     per-tick tables, probes without observer effect, deterministic replay) and the
     original-instruction oracle paid for themselves many times over, and both arrived
-    late. On the next project they exist on day one.
+    late. On the next project they exist on day one. Audit the instruments too: a
+    passing suite had proved that runs agreed with each other, not with the unobserved
+    machine (section 19 there; [emulator/exactness.md](emulator/exactness.md)).
     → [lessons/what_paid_off.md](lessons/what_paid_off.md)
 
 14. **Nothing may live only in chat history.** State, decisions and lessons go into

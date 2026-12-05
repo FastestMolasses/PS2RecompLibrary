@@ -66,6 +66,13 @@ and probe-block shape, pcsx2_session.fork_timing).  A replay launches with the
 shape the take was recorded under (pcsx2_session.probe_blocks_for: a take without
 the field was recorded before 0.8.0, so with split probe blocks).
 
+Configuration (fork 0.10.0): start.json records `config` (the fingerprint of the
+emulation settings in force and whether they are the fork's reference
+configuration, pcsx2_session.fork_config); verify.json records the replay's and
+the take's, and `config_differs` (None when either side does not say; True by
+design for a take played with a hardware renderer and replayed with the software
+one, since the renderer is one of the fingerprinted keys).
+
 Output: <out>/<take>/ (derived from the user's disc: never committed):
 input.log (the fork's 32-byte input records of one port) with input.log.ports
 (every pad slot, engine 0.6.0+; keep both), rows.tbl (the configured spans
@@ -478,6 +485,7 @@ def play(args):
         # timing: the model this take is recorded under; a replay must run under the same one
         (take / 'start.json').write_text(json.dumps(dict(start, blocks='canonical', server_version=hello.get('server_version'),
                                                          timing=session.fork_timing(hello),
+                                                         config=session.fork_config(hello),
                                                          state=str(state), after=args.after,
                                                          beat=args.beat, card='card_start.ps2'), indent=1) + '\n',
                                          encoding='utf-8')
@@ -543,7 +551,8 @@ def replay(take, name):
         c = inst.client()
         c.wait_vm(120)
         arm(c)
-        timing = session.fork_timing(c.call('hello'))
+        hello = c.call('hello')
+        timing, config = session.fork_timing(hello), session.fork_config(hello)
         got = machine(c)
         if {k: got[k] for k in ('vsync', 'hashes')} != {k: start[k] for k in ('vsync', 'hashes')}:
             print('the replay does not start from the take\'s machine', got, start)
@@ -559,12 +568,21 @@ def replay(take, name):
     drop_card(cards)
     same = got['hashes'] == end['hashes'] and got['ee_cycle'] == end['ee_cycle']
     first = first_difference(take)
+    # config: what the replay ran under; take_config: what the take recorded (None = before fork 0.10.0)
     report = dict(exact=same, blocks=blocks_of(start), timing=timing, take_timing=start.get('timing'),
+                  config=config, take_config=start.get('config'),
+                  config_differs=session.config_differs(start, config),
                   seconds=round(seconds, 1), take=end, replay=got, first_difference=first)
     (take / 'verify.json').write_text(json.dumps(report, indent=1) + '\n')
     print(f'{name}: replay {"EXACT" if same else "DIFFERS"} at vsync {got["vsync"]} ({blocks_of(start)} blocks, replay took {seconds:.0f} s)')
     if first:
         print(f'  {"a passing difference, gone by the end" if same else "first differing row"}: {first}')
+    if not same and report['config_differs']:
+        # a played take (window, hardware renderer) and its hidden software replay differ in the
+        # renderer key by design, so this is said only when the replay is not exact
+        print(f'  the replay ran under another emulator configuration than the take '
+              f'({config["fingerprint"]} against {start["config"]["fingerprint"]}): compare the two with the '
+              "fork's `config` command before reading the game")
     return 0 if same else 1
 
 

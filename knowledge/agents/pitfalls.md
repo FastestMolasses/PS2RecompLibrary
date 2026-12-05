@@ -90,6 +90,13 @@ a general rule; they are labelled "Example". Grep by keyword; do not read whole.
 | Background menu clicks do nothing | the app's menu items report disabled from the background (*tool*) | Use a temporary hotkey binding, restored after; never take over the screen ([legal_and_safety_rules.md](legal_and_safety_rules.md)). |
 | Extra fields appear in a capture right after a state load | emulator artefact, not the game | Do not model it; start comparisons a few frames after a load. |
 | A periodic one-tick sound phase difference that drifts | the emulator's own driver tick drifts against the field (*tool*) | Emulator timing is not the game: a comparison-only alignment switch, never a player option. |
+| Two runs "agree" by hash and still differ; a replay is reported verified and stands at another emulated instant | equal root hashes mean equal contents of the hashed regions only: the cycle counters, GS memory, the event schedule and device internals are outside the hash (*tool*, fork before 0.10.0: `restore_frame` verified by hash alone, the divergence finder ignored the IOP cycle and a store that ended early) | Compare both cycle counts beside every hash, and whole end state when it matters ([../emulator/exactness.md](../emulator/exactness.md) section 2). |
+| Two captures of "the same" run differ, or a replay fails on another machine, with no visible cause | the recordings did not say which machine made them: PCSX2's default speed settings, clamp and round modes, the game database's fixes and the BIOS all change the machine history, and nothing recorded them (*tool*, fork before 0.10.0; *measured*: three default-on speed settings and fast CDVD each change one game's history) | Capture under one configuration (the fork's reference configuration), store its fingerprint with every capture, compare configurations before comparing games. |
+| Two save-state files of the same machine differ by a few bytes | two fields in a state are not machine state (a host-side packet counter that saving itself changes, a recompiler scratch word) (*tool*) | Never use a byte comparison of state files as a divergence test: compare parsed entries with those fields neutralised, or hashes plus cycle counts. |
+| A per-vsync table from a frame store and one from stepping disagree about interrupt status words; a store's hash never equals a stop's | a store's record is taken before the vsync's interrupt bits are raised, a stop is parked after (*tool*) | Compare stores with stores and stops with stops. |
+| A compared run drifts by a few cycles and the only extra thing was a "log-only" memory watch | memory watches change timing while armed, even on bytes that are never written (*measured*, 0.10.0: 2 to 5 EE cycles at the first vsync); the fork's README had said they did not | No memory watch, v1 breakpoint or v1 IOP read inside a run you compare; inline probes and tables are free. |
+| A state taken after pixel captures differs from the run without them, memory equal | a GS read under a hardware renderer downloads render targets into GS memory: it changes the GS's state (*measured*, 0.10.0) | Ground-truth captures use the software renderer. |
+| An emulator update strands every state and take | a state loads only in the save-state version that wrote it, and every recording rooted at a state dies with it (*tool*) | Root the first kept recording at power-on and regenerate states by replay on the new build; before an update, record reference recordings on the old base ([../emulator/determinism_and_replay.md](../emulator/determinism_and_replay.md) section 14). |
 
 ## 5. Replay and port comparison
 
@@ -109,6 +116,9 @@ a general rule; they are labelled "Example". Grep by keyword; do not read whole.
 | A speed optimization is blocked by tests | tests poke internal records directly to prove a guard | Note it; do not weaken the guard for speed. |
 | The port's movie looks a little smaller than the original's (**Cost: months unnoticed**) | the whole picture was fitted to the display; the original shows a central crop stretched per field. The fidelity list said "picture: not compared" | Measure the lit box of the capture at several instants (a constant box rules out a time offset), then fit crop and scale ([../ps2/movie_playback.md](../ps2/movie_playback.md) 4.3). A "not compared" row is a queue entry. |
 | A comparison tool reports unrelated sound (correlation about 0.2) in one stretch, levels healthy on both sides | the stretch (a movie, a stream) has its own constant lag outside the tool's one narrow search window (*tool*, our scripts) | Search the lag per stretch with a window that contains it; report the lag beside the correlation ([../emulator/video_compare.md](../emulator/video_compare.md) 3.7). |
+| A recorded video resumed part-way starts with two wrong fields | the recorder fast-forwarded the port (no drawing) to the resume point, so the screen held no earlier frame; when the resume point is a segment's first tick, effects that read the previous frame differ from the continuous run | Resume one take earlier and keep only the later take; prove each swapped-in take picture by picture (per-frame hashes) against the run's own copy. |
+| A take's last sound samples are missing ("the sound ends at sample ...") | the capture window stopped exactly on the take's last frame | Give the window a couple of frames more; the stop then overruns into the next take, whose folder is written without a "partial" mark, so delete that folder before resuming there. |
+| A difference report still shows a difference that was fixed and re-recorded | a cached measurement outlived the re-record (*tool*, our scripts) | Re-measure whenever either archive is newer than the measurement; never key a cache on existence alone. |
 
 ## 6. Matching and integration (decomp)
 
@@ -196,10 +206,10 @@ Detail: [../emulator/ai_guided_play.md](../emulator/ai_guided_play.md).
 
 - decomp `.claude/skills/orchestrator/SKILL.md` (section 8, all items; sections 4-6)
 - decomp `docs/PIPELINE_PERF.md` (sections 6, 8), `docs/HANDOFF.md`
-- decomp `docs/LIBRARY_INBOX.md` (two lines of 2026-12-05: movie framing, per-stretch sound lag), decomp `docs/FULL_RUN_PLAN.md` 8.9
+- decomp `docs/LIBRARY_INBOX.md` (three lines of 2026-12-05: movie framing, per-stretch sound lag, a resumed recording's cold screen), decomp `docs/FULL_RUN_PLAN.md` 8.9
 - decomp `docs/PS2_DECOMP_PLAYBOOK.md` (sections 1-3, 7), `docs/fanout/MATCHING_REFERENCE.md` (sections 5, 11, 13)
 - port `CLAUDE.md`
-- fork `agent/docs/CHANGELOG.md` (0.6.0 to 0.8.0), fork `agent/docs/SAFETY.md` (section 6), fork `agent/docs/API.md` ("No reply: busy or gone", the disk budget), fork `agent/docs/DETERMINISM.md` (whole probe blocks)
+- fork `agent/docs/CHANGELOG.md` (0.6.0 to 0.10.0), fork `agent/docs/SAFETY.md` (section 6), fork `agent/docs/API.md` ("No reply: busy or gone", the disk budget), fork `agent/docs/DETERMINISM.md` (whole probe blocks, recordings across emulator versions), fork `agent/docs/EXACTNESS.md` (the defects table)
 - project memory: shared-index-commit-race, rm-absolute-paths-only, stop-only-own-emulator,
   include-asm-first-line, cleanbuild-byteid-broken, hundred-percent-wrong-binary,
   stale-renamed-symbols, hoisted-hi-symbolization, functions-csv-unreliable,

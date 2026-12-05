@@ -32,11 +32,19 @@ second game); port side: `../../tools/emulator/port_side_reference/watch_takes.p
    writes under the keep root ([session_safety.md](session_safety.md) section 5), under
    the run lock and a long lease. The controller binding is added to the project's **base ini**
    (`[emulator] ini`), so a played take needs a full ini with a pad section: the
-   minimal ini the fork generates when none is given will not do.
+   minimal ini the fork generates when none is given will not do. Such a session is
+   **not** the fork's reference configuration (a base ini of your own, a hardware
+   renderer, the frame limiter): its fingerprint is stored in the take's `start.json`
+   (`config`, fork 0.10.0+), and the engine's `config` lists each deviation
+   ([exactness.md](exactness.md) section 4).
 3. The emulator logs the pad **applied at every vsync** (`input_log`: two files since
    fork 0.6.0, the one-port records and a `.ports` sidecar with every pad slot; the
    take keeps both), and the in-emulator tables record the per-tick rows and the
    per-vsync movie flag. Nothing is sampled over the network while the person plays.
+   Input from a real keyboard or controller is the one source the fork's own replay
+   rule was never tested with (**unverified**: a host-played record may belong one
+   vsync later than a scripted one), so a person's take is accepted only by its verify
+   ([determinism_and_replay.md](determinism_and_replay.md) section 4).
 4. The tool polls state every 5 s (keeps the lease alive, notices a closed emulator)
    and copies a partial input log as a safety net.
 5. **Enter in the terminal ends the take**: end machine recorded, exact state saved,
@@ -51,7 +59,9 @@ second game); port side: `../../tools/emulator/port_side_reference/watch_takes.p
    timeline (every pad slot that was used), launched under the timing model recorded
    in the take's `start.json`
    ([determinism_and_replay.md](determinism_and_replay.md) section 13); exact = all
-   region hashes and the EE cycle equal at the last vsync. Three tries.
+   region hashes and the EE cycle equal at the last vsync. Three tries. The replay's
+   configuration fingerprint differs from the take's by design (the renderer is one of
+   its keys); `verify.json` records both.
 7. The port-side recording is derived from the take's own tables (no replay needed).
 
 Each take has its own memory card (`card_start.ps2` / `card_end.ps2`), formatted by
@@ -115,6 +125,6 @@ this way (17,212 of 17,212 and 170,833 of 170,833 ticks on the recording).
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` ("A person's play recorded on the original"), `docs/FULL_RUN_PLAN.md` sections 0, 8.1
-- fork (documentation only, at version 0.8.0): fork `agent/docs/SETUP.md` ("The base ini"), fork `agent/docs/SAFETY.md` section 6, fork `agent/docs/FORMATS.md` ("Input records")
+- fork (documentation only, at version 0.10.0): fork `agent/docs/EXACTNESS.md` (REPLAY-08, the reference configuration), fork `agent/docs/SETUP.md` ("The base ini"), fork `agent/docs/SAFETY.md` section 6, fork `agent/docs/FORMATS.md` ("Input records")
 - `<decomp>/tools/record_original_play.py`, `tools/ps2_card.py`; `<port>/tools/watch_takes.py`, `tools/take_clock.py`
 - project memory: `human-play-recording`, `keep-all-recordings`, `continuous-runs`, `port-watch-from-take`

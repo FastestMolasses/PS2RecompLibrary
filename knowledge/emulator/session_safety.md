@@ -4,7 +4,7 @@ Use this when any script or agent starts the original game in the emulator, espe
 when several agents share one machine with the user. These rules exist because each was
 broken once. They are encoded in `../../tools/emulator/pcsx2_session.py` and in the
 fork's launcher; paste the short block of section 10 into every brief that touches the
-emulator. Facts marked **tool** are the fork's behaviour at version 0.8.0.
+emulator. Facts marked **tool** are the fork's behaviour at version 0.10.0.
 
 All rules here are **project conventions** unless marked **tool** (PCSX2 / fork
 behaviour) or **macOS**.
@@ -206,7 +206,13 @@ Rules:
 
 - **Never assume the renderer is invisible to the machine.** It was for hours of
   recordings, then it was not. Record the renderer in every take's start record and
-  replay with it.
+  replay with it. The fork's audit agrees from the other side (**measured**, 0.10.0, one
+  game): with a hardware renderer the per-vsync cycle counts and memory hashes equalled
+  the software run's, but a GS field or VRAM read **changed the GS's state** for what
+  followed, and a game that reads pixels back can differ. The fork's reference
+  configuration for ground truth is the software renderer, and the renderer is one of
+  the keys in a recording's configuration fingerprint ([exactness.md](exactness.md)
+  sections 3 and 4).
 - Pixel references: VU1 on the EE thread (MTVU off). With VU1 on its own thread, two
   runs with identical EE state and identical displayed field differed in 221,348 bytes
   of GS memory (letterbox rows and two other areas).
@@ -351,6 +357,6 @@ A request that gets no reply is a **host condition, never the game's answer**. S
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` ("Rules that come with it", "Never stop what you did not start", VU1 thread, pixel references), `CLAUDE.md` ("Verification toolkit", "Temporary artifacts and cleanup"), `docs/CAPTURES_AUDIO.md`, `docs/CAPTURES_C7.md` (common rules), `.claude/skills/orchestrator/SKILL.md` (sections 5, 8)
-- fork (general fork, branch `agent-debug`, at version 0.8.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout): fork `agent/docs/SAFETY.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/API.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/AGENT_GUIDE.md`
+- fork (general fork, branch `agent-debug`, at version 0.10.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout): fork `agent/docs/SAFETY.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/API.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/AGENT_GUIDE.md`, fork `agent/docs/EXACTNESS.md` (the renderer rows)
 - `<decomp>/tools/pcsx2_session.py`, `tools/record_original_play.py`, `tools/record_guided_run.py`, `tools/ps2_card.py`
 - project memory: `stop-only-own-emulator`, `no-fullscreen-takeover`, `pcsx2-software-renderer-for-captures`, `pcsx2-audio-recording-for-comparisons`, `keep-all-recordings`

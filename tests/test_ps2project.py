@@ -144,5 +144,29 @@ class LoaderTest(unittest.TestCase):
         self.assertIsNone(ps2project.load(self.root).emulator_profile())
 
 
+class TemplateCoverageTest(unittest.TestCase):
+    def test_every_tool_table_a_tool_reads_is_named_in_the_template(self):
+        """A needs-config tool whose table the template never mentions is a first-run trap."""
+        import re
+        from _util import LIB
+        template = (LIB / "templates" / "config" / "ps2project.toml").read_text(encoding="utf-8")
+        missing = set()
+        for path in (LIB / "tools").rglob("*.py"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for name in re.findall(r"\.tool\(\s*[\"']([\w.-]+)[\"']", text):
+                if f"[tool.{name}" not in template:
+                    missing.add(f"[tool.{name}] (read by {path.relative_to(LIB).as_posix()})")
+        self.assertEqual(sorted(missing), [])
+
+    def test_the_template_parses_and_is_blank_where_it_says_required(self):
+        import tomllib
+        from _util import LIB
+        with (LIB / "templates" / "config" / "ps2project.toml").open("rb") as fh:
+            data = tomllib.load(fh)
+        self.assertEqual(data["paths"]["original_elf"], "")
+        self.assertTrue(data["tool"]["verify_all"]["strict"])
+        self.assertNotIn("overlays", data)          # opt-in block, commented out
+
+
 if __name__ == "__main__":
     unittest.main()

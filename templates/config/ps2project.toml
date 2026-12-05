@@ -233,4 +233,10 @@ compile_overlays = false            # true: the overlays stage compiles src/over
 #   [tool.record_original_play], [tool.record_guided_run], [tool.load_wait_probe]
 #                            tools/emulator/README.md
 #   [tool.video_compare], [tool.youtube_video]           tools/video/README.md
+#   [tool.gs_conformance], [tool.compare_gs_frame], [tool.disasm_vu]
+#                            tools/gs/README.md
+#   [tool.compare_card_image], [tool.export_pad_tables]  tools/services/README.md
+#   [tool.iop]               tools/iop/README.md         (port_root: the port's checkout)
+#   [tool.safe_remove], [tool.xref_decomp]               tools/agents/README.md
+#   [tool.name_vtables_overlays]                         tools/decomp/README.md
 # One config mechanism only: tools/common/ps2project.py (tools/common/README.md).

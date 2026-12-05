@@ -62,7 +62,7 @@ class Report:
     def add(self, state: str, item: str, lane: str, detail: str, doc: str = "") -> None:
         self.rows.append({"state": state, "item": item, "lane": lane, "detail": detail, "doc": doc})
 
-    def tool(self, item: str, lane: str, names: list[str], doc: str, ver: list[str] | None = None,
+    def program(self, item: str, lane: str, names: list[str], doc: str, ver: list[str] | None = None,
              state_if_missing: str = "miss", missing: str = "not on PATH") -> bool:
         found = first_on_path(names)
         if found:
@@ -77,13 +77,13 @@ def check_machine(r: Report) -> None:
     r.add("ok" if v >= (3, 11) else "miss", "Python 3.11+", "all",
           f"{v.major}.{v.minor}.{v.micro} on {platform.system()} {platform.machine()}",
           "PLATFORMS.md (tomllib needs 3.11)")
-    r.tool("git", "all", ["git"], "PLATFORMS.md")
+    r.program("git", "all", ["git"], "PLATFORMS.md")
     runtime = first_on_path(["docker", "podman", "container"])
     r.add("ok" if runtime else "miss", "container runtime", "A",
           f"{Path(runtime).name}: {version_of([runtime, '--version'])}" if runtime else
           "none of docker, podman, container (Apple) on PATH: the period compilers run in a Linux container",
           "knowledge/compilers/toolchain_setup.md")
-    r.tool("objdiff-cli", "A", ["objdiff-cli"], "knowledge/compilers/toolchain_setup.md section 2 (step 8)",
+    r.program("objdiff-cli", "A", ["objdiff-cli"], "knowledge/compilers/toolchain_setup.md section 2 (step 8)",
            state_if_missing="warn",
            missing="not on PATH (a project keeps its own at tools/bin/objdiff-cli: [paths] objdiff_cli)")
     splat = importlib.util.find_spec("splat") is not None
@@ -91,10 +91,10 @@ def check_machine(r: Report) -> None:
           "importable by this interpreter" if splat else
           "not importable by this interpreter (use the project's virtualenv: pip install splat64[mips])",
           "knowledge/decomp/pipeline.md section 3; knowledge/compilers/toolchain_setup.md section 2")
-    r.tool("host C compiler", "C", [os.environ.get("CC") or "cc", "cc", "clang", "gcc", "cl"],
+    r.program("host C compiler", "C", [os.environ.get("CC") or "cc", "cc", "clang", "gcc", "cl"],
            "tools/oracle/README.md (native side of a reference test), tools/eefloat/README.md",
            missing="none of cc, clang, gcc, cl on PATH")
-    r.tool("ffmpeg", "V", ["ffmpeg"], "knowledge/emulator/video_compare.md section 4",
+    r.program("ffmpeg", "V", ["ffmpeg"], "knowledge/emulator/video_compare.md section 4",
            ver=["-version"], state_if_missing="info", missing="not on PATH (only the video tools need it)")
     for module, why, lane in (("zstandard", "reading the emulator's save states", "B"),
                               ("pycdlib", "one ISO test in tools/repack", "D"),

@@ -151,7 +151,9 @@ API directly from game code. <FILL IN AS THE STRUCTURE EMERGES; KEEP IT SHORT>
 - **Sanitizer fixtures** with real exported assets.
 - **Original runtime:** the decomp's emulator driver (exact one-frame stepping, pad input,
   memory reads, snapshots), under the decomp's run lock (`[emulator] run_lock` there;
-  port-side tools that start the emulator use that same path).
+  port-side tools that start the emulator use that same path, and the same keep root,
+  `[emulator] keep_root`: recordings are written there and never deleted by a tool). A
+  recording is replayed under the timing model its metadata names.
 - **Live run:** <THE QUICK CONTROL TEST AND ITS EXPECTED NUMBER>; the level smoke; frame
   order compared against the original traces.
 - Build with `<FAST INCREMENTAL BUILD COMMAND>` (zero warnings). Parallel agents work in

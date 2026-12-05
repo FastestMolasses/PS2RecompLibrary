@@ -168,6 +168,15 @@ def main() -> int:
                     cfg = tomllib.load(fh)
                 run.check(f"{kind} ps2project.toml parses with name and serial",
                           cfg["target"]["name"] == NAME and cfg["target"]["serial"] == SERIAL)
+            # the emulator fork's 0.6.0-0.8.0 keys: the scaffold must name them and start neutral
+            profile = json.loads((dest["decomp"] / "config/pcsx2-agent-profile.json").read_text(encoding="utf-8"))
+            run.check("the scaffolded emulator profile carries crc and timing, both unset",
+                      "crc" in profile and profile["crc"] is None
+                      and "timing" in profile and profile["timing"] is None
+                      and all(k in profile["extra"] for k in ("note_serial", "note_crc", "note_timing")))
+            toml_text = (dest["decomp"] / "ps2project.toml").read_text(encoding="utf-8")
+            run.check("the scaffolded ps2project.toml documents [emulator] keep_root",
+                      "keep_root" in toml_text and "PCSX2_AGENT_KEEP" in toml_text)
             settings = dest["decomp"] / ".claude" / "settings.local.json"
             dirs = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["additionalDirectories"]
             run.check("--library-access lists the library folder", str(LIB) in dirs)

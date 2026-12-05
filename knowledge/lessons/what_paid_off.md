@@ -9,7 +9,8 @@ is [next_project_plan.md](next_project_plan.md).
 All entries are **project lessons** from one game (Extermination). Evidence tags are
 defined in [retrospective.md](retrospective.md#how-to-read-the-evidence-tags). "Day" counts
 calendar days from the first commit (day 1 = 2026-05-22; the last finish-line merge is
-day 183). "Could be" is a judgment, not a measurement.
+day 183). "Could be" is a judgment, not a measurement. Entry 18 is the exception: it comes
+from the emulator fork and from this library, after the project.
 
 ## Summary table
 
@@ -32,6 +33,7 @@ day 183). "Could be" is a judgment, not a measurement.
 | 15 | Start-point saves through the original load path | day 151-160 | first save RE | method; code partly |
 | 16 | Leak guard and hard rules in every brief | day 125 | day 1 | fully |
 | 17 | Writing lessons down in the same session (playbook, memory) | day 70 | day 1 | fully |
+| 18 | A generated test program for the emulator tooling; CI on three systems for tool and library | after the project | with the tool's first test | fully (the fork ships it; `../../PLATFORMS.md`) |
 
 ---
 
@@ -106,7 +108,7 @@ engine was already game-agnostic: only names, defaults, the client's assumptions
 docs had leaked the game and the machine. Every tool that drove it then had to be
 adapted, unverified until an emulator run. On the next tool, keep game knowledge in a
 profile file and personal paths in environment variables from the first commit
-([debug_fork.md](../emulator/debug_fork.md) section 13).
+([fork_history_lessons.md](../emulator/fork_history_lessons.md) section 3).
 
 ## 4. Continuous recordings, tick-by-tick replay, whole-game census (day 164 / 181)
 
@@ -305,6 +307,37 @@ keep a short replaced hand-off, an index, and move history out.
 
 ---
 
+## 18. A generated test program and CI on three systems (after the project; could be the tool's first week)
+
+**Yield.** Two cheap additions each found defects on their first run that months of use
+had not.
+
+- *A self-contained test program* (*tool*: the emulator fork's `agent/tests/testprog`, a
+  Python script that writes a tiny PS2 program with a loop top, counters, a generator
+  and a timer read; no SDK, no game data). The fork's determinism tests had needed a
+  commercial disc, so nobody else could run them. On the test program they run for
+  anyone with a build and a BIOS, and its first run exposed an exactness defect the
+  commercial game had hidden by luck: arming the tick PC moved emulated timing by a few
+  cycles, and that game's tick block happened to round the same either way (the fork's
+  `agent/docs/DETERMINISM.md`, "Whole probe blocks"; fixed in fork 0.8.0,
+  [../emulator/determinism_and_replay.md](../emulator/determinism_and_replay.md)).
+- *CI on Linux, macOS and Windows, with no emulator, disc or compiler.* The fork's first
+  runs found two errors that only Apple's compiler had accepted (a missing header and a
+  container type one standard library cannot instantiate), an include-order error under
+  MSVC, and path and process differences in its tests on Windows (the fork's
+  `agent/docs/TESTS.md`, "Reference results"). The library's first runs found a
+  Python 3.12-only construct in a tool that claimed 3.11, host path separators inside
+  manifests and digests, POSIX-only code that failed on a missing constant, a test that
+  failed in every scaffolded project, and text read without a named encoding
+  ([../../PLATFORMS.md](../../PLATFORMS.md)).
+
+**Rule for the next tool.** A test that needs material only its author owns is not run by
+anyone else, and one lucky subject can pass a broken property: build the smallest
+synthetic subject that makes the property *visible* (here, a timer read in the loop),
+and run everything that needs no private input on every host from the first commit.
+
+---
+
 ## What did not pay off (as far as the record shows)
 
 | Investment | Evidence |
@@ -326,4 +359,5 @@ keep a short replaced hand-off, an index, and move history out.
   `.claude/skills/orchestrator/SKILL.md`
 - port repo: `git log` subjects and file-add dates; `docs/SCENE_COORDINATOR_DESIGN.md`
   (section 10); `docs/FINISH_LINE.md` (section 1); `docs/PERFORMANCE.md` (section 1)
+- fork `agent/docs/TESTS.md` ("The test program", "Reference results"), fork `agent/docs/DETERMINISM.md` ("Whole probe blocks"), fork `agent/docs/CHANGELOG.md` (0.7.0, 0.8.0); this library's `PLATFORMS.md`
 - project memory: the files named in the tags

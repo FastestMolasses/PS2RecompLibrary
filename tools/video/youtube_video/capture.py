@@ -4,7 +4,9 @@ Adapt: [tool.youtube_video] out_dir / takes_dir and [tool.youtube_video.addr] (c
 vitals) plus draw_slot_bytes / draw_env1_offset: where YOUR game keeps the draw environments
 its frame lists are built with, and the few "vitals" floats the captions want per tick. Needs
 this library's tools/emulator (record_guided_run, record_original_play, guided_run_reference/timeline)
-and the fork's `pcsx2dbg` client. Untested on a second game.
+and the fork's `pcsx2dbg` client. Untested on a second game. Adapted to the general fork's client
+23474dc19 (version 0.8.0: the replay launches under the take's timing model, and its outputs are
+moved out of the client's write root); not run against an emulator.
 Docs: `docs/FULL_RUN_PLAN.md 8.9` and the take names (gNN_...) below are the source project's;
 the distilled version is knowledge/emulator/video_compare.md in this library.
 
@@ -102,8 +104,10 @@ def capture(take_name: str, v0: int, v1: int, renderer: int, tail: int = 3) -> P
     card = t / 'card_start.ps2'
     rep = dict(take=take_name, window=[v0, v1], take_vsyncs=n, renderer=renderer, blocks=rgr.blocks_of(start))
     t0 = time.monotonic()
+    rep['timing'] = start.get('timing')        # the take's timing model (None: recorded before fork 0.8.0)
     with rgr.GuidedSession(Path(start['state_abs']), session_dir, card if card.exists() else None, 'replay',
-                           blocks=rgr.blocks_of(start)) as s:
+                           blocks=rgr.blocks_of(start),
+                           probe_blocks=rgr.session.probe_blocks_for(start)) as s:   # replay under the take's model
         c = s._client
         got0 = s.start_machine
         if not rgr._same_machine(got0, start):
@@ -156,9 +160,10 @@ def capture(take_name: str, v0: int, v1: int, renderer: int, tail: int = 3) -> P
             rep['audio_stop'] = c.call('audio_tap', action='stop')
             rep['capture_seconds'] = round(time.monotonic() - t1, 1)
             rep['tail_vsyncs'] = tail
+        # moved, not copied: s.root is the instance's write root under the keep root (fork 0.7.0+), which no
+        # tool empties, so a copy would hold the tap, the table and the store twice on disk for good
         for name in ('audio.wav', 'audio.wav.marks', 'draw.tbl', 'draw.tbl.json'):
-            shutil.copyfile(s.root / name, out / name)
-        # moved, not copied: the scratch folder is removed on close, and a copy would hold the store twice on disk
+            shutil.move(str(s.root / name), str(out / name))
         shutil.move(str(s.root / 'store'), str(out / 'store'))
     rep['seconds'] = round(time.monotonic() - t0, 1)
     rep['play'] = check_play(t, out)

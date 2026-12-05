@@ -6,7 +6,8 @@ Origin: <decomp>/tools/load_wait_probe.py @ 61be81f3
 Status: reference (Extermination's loader: its four function entries, its task-slot
         record layout and two of its route beats; the method is general)
 Fork:   the fork is reached only through pcsx2_session.py, which was adapted to the general
-        fork's client 049384aa2; not run against an emulator since
+        fork's client 23474dc19 (version 0.8.0); a start that finds the emulator gone is
+        retried with a new launch, a busy one is not.  Not run against an emulator
 Adapt:  the four PCs (request / dispatch / read kick / poll), the record decoder
         slot2(), the gate reads gates(), and the BEATS table (which recorded beats
         cross a load).  Needs route_capture.py in this folder (written separately):
@@ -193,8 +194,12 @@ def open_probe(state: Path, log_dir: Path, attempts: int = 6) -> ProbeSession:
     for attempt in range(attempts):
         rc.wait_for_free_emulator()
         s = ProbeSession(state, log_dir=log_dir)
+        import pcsx2_session
         try:
             return s.__enter__()
+        except pcsx2_session.EmulatorGoneError as exc:    # gone at start-up: a new launch (busy is not retried)
+            print(f"start attempt {attempt + 1}: the emulator is gone: {exc}", flush=True)
+            time.sleep(2)
         except (RuntimeError, TimeoutError, OSError, EOFError) as exc:
             print(f"start attempt {attempt + 1} failed: {exc}", flush=True)
             time.sleep(2)

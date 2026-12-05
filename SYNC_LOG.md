@@ -3,6 +3,87 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-05 — the fork at 0.8.0: what runs is checked, recordings outlive cleanup, arming the tick is free
+
+- **Range:** fork docs `b8cdddc8e..23474dc19` (branch `agent-debug`, 27 commits: versions
+  0.6.0, 0.7.0 and 0.8.0 on the PCSX2 v2.9.217 base). **A further fork sync will follow:**
+  another lane was still committing to the fork when this one was pinned (a
+  profile-discovery helper, a Windows build fix).
+- **Read:** the fork's `AGENTS.md`, `README.md`, `agent/README.md`, `agent/docs/*.md`
+  (the changelog as the map), `agent/profiles/example.json`, `agent/mcp.example.json`, and
+  the MIT client `agent/python/pcsx2dbg` for call signatures only. No emulator source.
+- **Transferred, knowledge:**
+  - `knowledge/emulator/debug_fork.md`: features (what `hello` reports, the profile check
+    by serial and CRC, every-pad-slot input logs, `state_info`, busy or gone, the capture
+    disk budget, keep root against scratch, the three timing models), the profile's `crc`
+    and `timing` keys, the environment table, one version number and the compatibility
+    rule, 59 tools, the generated test program as the first thing to run, CI and platform
+    status, what was proven with a game on the current base; closed gaps removed. Its
+    history sections moved to the new `knowledge/emulator/fork_history_lessons.md` (the
+    doc had outgrown the size rule).
+  - `session_safety.md`: the two trees, the durable keep root, the cleaning commands and
+    what each may delete, busy against gone, the disk estimate, launch refusals.
+  - `determinism_and_replay.md`: timing models 1 to 3; a recording replays exactly only
+    under the model that made it, and the fork now records and selects it; the
+    armed-probe finding with its cycle counts, as a lesson on what "no observer effect"
+    had and had not been measured against.
+  - `capture_recipes.md`: ground rules for paths and the keep root, replaying an input
+    log through the client, the open-gaps section rewritten (closed ones listed once).
+  - `ai_guided_play.md`, `human_takes.md`: file locations, the two-file input log, the
+    timing model in a take's metadata.
+  - `knowledge/agents/pitfalls.md`: a cleanup that contradicted the tool's own rule, a
+    fixed free-disk floor, a late reply read as the next answer, the broken-pipe signal
+    that ended the emulator, "no observer effect" measured only armed against armed;
+    three older rows rewritten because the fork fixed their cause.
+  - `knowledge/lessons/what_paid_off.md` section 18 (a generated test program; CI on
+    three systems), `knowledge/lessons/next_project_plan.md` (the emulator row).
+- **Transferred, drivers** (adapted to the client at `23474dc19` by reading its
+  signatures; **none was run against an emulator**):
+  - `tools/common/ps2project.py`: `[emulator] keep_root` (exported as `PCSX2_AGENT_KEEP`),
+    the profile's `crc` and `timing.probe_blocks`.
+  - `tools/emulator/pcsx2_session.py`: the instance root and keep folder from the
+    client, the keep root passed to the launcher, the profile checked against the running
+    game, the engine and client compatibility check, `fork_timing` / `probe_blocks_for`,
+    busy and gone as their own errors under `TransportError`, every-slot input-log
+    readers, no deletion of a session folder. **Default changed:** canonical block
+    shapes unless `[emulator] blocks = "upstream"` (the origin's built-in default was
+    upstream, right for the first project's old recordings and wrong for a new game).
+  - `record_original_play.py`, `record_guided_run.py`, `guided_take_probe.py`,
+    `route_capture.py`, `load_wait_probe.py`, `fork_states.py`, the port-side reference
+    scripts, `tools/gs`, `tools/audio`, `tools/iop`, `tools/testing/census`,
+    `tools/video` (`videocfg.py`, `video_compare/ps2_fork.py`, `youtube_video/capture.py`):
+    root from the client, takes record their timing model and replay under it, every
+    used pad slot replayed, busy is not gone, a take's memory card kept in the tool's own
+    temporary folder, no removal of a fork session folder.
+  - Templates and example: `templates/config/ps2project.toml`,
+    `templates/config/pcsx2-agent-profile.json`, `examples/extermination.ps2project.toml`;
+    `tools/doctor.py` reports a missing keep root.
+  - Checked without an emulator: byte-compilation, `tools/emulator/test_pcsx2_session_fork.py`
+    (18 checks, also with the fork's client on the path), imports with the fork's client,
+    synthetic one-port and every-slot input logs through the fork's reader, the library's
+    unit tests and scaffold smoke, `tools/selfcheck.py`.
+- **Transferred, entry points:** `START_HERE.md`, `USING.md`, `PLATFORMS.md`, the skills
+  `ps2-capture-original` and `ps2-new-project`, both project instruction templates, the
+  capture and guided-play briefs, the orchestrator skill template: test program first,
+  the profile check, the keep root, the timing-model line, the fork's CI per platform.
+- **Read and left out:** the fork's implementation and upstream-sync notes
+  (`agent/docs/IMPLEMENTATION.md`, `agent/docs/UPSTREAM_SYNC.md`: the fork's own
+  maintenance), the per-command reply keys of `agent/docs/API.md` and the record layouts
+  of `agent/docs/FORMATS.md` beyond what a driver needs (the fork's docs are the
+  reference; the library names the reader functions), the worked example's addresses,
+  check counts beyond the current ones.
+- **Open after this sync:** the library's replay keeps its own measured rule for where a
+  host-pad take's first input lands (one vsync before the fork's replay helper places
+  it); which holds on the current engine needs one emulator run. `tools/video/video_compare/ps2_fork.py`
+  (`reference`) records no timing model. Two `reference` pixel tools still clear their
+  own output folder before a re-capture. Installed copies of the skills need
+  `python3 tools/install_skills.py` again.
+- **Reported to the fork's coordinator, not changed here:** stale or contradictory
+  statements in the fork's docs (a test option that still names the old disk floor, the
+  count of game tests, the order of the reference-result tables, two roadmap or example
+  passages overtaken by 0.7.0 and 0.8.0, an example profile without the two new keys).
+- **`mark`:** fork `23474dc19`.
+
 ## 2026-12-05 — decomp: movie framing, per-stretch sound lag, where things are published
 
 - **Range:** decomp `da02d6d2..ed99a216` (three commits), plus the two open lines of its

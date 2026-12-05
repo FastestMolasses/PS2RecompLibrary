@@ -8,7 +8,12 @@ Status: reference (the method is general; the spans, the title driver, the save-
         example.  Paths and the frame/phase addresses come from ps2project.toml through
         pcsx2_session.CFG, so nothing here points at a checkout by itself.)
 Fork:   the fork is reached only through pcsx2_session.py, which was adapted to the general
-        fork's client 049384aa2; not run against an emulator since
+        fork's client 23474dc19 (version 0.8.0: snapshots come from the client's write root;
+        a state made here records the engine's timing model in its snapshot.json through the
+        driver).  A state file itself carries no block shapes and runs under whichever timing
+        model the instance has; what must match is the save-state version
+        (pcsx2dbg.states.state_info reads a file's without loading it).  Not run against an
+        emulator
 Adapt:  rewrite SPANS / fingerprint() for your game's state, title_inputs() and
         opening_pass() for your title flow, drop cmd_status / cmd_roger (two example
         chains), and - if you never had states from another emulator build - drop the

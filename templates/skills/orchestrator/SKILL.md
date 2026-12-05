@@ -111,8 +111,12 @@ git worktree remove --force <ABSOLUTE PATH> && git branch -d <lane>
 - The original runs only through `<EMULATOR DRIVER>` under `<EMULATOR RUN LOCK>` (the
   same path for every tool that starts the fork: `PCSX2_AGENT_LOCK`, also in the MCP
   server's registration); never while someone else holds it (the user may be recording);
-  never stop an emulator you did not start; shut yours down; move finished captures out
-  of the emulator's scratch. Firewall: an agent that reads the emulator fork's source
+  never stop an emulator you did not start; shut yours down. The emulator writes
+  recordings under the keep root (`[emulator] keep_root`), which no tool deletes: never
+  `rm` under its scratch or keep folders by hand (the fork's `sessions clean`), take an
+  instance's write root from the client, and read a *busy* or *gone* emulator as a host
+  condition, never as the game's answer. Every take records its timing model and is
+  replayed under it. Firewall: an agent that reads the emulator fork's source
   never writes port code or decomp src/ (its `agent/` folder, docs and client, is MIT
   and may be read).
 - Never delete recordings: <RECORDING FOLDERS, BOTH REPOS>. Deletions: absolute literal

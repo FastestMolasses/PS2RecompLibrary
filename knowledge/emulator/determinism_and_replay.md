@@ -10,8 +10,9 @@ Related: [debug_fork.md](debug_fork.md) (the features), [capture_recipes.md](cap
 `../../tools/emulator/record_original_play.py`, `record_guided_run.py`,
 `port_side_reference/`.
 
-Claim kinds: **tool** = emulator behaviour (PCSX2 v2.9.x fork, x86 recompilers),
-**measured** = from the source project's receipts, **convention** = our rule.
+Claim kinds: **tool** = emulator behaviour (PCSX2 v2.9.x fork, x86 recompilers; the
+fork's docs at version 0.8.0), **measured** = from the source project's receipts or,
+where it says so, from the fork's own tests, **convention** = our rule.
 
 ## 1. The model in one paragraph (tool)
 
@@ -19,9 +20,10 @@ The emulator runs EE and IOP code in compiled blocks and takes events (interrupt
 timers, DMA completion, vsync, IOP slices) only at block ends, rounding cycles per
 block. Anything that changes where blocks end changes when events are taken, and a few
 cycles later the game's state. So exactness needs: the same start machine, the same
-inputs at the same vsyncs, the same block shapes, and nothing reading the host clock.
-Stops are exact at vsync boundaries and at PCs that are block starts (loop tops,
-function entries).
+inputs at the same vsyncs, the same block shapes (the **timing model**, section 13), and
+nothing reading the host clock. Stops are exact at vsync boundaries and at block starts;
+a stop probe makes its PC a block start, which at a branch target (a loop top, a
+function entry) changes nothing else since fork 0.8.0.
 
 ## 2. What a take is
 
@@ -29,8 +31,8 @@ A take is a folder holding one stretch of play and the proof that it replays:
 
 | File | Content |
 |---|---|
-| `start.json` | start machine: vsync, tick, EE cycle, PC, region hashes; the previous take (`after`); card name; block mode; server version; renderer |
-| `input.log` | the pad **applied at every vsync** (fixed-size records: vsync, tick, buttons, four stick bytes, source; a flag marks a card re-seat) |
+| `start.json` | start machine: vsync, tick, EE cycle, PC, region hashes; the previous take (`after`); card name; block mode; `timing` (timing model, probe-block shape, engine version: section 13); renderer |
+| `input.log`, `input.log.ports` | the pad **applied at every vsync**. The first file holds fixed-size records of one port (vsync, tick, buttons, four stick bytes, source; a flag marks a card re-seat); the `.ports` sidecar (fork 0.6.0+) holds every pad slot, and its header names the timing model. Keep both |
 | `rows.tbl` | one row of game words per game tick (in-emulator watch table) |
 | `movie.tbl` | per-vsync flag for movies that run inside one tick |
 | `end.json`, `end.p2s` | end machine and an exact state at the end |
@@ -50,13 +52,13 @@ across a state load (a load does not restore it).
 | **Inputs at vsyncs** | Replay the logged pad as a timeline indexed by vsync, entries only on change | |
 | **The shift** | The log's record of a pad and the vsync the game read it at differ by a fixed offset that depends on the input source. Measure it (section 4) and store it in `verify.json` | Every stick reached the port one tick early; heading ran one turn step ahead |
 | **Only one controller writer** | Replays (and scripted takes) launch with all host input sources off and every pad binding empty | A held key read as released for one tick, at a different place each replay |
-| **Block mode** | Record the block-shape mode with the take; replay in the same | Takes recorded before a timing change replay only in the compatibility mode |
-| **Same stop probes** | The tick PC and any stop probe armed in the take are armed in the replay | Different block shapes -> cycle drift |
+| **Timing model** | Record the model with the take (block mode and probe-block shape) and replay under it; the fork writes it into its own recordings and selects it on replay, the library's recorders do the same from `start.json` (section 13) | Takes recorded before a timing change replay only under the model that made them: one cycle off at the first tick, whole ticks later |
+| **Stop probes** | At branch targets (the tick PC, function entries) an armed stop probe costs nothing under timing model 3, so runs need not arm the same ones. A stop probe at a PC a path runs through, a v1 breakpoint and a memwatch still change block shapes: arm the same ones, at the same point, in runs you compare. Under models 1 and 2 **every** armed stop probe counts | Different block shapes -> cycle drift |
 | **Renderer and VU1 thread** | Record them; replay with the take's renderer when a software replay differs; MTVU off | A late area replayed exact only under the take's renderer (EE RAM buffer order, IOP timestamps; nothing visible) |
 | **Memory card** | Replay from a scratch copy of `card_start.ps2`; re-schedule logged re-seats | Saves that fail or succeed differently |
 | **Fixed RTC** | Every cold boot uses one fixed clock | Boots that differ by the host's time |
-| **The base ini** | One base `PCSX2.ini` per project (`[emulator] ini`); record it with the take. Settings that change emulation (EE/VU rounding and clamping, the VU1 thread, cycle rate) come from it and are part of "the same machine" (**tool**, the fork's `SETUP.md`). The minimal ini the fork generates when none is given has not been run with a game | Two captures taken on different inis are captures of two machines |
-| **One pad port in the log** | The input log records one port (the timeline's, else port 0) (**tool**, the fork's `ROADMAP.md`). A take that needs two controllers must record the second port itself | A replay that silently drops the second player |
+| **The base ini** | One base `PCSX2.ini` per project (`[emulator] ini`); record it with the take. Settings that change emulation (EE/VU rounding and clamping, the VU1 thread, cycle rate) come from it and are part of "the same machine" (**tool**, the fork's `SETUP.md`). The minimal ini the fork generates when none is given passes its game tests with one commercial game | Two captures taken on different inis are captures of two machines |
+| **Every pad slot** | Since fork 0.6.0 the input log records all eight pad slots in the `.ports` sidecar and a replay applies every recorded slot; a slot takes input only when it holds a controller (launch with `pads: 2` for a second one). Read logs through the client (`pcsx2dbg.inputs.read_log`; the library's `read_input_log`), not by hand. Logs made by older engines hold one port and still replay (**tool**, the fork's `FORMATS.md`) | A replay that silently drops the second player |
 | **No memory writes** | A recording session refuses memory writes (pad only) | A "recording" nobody could have played |
 | **Transport failures are not outcomes** | [capture_recipes.md](capture_recipes.md) section 14 | Replays "differ" under load |
 | **Host load** | Should not matter (section 9); still give verify 2 to 3 tries and keep sweeps off the machine | |
@@ -76,6 +78,11 @@ across a state load (a load does not restore it).
   vsyncs before the tick; an agent's take: adjusted by its `shift`), because the two
   sources are logged one vsync apart. The pitfall cost a day of "port drift" that was
   the playback tool feeding the pad one tick early.
+- The fork's own `pcsx2dbg.inputs.replay()` installs a log with offset 0 = the next
+  vsync, replays every recorded pad slot and re-schedules card re-seats (**tool**, the
+  fork's `RECIPES.md`; its BIOS suite replays logs this way). The library's recorders
+  keep their own measured offset instead, because the offset depends on the input
+  source (above); whichever you use, the end hash decides, not the documentation.
 - Port-side inputs derived from per-tick rows: a pad seen in the game's pad block at
   tick k was an input at frame k - (pad latency). Keep that constant in the config.
 - A take's first pad changes can fall in the previous take's last rows. Stitching must
@@ -86,7 +93,8 @@ across a state load (a load does not restore it).
 1. Record (visible or hidden): input log and tables armed **before** the first tick.
 2. End: release the pad, run to the next vsync, record the end machine, save an exact
    state, copy the card.
-3. Replay hidden and uncapped from the start state with the logged pad as a timeline.
+3. Replay hidden and uncapped from the start state with the logged pad as a timeline,
+   under the take's timing model (section 13).
 4. **Exact** = end region hashes and EE cycle equal the recording's.
 5. Up to 3 tries. A try that died of a transport error proves nothing and is retried.
 6. Not exact after the tries -> the take is not kept. Re-record; do not explain it away.
@@ -147,11 +155,12 @@ In-memory checkpoints inside one session:
   that never restored (proved with checkpoint, state-file and JIT-reset detours, under
   load, on two renderers).
 - Cost of the change: the new build times differently from the first block, so every
-  recording made before it replays only in a compatibility mode. **Record the mode and
-  the server version in each take's `start.json`; every launch states the mode
-  explicitly; the session refuses to run if the emulator's mode differs from the one
-  asked.** A new take may start from an old-mode take's end state (states load and
-  continue on either timing).
+  recording made before it replays only in a compatibility mode. **Record the mode,
+  the probe-block shape and the server version in each take's `start.json`; every
+  launch states them explicitly; the session refuses to run if the emulator's differ
+  from what was asked.** A new take may start from an old-mode take's end state (a
+  state file carries no block shapes and continues under whichever model the instance
+  has). The same happened again at fork 0.8.0 (section 13).
 - Searches made under the old timing are not reused: re-search.
 - Lesson for a new project: get canonical blocks (or the equivalent) **before** the
   first recording you intend to keep.
@@ -207,7 +216,7 @@ Game side: [../ps2/memory_card_and_saves.md](../ps2/memory_card_and_saves.md).
   try as failed, closes the session and releases the lock; `resume` continues from the
   last kept take any day later.
 - Playing takes back to back in one session: at a boundary load the next start state
-  in place when block mode and card bytes match, else relaunch; check every take's
+  in place when the timing model and card bytes match, else relaunch; check every take's
   start and end machine and end card (0.14 s in place, 2.2 s relaunch).
 - Do not add takes after the one that holds a save you promised to keep.
 
@@ -257,7 +266,11 @@ Port-side method: [../recomp/fidelity_method.md](../recomp/fidelity_method.md),
 - [ ] Tick PC, counter, pad block and latency measured and in the game's profile
       ([debug_fork.md](debug_fork.md) section 5); one base ini chosen; the project's run
       lock given to every tool.
-- [ ] Exact states carry pad and card seat; block shapes canonical.
+- [ ] Exact states carry pad and card seat; timing model 3 (canonical blocks, whole
+      probe blocks): `[emulator] blocks` left out, no `timing` key in the profile.
+- [ ] The fork's four game tests pass on its test program, then on this game with this
+      profile and a gameplay state ([debug_fork.md](debug_fork.md) section 12).
+- [ ] A durable keep root named (`[emulator] keep_root`).
 - [ ] Probe: 2 minutes of scripted pad from the title replays exact; shift recorded.
 - [ ] Hidden vs visible: byte-equal input logs and end hashes for one segment.
 - [ ] Row layout includes RNG state and clocks; movie flag per vsync.
@@ -265,11 +278,90 @@ Port-side method: [../recomp/fidelity_method.md](../recomp/fidelity_method.md),
 - [ ] Host input sources off and pad binds empty in scripted and replay sessions.
 - [ ] Take folders, never-delete list and the tries folder written into the project
       instructions.
-- [ ] The port's playback reads the shift and block mode from the take, not constants.
+- [ ] The port's playback reads the shift and the timing model from the take, not
+      constants.
+
+## 13. Timing models, and what an armed probe really cost
+
+**A recording replays exactly only under the timing model that made it** (**tool**, the
+fork's `DETERMINISM.md`). The model is how the engine shapes compiled blocks:
+
+| Model | Block shapes | Engines | Use |
+|---|---|---|---|
+| 1 | upstream blocks: a block's extent depends on the code cache's history | before 0.4.0; later only on request (`upstream_blocks`) | only to replay recordings made that way |
+| 2 | canonical blocks; an armed stop probe (the tick PC) **splits** the block at its PC | 0.4.0 to 0.7.x | only to replay recordings made by those engines with a stop probe armed (every tick-stepped recording) |
+| 3 | canonical blocks; an armed stop probe keeps its block **whole** | 0.8.0, the default | everything new |
+
+What an instance runs: `hello.emulator.timing_model` and `probe_blocks` (`whole` |
+`split`). How it is chosen and carried:
+
+- **At launch**: `LaunchConfig.split_probe_blocks` / `pcsx2_launch {split_probe_blocks}`;
+  **at run time**: `jit_reset {probe_blocks}` (drops the compiled code, which is
+  timing-neutral by itself); **per game**: the profile's `timing.probe_blocks`, applied
+  with the profile.
+- **The fork's own recordings name their model**: a frame store's `run.json`
+  (`emulator.timing_model`, `probe_blocks`, `stop_probes`) and the header of an input
+  log's `.ports` file. `restore_frame` switches the instance to the store's model before
+  it replays; `pcsx2dbg.inputs.replay()` and `pcsx2_input {action: "replay"}` select the
+  log's model first. **A recording that does not say was made before 0.8.0: model 2.**
+- **A state file carries no block shapes**; it runs under whichever model the instance
+  has. **A script of your own** (pads sent by `step_ticks`, a route file) carries no
+  metadata at all: if it was recorded before 0.8.0, launch with split probe blocks or
+  pin `"timing": {"probe_blocks": "split"}` in the profile.
+- **The library's drivers** do the same for their takes (**convention**; not run against
+  an emulator since the adaptation): `fork_timing(hello)` gives
+  `{timing_model, probe_blocks, engine}`, the recorders write it as `timing` into
+  `start.json`, `snapshot.json` and `launch.log`, and a replay launches with
+  `ForkSession(probe_blocks=probe_blocks_for(meta))`: a take without `timing` gets split
+  blocks. Upstream blocks (model 1) are `[emulator] blocks = "upstream"`; the default is
+  canonical. A session refuses to run when the instance's shape differs from the one
+  asked.
+- A new project needs none of this: leave `blocks` and `timing` out and every recording
+  is model 3. The switches exist so that a fork update never strands recordings.
+
+**The lesson: "no observer effect" must be measured in cycles, per kind of probe**
+(**measured**, the fork's `test_observer.py`, 0.8.0).
+
+- The claim "probes have no observer effect" had been proven for **inline** probes
+  (count, log, table triggers: 1,200 armed, hash log identical to the free run) and was
+  then read as covering **stop** probes as well. It did not: until 0.7.x an armed stop
+  probe was compiled like an upstream breakpoint, a block of one instruction, so the
+  block starting there was split and its cycle rounding moved.
+- Measured on the fork's test program, whose tick PC is reached only by jumps: the run
+  with the tick armed was **4 EE cycles ahead of the unarmed run at the first vsync**,
+  and the hashes differed from there on. "Prefer branch targets" did not avoid it.
+- Why nobody saw it: armed runs agreed with each other, and every determinism test
+  compared armed with armed. The one test that compared an armed with an unarmed run
+  did it on a commercial game whose tick block happens to round the same either way
+  (a 0.7.0 recording of that game even replays identically under whole blocks over 300
+  ticks): **luck, not a guarantee**. The test program, written so the tests could run
+  without a disc, differed by one cycle per pass as soon as the tests ran on it.
+- The fix (whole probe blocks): the block at an agent stop probe keeps its extent; only
+  the probe's check is emitted in front of it. Contract, the same on EE and IOP:
+
+  | The stop probe's PC | Armed against not armed | Halting against not halting |
+  |---|---|---|
+  | every path reaches it by a branch or jump (loop top, function entry, exception vector) | identical: every vsync's cycle counts and hashes | identical |
+  | some path runs through it | that path's block ends there (cycle rounding; on the EE an event test after more than 6 instructions): bounded, and the same in every run with that probe armed (test program: 1 cycle at the second vsync) | identical |
+
+- **IOP** (0.8.0): an agent stop probe on the IOP now starts a block. Before, a halt in
+  the middle of an IOP block dropped the cycles of the block's earlier instructions,
+  and on one game the run then left the path of the run that never halted.
+- Inline probes were re-measured with cycle counts at 0.8.0 (59 million hits in 60
+  vsyncs on the test program; one probe on a game): every vsync's EE cycle, IOP cycle
+  and hash equal the unarmed run.
+- Still changing block shapes while armed: a stop probe at a run-through PC, v1
+  breakpoints (`set_breakpoint`, the Qt debugger) and memwatches. A log-only memwatch on
+  kernel RAM used to stop the run with reason `breakpoint`; fixed in 0.8.0.
+
+What to take from it for any tool: a property proven for one mechanism is not proven
+for its neighbour; compare the instrumented run with the **uninstrumented** one, in the
+smallest unit the system has (cycles, not hashes after a second); and own a test target
+whose behaviour you control, because a commercial game can hide a defect by rounding.
 
 ## Sources
 
-- fork (general fork, branch `agent-debug`; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): `agent/docs/DETERMINISM.md`, `agent/docs/SETUP.md`, `agent/docs/ROADMAP.md`
+- fork (general fork, branch `agent-debug`, at version 0.8.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`
 - `<decomp>/docs/PCSX2_FORK.md` (step_ticks, card re-seat, restore-then-run, a person's play), `docs/FULL_RUN_PLAN.md` sections 0, 7, 8, 9, 10, 38, `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8
 - `<port>/docs/IOP_STREAM.md` ("Guided takes"), `docs/RAND_ORDER.md`, `CLAUDE.md`
 - `<decomp>/tools/record_original_play.py`, `tools/record_guided_run.py`; `<port>/tools/watch_takes.py`, `tools/guided_chain.py`

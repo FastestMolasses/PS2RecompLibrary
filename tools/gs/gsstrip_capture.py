@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Origin: <port>/tools/gsstrip_capture.py @ aaa50ba1
 Status: reference (tied to Extermination; kept as a worked example)
+Fork:   adapted to the general fork's client 23474dc19 (version 0.8.0): files are taken from ForkSession.root (the client's write root); not run against an emulator
 Adapt:  needs the source project's save-card and LOAD GAME drivers; keep the technique: start the original from a constructed save, play a pad script with the measured input latency, keep GS memory at three loop tops per wanted frame.
 
 Lane GSSTRIP: the ORIGINAL's GS frames on a constructed FIN-C card (docs/FINISH_LINE.md C12).
@@ -127,8 +128,8 @@ def main(argv):
                             rel = f'gsp_{F}_{k}.vram'
                             c.call('gs_vram', path=rel, timeout=120)
                             field = c.call('gs_field', path=f'gsp_{F}_{k}.png', timeout=120)
-                            os.replace(s._inst.root / rel, d / f's{k}.vram')
-                            os.replace(s._inst.root / f'gsp_{F}_{k}.png', d / f's{k}.png')
+                            os.replace(s.root / rel, d / f's{k}.vram')
+                            os.replace(s.root / f'gsp_{F}_{k}.png', d / f's{k}.png')
                             info = dict(row=F + k, stop=k, step=r.n, counter=s.u32(0x70003B64),
                                         e80=s.u32(0x00810E80), e88=s.u32(0x00810E88),
                                         rand=s.read(0x002426C8, 4).hex(),
@@ -145,10 +146,10 @@ def main(argv):
             c.call('table_remove', name='fa')
             f2.rop.disarm(c, s.root, out)
             for ext in ('.tbl', '.tbl.json'):
-                shutil.copyfile(s.root / f'fa{ext}', out / f'fa{ext}')
+                f2.rop.collect(s.root, f'fa{ext}', out / f'fa{ext}')   # moved out of the write root
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-        shutil.rmtree(scratch, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True)          # this tool's own temp folder (the card image)
+        shutil.rmtree(scratch, ignore_errors=True)      # this tool's own log folder under <out>; never a fork session or keep folder
     meta['seconds'] = round(time.time() - t0, 1)
     (out / 'capture.json').write_text(json.dumps(meta, indent=1) + '\n')
     print(card, 'done in', meta['seconds'], 's ->', out, flush=True)

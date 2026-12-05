@@ -112,3 +112,14 @@ under an ignored `build/` (never overwrite), symlinked roots refused, hashes of 
 in a receipt, no payload printed, the emulator started and stopped only through the owned
 session and its run lock, and exit code 0 meaning "the diagnostic completed", never "the
 audio is faithful".
+
+## Emulator fork client (2026-12-05)
+
+`capture_sound_original.py` and `capture_spu2_aligned.py` follow the general fork's client 23474dc19 (fork version 0.8.0). Not run against an emulator.
+Files the emulator wrote (tables, the tap's marks) are taken from the session's `root` (the
+write root the fork's client reports, under the project's keep root), and a take is
+replayed under the timing model its `start.json` records
+(`pcsx2_session.probe_blocks_for`). `capture_spu2_output.py`, `compare_sound_ticks.py`,
+`iop_tick_align.py` and `sfx_request_probe.py` needed no change beyond the client's commit
+in their comments (they reach the fork only through the driver or its offline table
+reader).

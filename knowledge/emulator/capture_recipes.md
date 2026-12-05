@@ -19,12 +19,27 @@ The fork's own worked examples, with placeholder addresses, are its
   cold boot with a **fixed RTC**. Symptom of a state loaded into a VM that never booted
   the game: divergence about 180 frames later; the load reply carries a warning.
 - Set the tick PC to the main-loop top (load the profile, or `set_tick_pc`), then count
-  in ticks. Check that the profile is this game's: nothing compares its `serial` with
-  the running disc (section 17).
-- Arm what you need **while paused** and arm the same stop probes in runs you compare.
-- Output goes under `build/<task>/` (ignored). Record with every capture: emulator
-  build (`server_version`), renderer, MTVU, block mode, source state + its hash, the
-  tick and vsync, the game's frame index and field.
+  in ticks. Give the profile its `serial` (and `crc`): the fork compares them with the
+  running disc and refuses a profile for another game (since 0.6.0; a profile that
+  names neither is applied unchecked).
+- Arm what you need **while paused**. Stop probes at branch targets (the tick PC,
+  function entries) cost no timing since 0.8.0; a stop probe at a PC a path runs
+  through, a v1 breakpoint and a memwatch still do, so arm the same ones in runs you
+  compare ([determinism_and_replay.md](determinism_and_replay.md) section 13).
+- **Where output lands** (**tool**, since 0.7.0): the emulator writes only under the
+  instance's write root, which lives under the **keep root**
+  (`<keep root>/<session id>/<instance>/`) and is never deleted by a tool. Give paths
+  relative to the root; take the root from the client (`Instance.root`, the launch
+  reply; our driver's `ForkSession.root`) and never build it by hand. Name a durable
+  keep root once per project (`[emulator] keep_root`, exported as `PCSX2_AGENT_KEEP`):
+  the default one is in the temp folder, which the system clears. Tools then move
+  finished files into the project's `build/<task>/` (ignored).
+- Record with every capture: emulator build (`server_version`), the timing model
+  (`hello.emulator.timing_model`: block mode and probe-block shape), renderer, MTVU,
+  source state + its hash, the tick and vsync, the game's frame index and field.
+- Before a long capture ask `capture_start {dry_run: true}`: it reports free space, the
+  estimate for `max_frames` and how many frames fit, and starts nothing
+  ([session_safety.md](session_safety.md) section 9).
 - A capture is evidence for *that* tick and phase only. Say which.
 
 ## 1. Step exactly one game frame
@@ -129,6 +144,9 @@ symbol, ra, old, new, vsync, tick), remove.
   recording you will compare.
 - A change in memory with no memwatch record was written by DMA.
 - EE only. For IOP-side writers, compare frame-store contents.
+- Watch the game's own words. Addresses below the game's load address are the BIOS
+  kernel's RAM (before 0.8.0 a log-only watch there stopped the run with reason
+  `breakpoint` and logged nothing).
 
 ## 6. Snapshot with the displayed field
 
@@ -310,8 +328,14 @@ Prefer a continuous chain from New Game. When a test must start mid-game:
   beat's `except Exception` / `except TimeoutError` can read it as "condition not
   reached". Cost before this rule: replays that differed only under host load, and
   wait searches whose answers changed.
+- **Busy is not gone** (**tool**, fork 0.7.0; [session_safety.md](session_safety.md)
+  section 11). Busy (`EmulatorBusy`; our `EmulatorBusyError`): the emulator is alive and
+  a run command goes on inside it; wait for it with `run_wait {run_seq}` or end it with
+  `halt`, and never send the command again blindly. Gone (`EmulatorGone`; our
+  `EmulatorGoneError`): the session is over; read the cause in the error, relaunch, and
+  never retry on the dead session. A retry wrapper relaunches only on gone.
 - After a timeout, close and reopen the socket: a late reply must never be read as the
-  next answer.
+  next answer (the fork's client does this itself since 0.7.0).
 - Record the pad as "sent" only after the send returned.
 - A replay whose **start machine** differs from the recording is a hard failure, not a
   printed warning.
@@ -347,23 +371,56 @@ Only when references recorded on an old build must be reproduced on a new one:
 - Compare a re-recorded set with the old trace before relying on it; a run that shared
   the host with a parallel build once left the path at frame 16 for no found cause.
 
-## 17. Working around the fork's known gaps (client side)
+## 17. The fork's open gaps (client side)
 
-**Tool** behaviour the fork lists as open in its `ROADMAP.md`, `SAFETY.md` and
-`TROUBLESHOOTING.md`. Each needs a habit on the client side until it is fixed.
+**Tool** behaviour the fork lists as open in its `ROADMAP.md` at version 0.8.0. Each
+needs a habit on the client side until it is fixed.
 
 | Gap | What goes wrong | Do |
 |---|---|---|
-| `sessions reap` and `sessions stop --rm-scratch` delete a whole session scratch folder | a capture, state or table still sitting in the instance root is deleted with it | copy or move every keeper into the project's durable ignored folder as soon as it is complete; write the take's files there before the session ends; never reap while a crashed session's folder still holds something unsaved (list first, with `--dry-run`) |
-| A cleanly closed session leaves its scratch folder behind | every run adds a folder holding a BIOS copy and disc-derived data; nothing removes them | remove your own session's folder when done (absolute literal path, a real directory inside the scratch base, not a symlink: our driver's `close()` does this); sweep old ones by hand only after checking they are not another agent's |
-| `hello` reports no disc serial | a profile for another game applies without complaint: ticks never fire, or reads return the wrong words | keep the serial and the boot ELF's hash beside the profile in the project config; after loading the profile, step a few ticks and check the loop counter advances by exactly 1 |
-| The input log records one pad port | a recording of a two-player input cannot be replayed from the log alone | one controller per recording; a second port must be recorded by the client (the pad it sent, per tick) |
-| Relative paths in table reads and audio analysis on an *attached* instance | the bridge knows no root for an instance it did not launch | give absolute paths |
+| The v1 pad hold (`pad_set`, `pad_press`, `step_ticks {pad}`) drives one pad slot at a time | closed-loop play cannot hold two controllers in one request | drive a second controller through `input_timeline {ports}`; launch with `pads: 2` (PCSX2's default is one controller, in port 1) |
+| Analog button pressure is not in input records | a replay presses fully; a host controller's partial pressure is not reproduced | record takes with digital presses, or prove the game ignores pressure |
+| Controllers on multitap slots | slots 2..7 are recorded and replayed but the launcher only sets one or two controllers | give the multitap slots through `ini_overrides` |
+| A memory write at a PC inside the one-request tick | `step_ticks` does pad + run + reads + hashes only | `run {until: {pc}}`, `mem_write`, `run` (three requests) |
+| IOP memwatch | memwatches are EE only | compare frame-store contents, or an IOP stop probe at the writer (exact since 0.8.0) |
+| A stop probe at a PC a path runs through | that path's block ends there while the probe is armed (bounded, and the same in every run with the probe) | choose branch targets; otherwise arm the same probes in every run you compare |
+| v1 breakpoints and memwatches | compiled as upstream compiles them: they split blocks while armed | use probes; arm memwatches for short windows; remove both before a run you compare |
+| Save states across PCSX2 versions | refused; `pcsx2_state {action: "info"}` tells before loading | regenerate states with the build you measure with |
 | A single output file written to an existing path | overwritten without a question (only a capture folder is refused when not empty) | new names per run |
+| Finding a new game's profile values | the procedures are manual (a helper is being worked on in the fork) | [debug_fork.md](debug_fork.md) section 5.3; the fork's `PROFILES.md` worked example |
+
+Closed, so stop working around them: cleaning commands deleting captures and scratch
+folders piling up (0.7.0: [session_safety.md](session_safety.md) section 5); no check of
+the profile against the running disc (0.6.0); a one-port input log (0.6.0); relative
+paths on an attached instance (0.6.0: they resolve against the root the instance
+reports); a 20 GiB free-disk floor for every capture (0.7.0: 2 GiB and an estimate).
+
+## 18. Replay a recorded input log
+
+Do (**tool**, the fork's `RECIPES.md`): record with `input_log {on, path}` and keep
+**both** files it writes, `path` (32-byte records of one port) and `path.ports` (every
+pad slot; fork 0.6.0+). Replay from the recording's start state:
+
+- Python: `log = pcsx2dbg.inputs.read_log(path)`, `r = pcsx2dbg.inputs.replay(client, log)`,
+  then `run {until: {vsyncs: r["vsyncs"]}}` and compare `hash_regions` with the take's
+  end hash. Our driver: `read_input_log(path)` and `replay_input_log(client, path)`.
+- MCP: `pcsx2_input {action: "replay", path}` (the reply has `vsyncs`), `pcsx2_run`,
+  `pcsx2_hash_regions`. `pcsx2_input {action: "log_info", path}` summarises a log.
+- `replay` uploads one timeline track per recorded pad slot, schedules a `card_reseat`
+  for every marked record, and **selects the recording's timing model first** (a log
+  that does not name one was made before 0.8.0 and gets split probe blocks;
+  `timing: "keep"` leaves the instance alone). The reply's `timing` says what was chosen.
+- A log made by an engine before 0.6.0 (one file, one port) replays unchanged.
+- Same machine otherwise: renderer, MTVU, base ini, the card the take started with.
+  Confirm every replay by its end hash; the offset between a log record and the vsync
+  the game read it depends on the input source
+  ([determinism_and_replay.md](determinism_and_replay.md) section 4).
+- Do not parse the records by hand in a new tool: the reader handles both formats and
+  the header's sizes.
 
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` (step_ticks, fork states, phase lock, correction, pixel references, lanes, pad dropouts, disc timing), `docs/PCSX2_TESTING.md`, `docs/CAPTURES_C7.md` (reproducibility, conclusions), `docs/CAPTURES_AUDIO.md`, `docs/VIDEO_COMPARE.md` (fork path, limits), `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8
-- fork (general fork, branch `agent-debug`; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 8 to 15 held the recipes): `agent/docs/RECIPES.md`, `agent/docs/DETERMINISM.md`, `agent/docs/AGENT_GUIDE.md`, `agent/docs/TROUBLESHOOTING.md`, `agent/docs/ROADMAP.md`, `agent/docs/SAFETY.md`, `agent/docs/PROFILES.md`
+- fork (general fork, branch `agent-debug`, at version 0.8.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 8 to 15 held the recipes): fork `agent/docs/RECIPES.md`, fork `agent/docs/DETERMINISM.md`, fork `agent/docs/AGENT_GUIDE.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/SAFETY.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/API.md`, fork `agent/docs/FORMATS.md`
 - `<port>/docs/IOP_STREAM.md` ("Guided takes"), `docs/RAND_ORDER.md`
 - `<decomp>/tools/{pcsx2_session,fork_states,route_capture,guided_take_probe,load_wait_probe}.py`; `<port>/tools/{record_drive_replay,record_drive_replay_guided,record_rand_replay,record_beat_rands,take_clock,build_start_saves,mid_route_beats,guided_chain,capture_from_take}.py`

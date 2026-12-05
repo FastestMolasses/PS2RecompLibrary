@@ -8,7 +8,8 @@ Origin: <decomp>/tools/guided_take_probe.py @ 61be81f3
 Status: needs-config (no game constants inside; everything comes from record_guided_run's
         config and the take's own files; untested on a second game)
 Fork:   the fork is reached only through record_guided_run.py / pcsx2_session.py, which were
-        adapted to the general fork's client 049384aa2; not run against an emulator since
+        adapted to the general fork's client 23474dc19 (version 0.8.0: the replay launches under the
+        take's timing model; outputs are moved from the client's write root); not run against an emulator
 Adapt:  nothing here; the PCs and table spans are command-line arguments.  The body was
         moved into main() so the module imports without running.
 
@@ -51,7 +52,8 @@ def main() -> int:
     scratch = out / 'session'
     scratch.mkdir(exist_ok=True)
     with rgr.GuidedSession(Path(start['state_abs']), scratch, card if card.exists() else None, 'replay',
-                           blocks=rgr.blocks_of(start)) as s:
+                           blocks=rgr.blocks_of(start),
+                           probe_blocks=rgr.session.probe_blocks_for(start)) as s:   # the take's timing model
         c = s._client
         got0 = s.start_machine
         assert got0['hashes'] == start['hashes'], 'start machine differs'

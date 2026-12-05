@@ -73,6 +73,9 @@ image         = ""                  # REQUIRED: Linux image with qemu-user + wib
 # the pad word) lives in the game's PROFILE, a small JSON file the fork's own tools read
 # too: config/pcsx2-agent-profile.json, schema pcsx2-agent-profile/1. Measure its values
 # on day one (the fork's agent/docs/PROFILES.md; knowledge/emulator/capture_recipes.md).
+# The fork compares the profile's `serial` (and optional `crc`) with the running disc and
+# refuses a profile for another game; the profile's optional `timing.probe_blocks` pins the
+# timing model older recordings were made under (a new project leaves it out).
 
 # [emulator]
 # kind          = "pcsx2-agent"     # the debugging fork, a separate GPL program
@@ -86,6 +89,20 @@ image         = ""                  # REQUIRED: Linux image with qemu-user + wib
 #                                   #   the fork generates a minimal ini. Emulation settings come from this
 #                                   #   file: keep ONE and record it with every capture.
 # profile       = "config/pcsx2-agent-profile.json"   # the game's profile (env PCSX2_AGENT_PROFILE wins)
+# keep_root     = ""                # where the emulator WRITES what you ask for (captures, states, input logs,
+#                                   #   tables) and its logs: <keep_root>/<session id>/<instance>/. No tool deletes
+#                                   #   it (env PCSX2_AGENT_KEEP wins; the library tools export this key under that
+#                                   #   name). Name a durable folder OUTSIDE any repository that must stay free of
+#                                   #   game data; on macOS not under ~/Documents. Without it the fork keeps under
+#                                   #   its scratch base in the temp folder, which the operating system clears by
+#                                   #   itself (macOS after some days, many Linux systems at every boot). The
+#                                   #   emulator's data folder (BIOS copies) is separate, disposable scratch that
+#                                   #   the fork removes at shutdown. Take an instance's write root from the
+#                                   #   client (ForkSession.root); never build the path by hand.
+# blocks        = "canonical"       # how the fork shapes compiled blocks (env PS2_PCSX2_BLOCKS wins). Leave it
+#                                   #   out: "canonical" is the default and is what makes a restored state run
+#                                   #   exactly like the straight run. "upstream" only for a project whose
+#                                   #   recordings were made on upstream block shapes (fork engine before 0.4.0).
 # run_lock      = "build/.emulator.lock"   # one emulator user at a time. The library tools export this as
 #                                   #   PCSX2_AGENT_LOCK; give the same path to everything else that starts
 #                                   #   the fork (the MCP server's env, ad-hoc scripts), or they do not exclude

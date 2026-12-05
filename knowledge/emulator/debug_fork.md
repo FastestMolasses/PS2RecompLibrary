@@ -16,11 +16,14 @@ number from the source project's receipts (Apple M1 Pro, x86_64 build under Rose
 **convention** = a project rule. The fork is a separate repository; nothing of its
 source is in this library (section 9).
 
-Which fork this describes: the **general** fork (branch `agent-debug`: upstream PCSX2 plus
-six commits), which holds no game and no machine settings. The source project built and
-used an earlier, game-named copy of the same engine (branch `extermination-mcp`); the
+Which fork this describes: the **general** fork (branch `agent-debug`: upstream PCSX2
+v2.9.217 plus the fork's commits), which holds no game and no machine settings, at
+**version 0.8.0** (commit `23474dc19`, 2026-12-05). The source project built and used an
+earlier, game-named copy of the same engine (branch `extermination-mcp`); the
 measurements and the history in sections 8 and 10 come from that copy. Section 12 says
-where the general fork is and what was tested on it.
+where the general fork is, what was tested on it and on which platforms. The fork is still
+moving (profile discovery, a Windows build fix): its `agent/docs/CHANGELOG.md` is the map
+of what changed since the version named here.
 
 ## 1. What it is
 
@@ -50,7 +53,7 @@ Layout of the checkout (**tool**; everything of ours is under `agent/`):
 | `agent/docs/` | `SETUP`, `BUILD`, `PROFILES`, `AGENT_GUIDE`, `SAFETY`, `RECIPES`, `MCP_TOOLS`, `API`, `PROTOCOL_V1`, `DETERMINISM`, `FORMATS`, `PERFORMANCE`, `TROUBLESHOOTING`, `TESTS`, `IMPLEMENTATION`, `UPSTREAM_SYNC`, `CONTRIBUTING`, `LEGAL`, `ROADMAP`, `CHANGELOG` |
 | `agent/python/pcsx2dbg/` | the Python client (`pip install -e agent/python`, or put the folder on `sys.path`) |
 | `agent/mcp-server/pcsx2_agent_mcp.py` | the MCP server |
-| `agent/tests/` | tests: two need nothing, three need a build and a BIOS, three need a game and its profile |
+| `agent/tests/` | tests: six need nothing (CI runs them on Linux, macOS and Windows), three need a build and a BIOS, four "game" tests run on the fork's own test program (`agent/tests/testprog/`, section 12) or on your game and profile |
 | `agent/profiles/example.json`, `agent/mcp.example.json` | a profile and an MCP registration with made-up values |
 | `agent/scripts/` | the macOS dependency wrapper and the signing script |
 
@@ -78,15 +81,16 @@ Why a fork instead of stock PCSX2 (**measured / tool**):
 | **Tick PC** (`set_tick_pc`) | Names one PC (the game's main-loop top) as "one tick per game frame"; `run {until:{ticks:N}}` stops there exactly | The whole project counts in game ticks, not vsyncs; a movie or a load can run thousands of vsyncs inside one tick |
 | **Run to a predicate** (`run {until}`) | Until N vsyncs, N ticks, or the Nth hit of a PC, with `timeout_s`; reply carries `stop {reason, pc, vsync, tick, ee_cycle, iop_cycle, exact}` | Replaced polling loops; a stop reason other than the requested one is a host failure, never a game answer |
 | **Batched step per tick** (`step_ticks`) | One request: refuse unless paused, set the pad hold, run N ticks, return the stop, memory reads and region hashes taken at the stop, and `pad.now` (what the controller holds) | Closed-loop play in one round trip; "paused" becomes a checked precondition so a pad can never land a vsync early or late; client overhead per tick 1.5 ms -> 0.14 ms |
-| **Frame store** (`capture_start/stop`, format `pxfs/1`) | Every vsync: page hashes, dirty pages XOR+zstd, optional displayed field, optional state keyframes, recorded inputs. Stops cleanly at a byte cap or a free-disk floor | "Record everything, ask later": offline `read`, `diff`, `history` (every change of a value), `first_where`, `field_png` with no emulator running |
+| **Frame store** (`capture_start/stop`, format `pxfs/1`) | Every vsync: page hashes, dirty pages XOR+zstd, optional displayed field, optional state keyframes, recorded inputs of every pad slot. Stops cleanly at a byte cap or a free-disk floor; a capture that names `max_frames` is estimated and refused up front if it does not fit (`dry_run: true` only reports; [session_safety.md](session_safety.md) section 9) | "Record everything, ask later": offline `read`, `diff`, `history` (every change of a value), `first_where`, `field_png` with no emulator running |
 | **Rewind** (`restore_frame`) | Loads the nearest keyframe, replays recorded input, verifies every replayed frame by hash | Branch-and-compare without re-running from the start (about 0.2 s) |
 | **Divergence finder** (`store diverge`) | Two stores -> first frame whose root hash or EE cycle differs, then regions, pages, up to 64 bytes; `align: vsync|tick` | Answers "did two runs diverge, where" in one call; the basis of every determinism claim |
 | **Region hashes** (`hash_regions`) | XXH3 over named machine regions (EE RAM, scratchpad, VU data, IOP RAM ...) plus a root hash | "Machine identity" of a take's start and end; cheap exactness proof |
 | **Watch tables** (`table_add`) | Named memory spans sampled into fixed-size rows inside the emulator; trigger = tick, vsync or a PC | Per-tick tables of game words with no per-tick round trip and no observer effect; numpy-mappable |
 | **Count / log probes** (`probe_add kind: count|log`) | Compiled inline into the recompiled code; log records are 64 bytes (pc, ra, args, vsync, tick) | Function coverage and call traces **without observer effect** (1,200 armed: identical hash log, same speed). The original-side twin of a port census |
-| **Stop probes** | A PC where a run stops; persistent | Deterministic mid-tick actions (movie skip, same-tick pad write). They change block shapes, so arm the same ones in runs you compare |
+| **Stop probes** | A PC where a run stops; persistent. Since 0.8.0 ("whole probe blocks") a stop probe at a PC every path reaches by a branch changes no timing, armed or not, halting or not; at a PC a path runs through, that path's block ends there | Deterministic mid-tick actions (movie skip, same-tick pad write). Choose branch targets; elsewhere arm the same ones in runs you compare ([determinism_and_replay.md](determinism_and_replay.md) section 13) |
+| **Timing model** (`hello.emulator.timing_model`, `probe_blocks`) | 1 = upstream blocks, 2 = canonical blocks with split probe blocks (engines 0.4.0 to 0.7.x), 3 = canonical with whole probe blocks (0.8.0). Selectable at launch, at run time (`jit_reset {probe_blocks}`) or per game in the profile; written into `run.json` and input-log headers and selected automatically by `restore_frame` and the client's `replay` | A recording replays exactly only under the model that made it; older recordings keep working without anyone remembering how they were made |
 | **Logging memwatch** (`memwatch_add`) | Who reads/writes a range, without halting: pc, ra, old, new, vsync, tick. EE only, at most 16, slows the run while armed | "Who writes this variable" in one run. A change with no record was a DMA write |
-| **Input timeline / input log / status** | Upload a whole pad sequence indexed by vsync or tick; log the pad applied at every vsync (with its source); report the pad the game reads now | Open-loop replays; recording a person's play; proving which pad the game actually saw |
+| **Input timeline / input log / status** | Upload a whole pad sequence indexed by vsync or tick, one track per pad slot (`ports`); log the pad applied at every vsync (with its source); report the pad the game reads now. Since 0.6.0 a log is two files: the 32-byte one-port records (unchanged: logs made by older engines still replay) and a `.ports` sidecar with all eight pad slots. `pcsx2dbg.inputs.read_log` / `replay` read and replay both | Open-loop replays; recording a person's play, two controllers included; proving which pad the game actually saw |
 | **Exact states** (`state_save/load` by path, `checkpoint_save/restore` in memory) | States carry extra state upstream drops (section 4); checkpoints cost about 60 ms each | Searching a timing-sensitive action from one point; chains of takes with one machine history |
 | **Canonical block shapes** | A compiled block's extent depends only on its start PC, the code and the armed stop probes, never on the code cache's history | Restore-then-run equals the straight run, so a searched input sequence replays in the real take (before: a searched shot fired two ticks late and missed) |
 | **Emulated-time SPU2 tap** (`audio_tap`) | WAV at exactly 48 kHz of emulated time plus a marks file with the sample index at every vsync; `analyze` gives per-vsync RMS, onsets, silence | The only way a hidden session records the original's sound; sound aligned to ticks |
@@ -94,8 +98,11 @@ Why a fork instead of stock PCSX2 (**measured / tool**):
 | **Memory-card re-seat** (`card_reseat`, `card_status`) | Pull and reinsert a card at an exact vsync; recorded in the input log; fork states carry each card's terminator and eject countdown | A chain of takes that starts from states could never save: the game kept seeing "same card" (see [determinism_and_replay.md](determinism_and_replay.md) section 8) |
 | **Side-effect-free memory** (`mem_read/write/search/hash`) | Reads any space without running handlers; blobs for big reads | 32 MiB in about 50 ms; hardware register arrays readable when PINE refuses MMIO |
 | **Symbols** | Load names from the project's own symbol lists (nocash `.sym`, CSV, `name = 0xADDR;` lists; conditional sets for code loaded at run time); resolve addresses; names accepted as addresses | Readable logs (`pc_symbol`) |
-| **Launcher** | Hidden launch, fresh scratch data, lease, write root, per-instance ports, parallel instances, fixed RTC, owner records | See [session_safety.md](session_safety.md) |
-| **Per-game profile** | One JSON file with the tick PC, named memory ranges, the pad and symbol sets; `reads: "profile"` and `spans: "profile"` use its names | Game knowledge in one file instead of in every tool (section 5) |
+| **Launcher** | Hidden launch, fresh scratch data, lease, write root, per-instance ports, parallel instances, fixed RTC, owner records. Since 0.7.0 two trees: disposable scratch (removed at shutdown) and a **keep root** that no tool deletes; `sessions clean` removes leftovers safely. A launch refuses an engine the client cannot drive | See [session_safety.md](session_safety.md) |
+| **Per-game profile** | One JSON file with the tick PC, named memory ranges, the pad and symbol sets; `reads: "profile"` and `spans: "profile"` use its names. Since 0.6.0 its `serial` / `crc` are **compared with the running game** and a profile for another game is refused | Game knowledge in one file instead of in every tool; a wrong profile can no longer apply silently (section 5) |
+| **`hello` says what runs** (0.6.0) | `game` {kind, serial, crc, title ...}, the build's real save-state version, the PCSX2 version and upstream base, one version number shared by engine, client and MCP server | A client can tell before applying a profile or loading a state whether they belong to this program and build |
+| **`state_info`** (0.7.0) | Reads a `.p2s` file's save-state version without an emulator and says whether a build loads it (`pcsx2dbg.states.state_info`, `pcsx2_state {action:"info"}`). The game's serial is not read | Ask before loading a state from elsewhere |
+| **Busy or gone** (0.7.0) | A request without a reply raises `EmulatorBusy` (alive: how to wait or interrupt) or `EmulatorGone` (exit status, cause, last log lines); MCP returns `{error: "busy" \| "gone", next: [...]}`. The client closes a connection with an outstanding reply | A host condition is never read as the game's answer, and a late reply is never read as the next one ([session_safety.md](session_safety.md) section 11) |
 | **Presentation off** | Frames are not copied to the hidden window | Removes the display-rate speed cap |
 
 ## 3. The MCP bridge and its tools
@@ -103,27 +110,33 @@ Why a fork instead of stock PCSX2 (**measured / tool**):
 The bridge holds the run lock while any instance it launched runs, shuts everything
 down when its stdin closes, refuses slot-based saves, returns paths plus short summaries
 (inline payloads capped at 8 KiB), and serves the docs as resources
-(`pcsx2://docs/<topic>`, also `pcsx2_help {topic}`). **59 tools** at DebugServer 0.5.0
+(`pcsx2://docs/<topic>`, also `pcsx2_help {topic}`). **59 tools** at version 0.8.0
 (**tool**: the fork's generated `agent/docs/MCP_TOOLS.md`, which its offline test checks
-against the server; the source project's game-named copy had 58). All are prefixed
-`pcsx2_`:
+against the server; each description says what the tool does, returns, needs and what
+usually follows, and the served list is bounded at 33,000 characters because it sits in
+every agent's context). All are prefixed `pcsx2_`:
 
 | Group | Tools |
 |---|---|
 | Instances, help, profile | `launch`, `attach`, `instances`, `use`, `shutdown`, `sessions`, `help`, `profile` |
 | Run control | `run`, `step_ticks`, `run_wait`, `halt`, `state_info`, `tick`, `probe`, `jit_reset` |
-| States, input, rewind | `state` (save/load by path, checkpoints), `input` (timeline, log, status), `card`, `restore_frame` |
+| States, input, rewind | `state` (save/load by path, checkpoints, `info` on a file), `input` (timeline, log, status, `log_info`, `replay`), `card`, `restore_frame` |
 | Recording, analysis | `capture`, `store` (info, frame, inputs, verify, read, diff, history, first_where, diverge, field_png), `hash_regions`, `table`, `memwatch`, `audio`, `gs`, `display`, `mem`, `symbols`, `raw` |
 | v1 names kept | `status`, `read_memory`, `write_memory`, `read_string`, `read_registers`, `write_register`, `set_pc`, `evaluate`, `disassemble`, breakpoint and watchpoint tools, `pause`, `continue`, `step`, `step_over`, `get_threads`, `get_modules`, `get_backtrace`, `pad_set`, `pad_press`, `watch_change/list/clear` |
 
 What a project passes (**tool**):
 
 - `pcsx2_launch {iso | bios_only, statefile?, profile?, bios_dir?, ini?, app?, lock?,
-  visible?, ...}`: every per-machine input can be given per launch; without the
-  argument the bridge reads the matching `PCSX2_AGENT_*` variable (section 5).
-- `pcsx2_profile {action: "load" | "show" | "apply" | "read" | "unload"}`: the per-game
-  profile; `load` validates it and, on a running instance, sets the tick PC and loads
-  its symbol sets.
+  scratch?, keep?, pads?, split_probe_blocks?, visible?, ...}`: every per-machine input
+  can be given per launch; without the argument the bridge reads the matching
+  `PCSX2_AGENT_*` variable (section 5). The reply names the instance's write root, its
+  log, the running game (`game.serial`, `game.crc`) and `versions`.
+- `pcsx2_profile {action: "load" | "show" | "apply" | "read" | "check" | "unload"}`: the
+  per-game profile; `load` validates it, compares it with the running game and, on a
+  running instance, sets the tick PC and loads its symbol sets; `check` only compares.
+- `pcsx2_sessions {}` lists every session on the machine; `{reap: true}` and
+  `{clean: true}` (each with `dry_run`) remove only what is disposable. No MCP tool
+  deletes a recording or stops another agent's session.
 - `pcsx2_symbols {action: "build", sources: [...]}` merges the project's own symbol
   lists into one file and loads it (lowest priority first).
 
@@ -172,20 +185,36 @@ environment (or the matching launch argument), and one profile file for the game
 | `PCSX2_AGENT_INI` | a base `PCSX2.ini`, only read | a minimal generated ini (one settings-version line; every other key PCSX2's default) |
 | `PCSX2_AGENT_PROFILE` | the per-game profile | none |
 | `PCSX2_AGENT_LOCK` | the run lock (a directory) | `<temp dir>/pcsx2-agent.lock`: one per user and machine |
-| `PCSX2_AGENT_SCRATCH` | scratch base: every instance's data, logs and outputs | `<temp dir>/pcsx2-agent` |
+| `PCSX2_AGENT_SCRATCH` | scratch base: every instance's **disposable** data folder (generated ini, BIOS copies), removed when the instance shuts down | `<temp dir>/pcsx2-agent` |
+| `PCSX2_AGENT_KEEP` | **keep root** (0.7.0): what the emulator writes on request (captures, states, input logs, tables, pictures, audio) and its logs, under `<keep root>/<session id>/<instance>/`; never deleted by a tool. **Name a durable folder** (macOS: not under `~/Documents`; outside any repository that must stay free of game data) | `<scratch base>/keep`: in the temp folder, which the operating system clears by itself |
+| `PCSX2_AGENT_RETAIN_SCRATCH` | `1`: keep each instance's data folder after shutdown (minus the BIOS copies), for debugging; `sessions clean` removes it later | off |
+| `PCSX2_AGENT_MIN_FREE_GB` | this machine's free-disk floor for captures, in GiB: the client and the MCP bridge add it to a `capture_start` that names none | the engine's default, 2 (it was 20 before 0.7.0) |
+| `PCSX2_AGENT_REPLY_SLACK_S` | MCP bridge: how long past a tool's `timeout_s` it waits before it reports the emulator as busy | 30 |
 | `PCSX2_AGENT_SCRATCH_BASES` | more scratch bases for the session list to scan | none (every `<temp dir>/pcsx2-agent*` folder is scanned anyway) |
 | `PCSX2_AGENT_OWNER_LABEL` | the name recorded as a session's owner | the script's name |
-| `PCSX2_AGENT_PROTECTED` | more folders that must never be used as scratch | PCSX2's own data folders are always protected |
+| `PCSX2_AGENT_PROTECTED` | more folders that must never be used as scratch or keep root and never deleted from | PCSX2's own data folders, the home folder and the file-system root are always protected |
 | `PCSX2_AGENT_ISO` | disc image for the fork's game tests | none |
 | `PCSX2_AGENT_DISPLAY` | Linux: the X display of a virtual server for hidden runs | none (unverified path, [`../../PLATFORMS.md`](../../PLATFORMS.md)) |
 | `PCSX2_AGENT_SIGN_IDENTITY` | macOS build: code-signing identity | ad-hoc |
 
 The emulator-side names are set by the launcher per instance and are not a project's
 concern: `PCSX2_MCP_PORT`, `PCSX2_AGENTDBG_ROOT`, `PCSX2_AGENTDBG_LEASE`,
-`PCSX2_AGENTDBG_NOPRESENT`, `PCSX2_AGENTDBG_UPSTREAM_BLOCKS`, `PCSX2_NO_MCP`,
-`PCSX2_SESSIONS_REGISTRY`.
+`PCSX2_AGENTDBG_NOPRESENT`, `PCSX2_AGENTDBG_UPSTREAM_BLOCKS`,
+`PCSX2_AGENTDBG_SPLIT_PROBE_BLOCKS` (`1` = the 0.4.0 to 0.7.x timing, for replaying
+recordings made by those versions; the launcher sets it from
+`LaunchConfig.split_probe_blocks`), `PCSX2_NO_MCP`, `PCSX2_SESSIONS_REGISTRY`.
 
-Three things a project must get right (**tool** + **convention**):
+Four things a project must get right (**tool** + **convention**):
+
+- **A durable keep root.** Everything worth keeping is written under the keep root from
+  the start, and the default one sits in the temp folder (macOS clears it after about
+  three days without access; many Linux systems at every boot). Set
+  `[emulator] keep_root` in `ps2project.toml` (the library's drivers export it as
+  `PCSX2_AGENT_KEEP`; give the same value to the MCP server's registration). Take an
+  instance's write root from the client (`Instance.root`, the launch reply,
+  `hello.instance.root`; in the library's driver `ForkSession.root`) and never build the
+  path by hand: it moved in 0.7.0 from `<scratch>/<session>/<instance>/root` to
+  `<keep root>/<session>/<instance>`.
 
 - **One run lock for the whole project.** The client's default lock is per user, in the
   temp folder; tools with different lock paths do not exclude each other. Pick one path
@@ -198,14 +227,16 @@ Three things a project must get right (**tool** + **convention**):
   ini=)`, `Session(lock=)`). The library's drivers do both.
 - **One base ini per project.** Settings that change emulation (EE/VU rounding and
   clamping, the VU1 thread, cycle rate) come from the base ini and are part of what
-  "the same machine" means for exact replays. The generated minimal ini passed the
-  fork's BIOS-only and MCP suites but **has not been run with a game** (fork `SETUP.md`);
-  the path with the longer record is a full ini written by the built emulator's own
-  first-run wizard on a throw-away data folder. Record which ini a capture used.
+  "the same machine" means for exact replays. The generated minimal ini passes the
+  fork's BIOS-only and MCP suites and the game tests with one commercial game (fork
+  `SETUP.md`); if a game misbehaves on it, use a full ini written by the built emulator's
+  own first-run wizard on a throw-away data folder. Record which ini a capture used.
 
 In a library project these live in `ps2project.toml`, table `[emulator]`: `fork_repo`,
 `fork_python` (`<fork>/agent/python`), `fork_app`, `bios_dir`, `ini`, `profile`,
-`run_lock` (template: `../../templates/config/ps2project.toml`; worked values:
+`keep_root`, `run_lock`, and `blocks` (leave it out: `"canonical"` is the default;
+`"upstream"` only for recordings made on upstream block shapes) (template:
+`../../templates/config/ps2project.toml`; worked values:
 `../../examples/extermination.ps2project.toml`).
 
 ### 5.2 The profile (schema `pcsx2-agent-profile/1`)
@@ -217,8 +248,11 @@ placeholder addresses is `../../templates/config/pcsx2-agent-profile.json`.
 | Key | Required | Meaning |
 |---|---|---|
 | `schema` | yes | exactly `"pcsx2-agent-profile/1"` |
-| `tick {pc, cpu}` | **`pc` yes** | the game's main-loop top: executed once per pass and a branch target, so a stop there is exact. Defines "a tick". `cpu` is `ee` (default) or `iop` |
-| `name`, `serial` | no | for humans. **The serial is not checked against the running disc** (section 7) |
+| `tick {pc, cpu}` | **`pc` yes** | the game's main-loop top: executed once per pass and a branch target (every path reaches it by a branch or jump), so arming it changes no timing and a stop there is exact. Defines "a tick". `cpu` is `ee` (default) or `iop` |
+| `name` | no | free text for humans |
+| `serial` | no, **set it** | the disc's serial as `hello.game.serial` reports it (the `pcsx2_launch` reply shows it); punctuation and case are ignored. Compared with the running disc before the profile is applied |
+| `crc` | no | the disc's CRC as `hello.game.crc` reports it (a number or a `"0x..."` string). Set it when discs share a serial (revisions, patched images) or when an ELF is booted directly (then only the CRC is compared) |
+| `timing {probe_blocks}` | no | `"split"` or `"whole"`. **Leave it out in a new project** (the engine's default, whole, has no observer effect at a branch target). Set `"split"` only when the project keeps recordings made by engines 0.4.0 to 0.7.x with the tick armed: applying the profile then selects that shape |
 | `memory {name: {addr, len, space, note}}` | no | named ranges; `space` is `ee`, `iop`, `spu2` or `gs`. Any names; four have a documented meaning: `loop_counter` (+1 per main-loop pass), `vsync_counter`, `pad` (the button word the game stores), `rng` |
 | `pad {port, latency_ticks, memory}` | no | the controller port, how many ticks after a pad hold the game's own pad memory shows it (informational; measure it), and which `memory` entry holds the pad word |
 | `symbols [{path, tag, base?, cpu?, when?}]` | no | symbol sets to load; `when {addr, value, size}` makes a set active only while a memory word holds a value (overlays, modules) |
@@ -227,6 +261,16 @@ placeholder addresses is `../../templates/config/pcsx2-agent-profile.json`.
 How it reaches the tools: `pcsx2_launch {profile}`, `pcsx2_profile {action: "load"}`,
 `PCSX2_AGENT_PROFILE`, or in Python `pcsx2dbg.profile.Profile.load(path)` followed by
 `prof.apply(client, inst.root)`. A BIOS-only launch skips it.
+
+**The profile is checked against the running game** (**tool**, 0.6.0). Equal serial (and
+CRC, when given): applied. Another serial or CRC: an error, nothing is applied, and a
+launch shuts its instance down again (`ProfileMismatch`). A profile that names neither,
+a BIOS boot, and an engine older than 0.6.0 are "not checked", not errors. Override only
+for another pressing of the same program whose addresses you know to be equal:
+`allow_profile_mismatch: true` (Python `allow_mismatch=True`; the library's
+`ForkSession(allow_profile_mismatch=True)`). To fill the two keys, launch the game
+without a profile and copy `game.serial` and `game.crc` from the launch reply; they
+identify the disc and are not game content.
 
 How the library's tools use it (**convention**): `[emulator] profile` names the file and
 `tools/common/ps2project.py` reads it without the fork. The profile is authoritative for
@@ -238,9 +282,12 @@ project has no profile, and a value present in both places must agree.
 
 ### 5.3 Finding each value for a new game
 
-The fork's `PROFILES.md` has the procedure with tool calls (it says of itself that the
-sequences were written from the tool interfaces and one game's experience and were not
-re-run for the release: adapt them). In short:
+The fork's `PROFILES.md` has the procedure with tool calls, and a **worked example on
+the fork's own test program** that anyone with a build and a BIOS can repeat (steps 1,
+2, 4 and 6 were run end to end through the MCP server; the test program ignores the pad,
+so step 3 is written from one commercial game and was not re-run). A helper that
+automates these steps is being worked on in the fork; until a later sync says otherwise
+they are manual. In short:
 
 1. **Tick PC.** Launch with no profile, run to a steady state, pause at a vsync. The
    outermost frames of the backtrace are in the main loop; its closing backward branch
@@ -250,7 +297,8 @@ re-run for the release: adapt them). In short:
    be exact. Check it in every mode: a movie or loader with its own loop stops the ticks.
 2. **Loop counter.** Dump EE RAM (and the scratchpad) at three consecutive ticks and
    keep the words that went up by one each time. The same over vsync steps finds the
-   vsync counter.
+   vsync counter. Words below the game's load address belong to the BIOS kernel (it has
+   counters of its own and saves the interrupted program's registers): take the game's.
 3. **Pad word and latency.** Hold one button, step a tick at a time and search memory
    for its mask in both polarities; release and keep what returned to neutral. The
    latency is the number of steps until the word shows the button; measure it in
@@ -318,13 +366,18 @@ somebody built and ran). What follows is what cost us time, with the current nam
   server's own version reply (`hello.server_version`, and `hello.server` =
   `pcsx2-agentdebug`).
 - A registered bridge loads its tools in *new* agent sessions only.
-- **Linux and Windows**: the launcher has code paths for both and nobody has run them;
-  the build there is upstream's, also unverified with this layer
-  ([`../../PLATFORMS.md`](../../PLATFORMS.md)).
+- **Linux and Windows**: nobody has *run* the emulator with this layer on either. CI
+  builds the whole emulator with the engine on Linux (clang; the engine is also parsed
+  by GCC) and passes the emulator-free tests on Linux, macOS and Windows; the Windows
+  build job (MSVC through CMake, the only Windows build that compiles the engine) had no
+  green run at 0.8.0. Section 12 has the table; [`../../PLATFORMS.md`](../../PLATFORMS.md).
 
 ## 7. Known limits (tool behaviour; the fork's `ROADMAP.md` and `TROUBLESHOOTING.md`)
 
-- Halts are exact only at block starts; choose loop tops and function entries.
+- Halts are exact only at block starts, and a stop probe makes its PC one. At a branch
+  target that costs nothing (0.8.0); at a PC a path runs through, that path's block ends
+  there while the probe is armed. v1 breakpoints and memwatches are still compiled as
+  upstream compiles them and split blocks while armed.
 - Count/log probes never fire on a branch delay slot (the add command reports such PCs).
 - Memwatches: EE only, at most 16, slow; DMA writes are not CPU accesses.
 - Hardware renderers do not keep rendered pixels in GS memory.
@@ -335,22 +388,22 @@ somebody built and ran). What follows is what cost us time, with the current nam
 - Ticks stop during movies and long loads that run inside one main-loop iteration: run
   through them by vsyncs.
 - Presentation on caps speed at the display refresh rate.
-- Save states load only in the PCSX2 version that saved them.
+- Save states load only in a build with the same save-state version
+  (`hello.emulator.save_version`; `state_info` reads a file's without loading it).
+- The v1 pad hold (`pad_set`, `pad_press`, `step_ticks {pad}`) drives one pad slot at a
+  time; two controllers in closed loop go through `input_timeline {ports}`. Analog button
+  pressure is not recorded (a replay presses fully). The launcher's `pads` sets one or
+  two controllers; multitap slots need ini overrides.
 - Not built: pokes at a PC inside the one-request tick; event logs (CDVD, SIF, DMA,
-  syscalls, interrupts); IOP memwatch; block coverage; pushed events; ring captures.
+  syscalls, interrupts); IOP memwatch; block coverage; pushed events; ring captures;
+  loading states across PCSX2 versions; a profile-discovery helper (in progress).
 
-Four that a client must work around (details and the workarounds:
-[session_safety.md](session_safety.md) sections 2, 5 and 9,
-[capture_recipes.md](capture_recipes.md) section 17):
-
-- **`sessions reap` and `sessions stop --rm-scratch` delete whole session scratch
-  folders, captures included.** Move every recording worth keeping out of scratch
-  before a session can be reaped.
-- **Cleanly closed sessions leave their scratch folders behind**, each with a copy of
-  the BIOS and disc-derived data, and no tool removes them.
-- **`hello` reports no disc serial**, so a profile is not checked against the running
-  game: a profile for another game applies without complaint.
-- **The input log records one pad port only** (the timeline's, else port 0).
+Closed since the library first described the fork (**tool**; do not work around them any
+more): cleaning commands no longer delete recordings and scratch no longer piles up
+(0.7.0, [session_safety.md](session_safety.md) section 5); a profile is checked against
+the running game (0.6.0, section 5.2); input logs record every pad slot (0.6.0); a short
+capture no longer needs 20 GiB free (0.7.0); arming the tick PC no longer moves timing
+(0.8.0); a log-only memwatch on kernel RAM no longer stops the run (0.8.0).
 
 ## 8. Performance (measured)
 
@@ -394,217 +447,139 @@ separate reads (the server pays per read run); fold only the counter.
 
 See [../agents/legal_and_safety_rules.md](../agents/legal_and_safety_rules.md).
 
-## 10. History lesson: stock PCSX2 2.6.3 + PINE, and why it was retired
+## 10. and 11. History, and what to build first next time
 
-What worked (enough to port a first level):
-
-- **Frame boundary by breakpoint**: a persistent breakpoint at the main-loop top;
-  one step = resume, poll status until paused, check the counter advanced by exactly 1.
-- **PINE** for memory: batched 32-bit reads (one packet per tick), byte writes, save and
-  load by slot. On macOS it is a Unix socket in `$TMPDIR`, not TCP: check which one a
-  tool expects before deciding PINE is down.
-- **Pixels from a save state**: save to a free slot, parse the GS section, de-swizzle
-  the frame buffer with public tables. Needs the software renderer.
-- **Same-tick pad**: stop at the main loop's return from its input step and write the
-  processed pad block.
-- Pokes for live testing: keep one doc of verified addresses (vitals, inventory,
-  position, transition request) with gotchas: pause before multi-byte pokes; restore
-  RAM regions only while paused at a neutral PC, never inside the chain under test.
-
-Its limits (each one cost time):
-
-- About 8.7 ticks/s; a full-level comparison pass took 44.7 min (about 6 min on the fork).
-- PINE reads run unsynchronised with the EE: re-read the counter to reject torn samples.
-  Saves and loads report no completion: poll for a size-stable file.
-- A session that loads a state **runs free until the socket answers**, so each capture
-  started 1 to 25 frames after its source state, differently every time. Tools pinned a
-  counter value to compensate; those pins are meaningless anywhere else.
-- States saved by hand (hotkey) sit **inside an iteration** (at the vsync wait), not at
-  the loop top. A tool that treated them as loop-top states ran one game update ahead:
-  invisible in 13 compared player fields, visible in the RNG state and every random
-  effect. Cost: a full re-record of the reference chain.
-- Host-timed actions (a START press to skip a movie) landed on different vsyncs per
-  run, so the frame/field phase of everything after differed: re-running a reference
-  set reproduced only 26 of ~1,170 frames, while fork runs were stable.
-- Breakpoint churn pauses the VM and resets the recompilers on every add/remove; with
-  ~1,200 armed the VM could stop while reporting "running". Tools needed kick/retry.
-- No headless audio recording at all; the built-in capture needs a menu click and an
-  FFmpeg of the emulator's own architecture.
-- Hardware-register reads returned zeros through the debug path.
-
-Why it was retired: speed, exactness and audio, as above; and the build could not be
-kept in step with upstream without invalidating every state (the save-state version
-changed four times in a year: 293 states became unloadable).
-
-What the migration taught:
-
-- **A new emulator build is a new reference.** Before any capture from it is used,
-  re-record the conformance sets and compare; equal sets = drop-in, any difference = a
-  change of the reference (record which build each number is relative to), never a port
-  regression. In the source project the software renderers agreed on 906 conformance
-  tests; one upstream change (half-pixel scissor culling) moved 5 to 6 pixels per field.
-- **Most frame differences between builds were the game's frame/field phase**, set by
-  host-timed inputs and load lengths, not the renderer. Pair captures by tick *and*
-  field ([../ps2/display_and_fields.md](../ps2/display_and_fields.md)).
-- Cache every fact tools read from old states (stored phase, save PC, compared spans,
-  lead-in frames) in one JSON before retiring the old build, so no tool needs the old
-  files again. Keep the old captured data; retire only the app.
-- Regenerate named states by **matching game state, not counters** (counters differ
-  between builds): score = differing bytes over named spans, RNG state and clocks
-  included.
-- Retiring anything that belongs to the user (their app, their save slots) is the
-  user's decision and goes to the Trash, never `rm`.
-
-## 11. What we would build first next time (in order)
-
-1. **Launcher with safety rails**: hidden, scratch data, write root, lease, run lock
-   with owner record, per-instance ports, fixed RTC. Everything else assumes it.
-2. **Tick PC + run-to-predicate + `step_ticks`** with reads and hashes in the reply,
-   and transport failures reported as a distinct stop reason.
-3. **Exact states with the pad and card seat inside, and canonical block shapes** from
-   the start, so no recording ever depends on a compatibility mode.
-4. **Input log + input timeline + region hashes**: the verify-exact take (record,
-   replay, compare machines) is the unit of every later recording.
-5. **Watch tables and inline count/log probes** (per-tick tables, coverage, call logs).
-6. **Displayed-field read and the emulated-time audio tap** (pixel and sound oracles).
-7. **Frame store + divergence finder + rewind**.
-8. **Card re-seat**, before the first take that must save.
-9. **A game profile file** and a per-project `[emulator]` config, before the second tool
-   (the general fork now has the profile, section 5; the source project wrote one only
-   when the fork was generalized, after repeating addresses across its tools).
-10. Event logs for disc/SIF/DMA traffic (never built; disc timing was measured the hard
-    way, see [capture_recipes.md](capture_recipes.md) section 11).
-
-Also decide early: which emulator build is *the* reference, and never upgrade it
-mid-project without the re-record plan of section 10.
+Moved to [fork_history_lessons.md](fork_history_lessons.md): how the first level was ported on
+stock PCSX2 2.6.3 with PINE and why that was retired (its section 1), and the order in which
+a debugging emulator's features should be built next time (its section 2).
 
 ## 12. Where the fork lives, and getting it for a new project
 
 *Project convention.* The fork is a separate program with its own repository. The
 library and every game project use **one** published copy of it:
+<https://github.com/FastestMolasses/pcsx2-agent>, a GitHub fork of `PCSX2/pcsx2` with no
+game and no personal data in it (the URL is recorded once, in the library's
+`sync_state.toml`, `[sources.fork]`). Branches: `agent-debug` = the main line, upstream
+PCSX2 **v2.9.217** plus the fork's commits; `base/v2.9.114` = the same layer on the
+earlier upstream base, kept for states made there; `master` = an untouched mirror of
+upstream (a plain clone may land there: it has no `agent/` folder). Only the owner
+pushes to it. Licence split decided by the owner: emulator and engine GPL-3, `agent/` MIT.
 
 **Short path for a new project** (each step's detail is in the fork's own docs, which
 are the authority; nothing here needs its source):
-1. Clone <https://github.com/FastestMolasses/pcsx2-agent> next to the project's
-   repositories and `git switch agent-debug` (`agent/docs/BUILD.md`, "Clone").
+1. Clone it next to the project's repositories and `git switch agent-debug`
+   (`agent/docs/BUILD.md`, "Clone").
 2. Build it (`BUILD.md`, "Prerequisites" through "Check the build"; section 6 here for
    what went wrong on the first machine). About half an hour of dependencies once.
 3. **The user** puts their own BIOS dump in a folder outside every repository
    (`agent/docs/SETUP.md` section 1) and the game image where the project says.
-4. Client, environment, base ini, MCP server, first-run check: `SETUP.md` sections 3-6.
-5. Fill `[emulator]` in the project's `ps2project.toml` and measure the profile
-   (section 5 here; `agent/docs/PROFILES.md`, "Finding the values for a new game").
-6. Record the fork commit with the first state ("Pin the fork commit" below).
+4. Client, environment, MCP server: `SETUP.md` sections 3-6.
+5. **Prove the install before any game is involved** (*tool*): with
+   `PCSX2_AGENT_BIOS_DIR` set, run `agent/tests/test_offline.py`, then
+   `test_bios.py --scratch <a new folder>`, then the game tests with no `--iso` and no
+   profile: `test_game.py`, `test_step.py`, `test_restore.py`, `test_observer.py` (each
+   with its own new `--scratch`). They build and run **the fork's test program**
+   (below): one to three minutes each on the first machine, and a pass means tick
+   stepping, exact save/load, replay and probes without observer effect work on this
+   machine and build.
+6. Fill `[emulator]` in the project's `ps2project.toml` (keep root and run lock
+   included) and measure the profile (section 5; `agent/docs/PROFILES.md`). Copy
+   `game.serial` and `game.crc` from the first launch reply into it.
+7. Run the same four game tests with your own disc, profile and a state
+   (`PCSX2_AGENT_ISO`, `PCSX2_AGENT_PROFILE`, `--state`): a commercial game exercises
+   what the test program cannot.
+8. Record the fork commit and `hello.server_version` with the first state ("Pin the
+   fork commit" below).
 `python3 tools/doctor.py --project <repo>` (library root) reports which of these are done.
 
-- The repository URL is recorded once, in the library's `sync_state.toml`
-  (`[sources.fork] url`, with the branch that carries the debugging additions). Docs,
-  briefs and templates say "the fork's repository" and mean that entry.
-- **Status 2026-12-05: published** at <https://github.com/FastestMolasses/pcsx2-agent>, a
-  GitHub fork of `PCSX2/pcsx2` with no game and no personal data in it. Branches:
-  `agent-debug` = the project's main line, upstream PCSX2 **v2.9.217** plus the fork's
-  commits; `base/v2.9.114` = the same layer on the earlier upstream base, kept for states
-  made there; `master` = an untouched mirror of upstream. Clone, then
-  `git switch agent-debug` (a plain clone may land on `master`, which has no `agent/`
-  folder, unless the repository's default branch has been set to `agent-debug`). Decided
-  by the owner: the name `pcsx2-agent`, the licence split (emulator and engine GPL-3,
-  `agent/` MIT). Only the owner pushes to it.
-- A project gets it by cloning that URL next to its repositories and building it
-  (section 6), then pointing `[emulator] fork_repo`, `fork_app` and `fork_python` in its
-  `ps2project.toml` at the checkout and naming its `bios_dir`, `ini`, `profile` and
-  `run_lock` (section 5). Nothing from the fork is copied into a project or into this
-  library; projects drive it over its socket.
-- Game-specific configuration belongs in the project's profile and `ps2project.toml`,
-  never in the fork (its `CONTRIBUTING.md`: no game titles, serials, addresses or
-  game-named files; no home paths or machine settings).
-- The library follows the fork's **docs** as a sync source (`UPDATING.md`): new
-  features are restated in sections 2 and 3 here and in
-  [capture_recipes.md](capture_recipes.md). Its emulator source is never read for this.
+**The test program** (*tool*, fork `agent/docs/TESTS.md`): `agent/tests/testprog/build.py`
+writes a tiny PS2 ELF, its profile and its symbols from the fork's own code (no SDK, no
+compiler, no game data). A BIOS is still required; a disc is not. It has a main loop
+whose top is only reached by a jump, a loop counter, a vsync counter driven by an
+interrupt handler, a random generator, a checksum that samples an EE timer (so emulated
+timing shows in RAM) and a changing picture. **What it does not prove:** it never reads
+the pad (pad latency and "input reaches the game on the expected tick" need a real
+game), and it has no sound, no disc access, no IOP work of its own, no VU or FPU code
+and only about ten compiled blocks.
 
-What was tested on the general fork (2026-12-05, one machine: Apple Silicon, x86_64
-build under Rosetta 2), on both bases:
+**One version number** (*tool*, fork `agent/docs/API.md` "Versions"): the engine
+(`hello.server_version`), the Python package (`pcsx2dbg.__version__`) and the MCP server
+share one MAJOR.MINOR.PATCH, written in one file that the emulator build reads too.
+Same MAJOR.MINOR = the tested pair. A newer engine with the same MAJOR works (the
+engine only adds). An older engine works reduced, down to 0.5. Anything else is refused
+at launch and at attach unless `allow_incompatible_engine` is given: rebuild the
+emulator from the tree the client comes from. State files follow
+`hello.emulator.save_version`, not this number.
 
-| Check | On v2.9.114 (`049384aa2`) | On v2.9.217 (`b19e85225`) |
-|---|---|---|
-| Build from scratch with the documented commands | built; dependency prefix reused | built (1,055 steps, 4.3 min at 4 jobs); **dependencies rebuilt** with the fork's script (27 min at 4 jobs) |
-| BIOS-only suite, on the generated minimal ini | 97/97 | 97/97, twice |
-| MCP suite, same | 22/22 | 22/22, twice |
-| Offline tests (no emulator) | 28/28 and 35/35 | 28/28 and 35/35 |
-| A fresh clone installs and the MCP handshake lists the tools | 59 tools | 59 tools (documented virtualenv install run for real) |
-| **Any game run** (the three game tests, the v1 smoke test) | **not done** after the generalization | **not done**: the determinism properties (canonical block shapes, exact replay) are unproved on this base, and upstream changed recompiler and VU code in between |
-| Linux; Windows; a native arm64 host; identity signing | **not done** | **not done** |
+What is proven at 0.8.0 (*measured*, fork `agent/docs/TESTS.md`; one machine: Apple
+Silicon, x86_64 build under Rosetta 2, base v2.9.217, generated minimal ini):
 
-**What the upstream update taught** (*tool behaviour*, 206 upstream commits):
+| Check | Result |
+|---|---|
+| Emulator-free tests (`test_offline`, `test_sessions`, `test_cleanup`, `test_client`, the MCP handshake, the docs' links) | pass (74/74, 35/35, 66/66, 40/40) |
+| BIOS suite, MCP suite, v1 smoke | 144/144, 31/31, 70/70 |
+| The four game tests on the test program | 43/43, 8/8, 11/11, 27/27 |
+| The four game tests with one commercial game (1,200 inline probes; a gameplay state) | 41/41, 8/8, 11/11, 25/25: tick stepping, exact save/load, replay and probes without observer effect hold on this base |
+| Recordings made by 0.7.0 with the tick armed (300-tick hash logs) | replay to identical cycle counts and hashes on 0.8.0 **with split probe blocks** (test program and one game; checked by hand, not a repository test) |
+| Logs, states and frame stores recorded by 0.5.0 | replay on 0.6.0 to the recorded end hash and cycle counts (BIOS and one game) |
+
+Limits of that evidence: one game, one machine, the software renderer, MTVU off. Run
+the game tests with your own game before relying on exact replay.
+
+Platforms and CI (*tool*; GitHub Actions on the fork; **no emulator is ever started in
+CI and no BIOS or game is used there**):
+
+| | Status at 0.8.0 |
+|---|---|
+| macOS on Apple Silicon (x86_64 under Rosetta 2) | built and run by hand: everything above |
+| Emulator-free tests | green in CI on Linux, macOS and Windows, Python 3.10 and 3.15 |
+| Linux x86_64 build | green in CI (clang 17; the engine is also parsed by GCC 12). **Never run**: the hidden launch needs a virtual display (`PCSX2_AGENT_DISPLAY`) |
+| Windows x86_64 build | **no green run yet** (MSVC through CMake; the Visual Studio projects do not list the engine's sources). **Never run** |
+| Intel Mac; a native arm64 host | never built or run; no arm64 recompilers exist upstream |
+
+Still open in the fork (its `ROADMAP.md`): running the emulator on Linux, Windows and
+Intel hosts; an engine path without the x86-64 recompilers; loading states across PCSX2
+versions; a test program that reads the pad; a profile-discovery helper (in progress).
+
+**What an upstream update taught** (*tool behaviour*; v2.9.114 to v2.9.217, 206 commits):
 - The rebase had **zero conflicts** and the tree still did not compile: upstream had
   replaced a register array the engine read. A conflict-free rebase proves nothing about
-  hooks or API use; the fork's procedure now says so, and checks every hook in place.
-- Upstream raised the **save-state version four times** (a pad-type enum value changed
-  meaning; a field carved from a reserved tail; a field narrowed; an array replaced by
-  one word). All four are mechanical and lose nothing, but the main state entry is one
-  unstructured stream of raw structs, so any size change moves everything after it, and
-  the version check refuses every older state. Old states load only with a build of
-  `base/v2.9.114`. Cross-version loading (per-bump migrations with a lockstep proof, or
-  regeneration by replay) is on the fork's roadmap, not built; the owner deferred it.
-- Upstream also changed emulation code in that range, so even a converted state or a
-  cold-boot input recording is not guaranteed to replay tick for tick on the new base.
-- Upstream's dependency script changed too (newer Qt and SDL, a different MoltenVK
-  build); a wrapper that patches upstream's script loses its edits silently when the
-  patched lines are rewritten. Diff old base against new base for the script first.
-- Keep the old build folder and a branch at the old base **before** updating; fetch tags
-  separately (`git fetch origin --tags`).
+  hooks or API use; check every hook in place.
+- Upstream raised the **save-state version four times**; the version check refuses every
+  older state, so old states load only in a build of `base/v2.9.114`. Emulation code
+  changed too, so even a converted state or a cold-boot input recording is not
+  guaranteed to replay tick for tick on the new base.
+- A wrapper that patches upstream's dependency script loses its edits silently when the
+  patched lines are rewritten: diff old base against new base for the script first.
+- Keep the old build folder and a branch at the old base **before** updating.
 
-The library's `sync_state.toml` records the fork commit it has absorbed; file headers
-that say "the general fork's client 049384aa2" mean the client as it is on both
-branches (the client did not change in the update). The published commits are the
-ones recorded in `sync_state.toml`.
+**Pin the fork commit a project records on** (**tool** + **convention**). A state loads
+only in a build with the save-state version that saved it, and the fork follows
+upstream: a newer base can raise it, and then every state and every recording that
+starts from one stops loading. Within one base, a fork version can change the timing
+model (0.8.0 did); the engine keeps the older model and recordings name theirs, but a
+script of your own carries no metadata ([determinism_and_replay.md](determinism_and_replay.md)
+section 13). So: a project with states and takes stays on the base that made them until
+it has re-recorded and compared ([fork_history_lessons.md](fork_history_lessons.md) section 1), and records the fork commit,
+`hello.server_version` and the timing model with every state and take. Treat a fork
+update like any other change of the reference.
 
-**Pin the fork commit a project records on** (**tool** + **convention**). A save state
-loads only in a build of the PCSX2 version family that saved it (the fork's
-`TROUBLESHOOTING.md`), and the fork follows upstream: a newer base can raise the
-save-state version, and then every state and every recording that starts from one stops
-loading. A project that already has states and takes stays on a build of the base that
-made them (keep that build folder; do not let a rebuild replace it) until it has
-re-recorded on the new one and compared (section 10). A new project records the fork
-commit and `hello.server_version` with its first state and treats a fork update like
-any other change of the reference.
-
-The source project still ran on the fork's earlier, game-named checkout at this date;
-moving its tools onto the general fork was on that project's roadmap. This library's
-drivers were adapted to the general fork's client and have **not been run against an
-emulator** since (`../../tools/emulator/README.md`).
-
-(The pre-publication checklist that stood here is done: the fork is published, its URL is in `sync_state.toml`, and `python3 tools/sync_sources.py status` prints where to clone it from when no checkout is configured.)
+The library absorbed the fork's docs at `23474dc19` (version 0.8.0; `sync_state.toml`);
+a later sync follows the fork's ongoing work. The library's drivers were adapted to
+that client and have **not been run against an emulator** (`../../tools/emulator/README.md`).
+The source project still ran on the fork's earlier, game-named checkout; its states load
+only in a `base/v2.9.114` build.
 
 ## 13. Lesson: keep game knowledge and personal paths out from the first commit
 
-Generalizing the fork after the fact took one agent lane **under an hour of wall time
-plus a build**. It was that cheap for one reason: the engine was already game-agnostic.
-Only names, defaults, the client's assumptions and the docs had leaked one game and one
-machine: a folder and a branch named after the game, a server name, a built-in BIOS
-folder and ini, a default lock inside one project's build folder, a symbol builder that
-read one repository's layout, a test profile for one serial, home paths in nine files.
-
-The same leaks cost more on the consumer side: every tool that drove the fork (this
-library's drivers, the source project's own) had to be adapted to new variable names,
-a new client location and explicit BIOS, ini and lock arguments, and none of that
-adaptation could be verified without an emulator run.
-
-For the next tool, from the first commit (**convention**):
-
-- game knowledge lives in a **profile file** the project owns, never in the tool;
-- per-machine and personal paths come from **environment variables** with neutral
-  names, never from defaults in the code;
-- names (folders, branches, server strings, variable prefixes) describe the tool, not
-  its first user;
-- the tool's tests skip, with a message, when the user's inputs are missing.
+Moved to [fork_history_lessons.md](fork_history_lessons.md) section 3.
 
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md`, `docs/PCSX2_FORK_GS_DIFF.md` (summary), `docs/PCSX2_TESTING.md`,
   `docs/CAPTURES_AUDIO.md`, `docs/CAPTURES_C7.md`, `docs/PIPELINE_PERF.md` (sections 1 to 3, 8), `CLAUDE.md`
-- fork (general fork, branch `agent-debug`; documentation only): `AGENTS.md` (the fork's own top section), `agent/README.md`, `agent/docs/SETUP.md`, `agent/docs/BUILD.md`, `agent/docs/PROFILES.md`, `agent/docs/SAFETY.md`, `agent/docs/TROUBLESHOOTING.md`, `agent/docs/ROADMAP.md`, `agent/docs/LEGAL.md`, `agent/docs/TESTS.md`, `agent/docs/CHANGELOG.md`, `agent/docs/CONTRIBUTING.md`, `agent/docs/MCP_TOOLS.md`, `agent/profiles/example.json`, `agent/mcp.example.json`
+- fork (general fork, branch `agent-debug`, at `23474dc19`, version 0.8.0; documentation only): fork `AGENTS.md` (the fork's own top section), fork `README.md`, fork `agent/README.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/BUILD.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/SAFETY.md`, fork `agent/docs/API.md` (versions, busy or gone, the capture disk budget), fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/LEGAL.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/CONTRIBUTING.md`, fork `agent/docs/MCP_TOOLS.md`, fork `agent/profiles/example.json`, fork `agent/mcp.example.json`
 - fork, earlier game-named copy (documentation only): its entry and build docs and its agent guide, determinism, safety, recipes, roadmap and troubleshooting docs, for the measurements and history above. In the general fork they are `agent/docs/AGENT_GUIDE.md`, `agent/docs/DETERMINISM.md`, `agent/docs/RECIPES.md`, `agent/docs/PERFORMANCE.md`
 - `<legacy bridge>/ADVANCED_DEBUG_DESIGN.md`, `README.md`, `TESTING.md` (documentation only; the earlier design)
 - `<port>/docs/PCSX2_2_8_LEARNINGS.md`
 - project memory: `pcsx2-fork-debug-tool`, `pcsx2-original-capture`
-- the coordinator's brief for the generalization (2026-12-05): the test results in section 12 and the cost in section 13

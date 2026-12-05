@@ -3,8 +3,8 @@
 
 Origin: <decomp>/tools/pcsx2_session.py @ edcd99d9
 Status: needs-config (untested on a second game); adapted to the general fork's client
-        049384aa2 (folder agent/, PCSX2_AGENT_* environment, per-game profile, BIOS
-        folder and base ini passed explicitly); not run against an emulator since
+        23474dc19 (version 0.8.0: keep root, instance root from the client, profile
+        check, timing model, busy/gone); not run against an emulator since
 Adapt:  fill [emulator] in ps2project.toml (the fork paths, bios_dir, profile; see
         README.md "Config keys") and write the game's profile file (the fork's
         agent/docs/PROFILES.md).  The debugging fork's own Python package `pcsx2dbg`
@@ -22,6 +22,12 @@ Two backends share one API (step, pad, read, write, snapshot, frames_stepped):
     the fork's `pcsx2dbg` launcher: hidden, on scratch data, under the run
     lock, with a lease.  A frame step is one `run {until: {ticks: 1}}` (or one
     `step_ticks` transaction) with the fork's "tick PC" at the main-loop top.
+    Files (fork 0.7.0+): the emulator's data folder with the BIOS copies is
+    disposable scratch, removed by the fork's launcher at shutdown; what the
+    emulator writes on request lands in the instance's write root under the
+    KEEP ROOT ([emulator] keep_root / $PCSX2_AGENT_KEEP), which no tool
+    deletes.  The write root is always taken from the client
+    (ForkSession.root), never built from the scratch folder.
   * OriginalSession - a stock PCSX2 build that has PINE plus a v1 DebugServer
     (JSON lines on TCP 21512).  Kept because ForkSession subclasses it and
     because it shows the no-rebuild mechanism; `--emulator legacy` (or env
@@ -65,7 +71,8 @@ PS2_PCSX2_FORK_RENDERER, PS2_PCSX2_FORK_MTVU, PS2_PCSX2_READ_CHECK,
 PS2_PCSX2_PREFETCH, PS2_PCSX2_PREFETCH_GAP, PS2_PCSX2_BLOCKS,
 PS2_PCSX2_STEP_TICKS.  The fork client's own variables win over the config
 where both name the same thing: PCSX2_AGENT_APP, PCSX2_AGENT_BIOS_DIR,
-PCSX2_AGENT_INI, PCSX2_AGENT_PROFILE, PCSX2_AGENT_OWNER_LABEL.  The run lock
+PCSX2_AGENT_INI, PCSX2_AGENT_PROFILE, PCSX2_AGENT_KEEP, PCSX2_AGENT_OWNER_LABEL.
+The run lock
 is the exception: [emulator] run_lock is the project's one lock, and this
 driver EXPORTS it as PCSX2_AGENT_LOCK (fork_environment below), because the
 client's own default is a per-user lock in the temp folder and tools with
@@ -74,6 +81,20 @@ different lock paths do not exclude each other.
 Comments below cite the origin project's docs (docs/PCSX2_FORK.md,
 docs/PIPELINE_PERF.md, docs/FULL_RUN_PLAN.md "GUIDED-nn"); their distilled
 versions are ../../knowledge/emulator/*.md.
+
+Errors: three kinds, never to be confused.  A game condition (a beat not
+reached) is an ordinary exception of the caller's own.  A host condition is a
+TransportError (a BaseException, so no `except Exception` reads it as the
+game's answer), with two named subclasses since fork 0.7.0: EmulatorBusyError
+(no reply in time, the emulator is alive: after a run command the run goes on
+inside it, so wait with `run_wait {run_seq}` or end it with `halt`; never
+repeat a command blindly) and EmulatorGoneError (the emulator exited: this
+session is over; relaunch, never retry on it).
+
+Timing model (fork 0.8.0): `ForkSession.timing` says which model the instance
+runs (fork_timing); a recording replays exactly only under the model that
+made it, so every take's own metadata records it and probe_blocks_for() says
+what to launch a replay with.
 
 Example:
     from pcsx2_session import open_original
@@ -281,6 +302,31 @@ class _Config:
         return self._path(v) if v else None
 
     @cached_property
+    def KEEP_ROOT(self) -> Path | None:     # $PCSX2_AGENT_KEEP, else [emulator] keep_root (None: the fork's default)
+        # The fork's keep root (0.7.0+): every instance's write root and log live under
+        # <keep root>/<session id>/, and no cleaning command deletes them.  The fork's
+        # default is <scratch base>/keep, in the temp directory, which the operating
+        # system clears by itself: a project names a durable folder for what it keeps.
+        return self.project.emulator_keep_root()
+
+    @cached_property
+    def BLOCKS(self) -> str:                # $PS2_PCSX2_BLOCKS, else [emulator] blocks; "canonical" by default
+        # "canonical" (the fork's default since engine 0.4.0: restore-then-run equals the
+        # straight run) or "upstream" (timing model 1: only for a project whose recordings
+        # were made before 0.4.0 or on upstream block shapes).
+        v = (_env("BLOCKS") or self._emu("blocks") or "canonical").strip().lower()
+        if v not in ("canonical", "upstream"):
+            raise ConfigError(f'[emulator] blocks / PS2_PCSX2_BLOCKS: "canonical" or "upstream", not {v!r}')
+        return v
+
+    @cached_property
+    def PROBE_BLOCKS(self) -> str | None:   # the profile's timing.probe_blocks ("split" | "whole" | None)
+        # None = the engine's default (whole probe blocks since fork 0.8.0).  A project that
+        # keeps recordings made by engines 0.4.0-0.7.x with the tick armed pins "split".
+        prof = self.PROFILE
+        return getattr(prof, "probe_blocks", None) if prof is not None else None
+
+    @cached_property
     def FORK_STATES(self) -> Path:          # [emulator] fork_states: states the fork saved + manifest.json
         return self._path(self._emu("fork_states", self.REFERENCE / "fork-states"))
 
@@ -357,7 +403,7 @@ def fork_environment() -> dict[str, str]:
     return what was exported.
 
     The client takes its defaults from the environment when it is IMPORTED (run lock,
-    emulator, BIOS folder, base ini) and its command-line helpers
+    emulator, BIOS folder, base ini, keep root) and its command-line helpers
     (`python3 -m pcsx2dbg.sessions lock`) read the same names, so this runs before
     every import of `pcsx2dbg` (fork_python).  PCSX2_AGENT_LOCK is set to the
     project's [emulator] run_lock even when the variable already holds something
@@ -380,8 +426,25 @@ def fork_environment() -> dict[str, str]:
     profile = CFG.project.emulator_profile_path()
     if profile is not None:
         out["PCSX2_AGENT_PROFILE"] = str(profile)
+    if CFG.KEEP_ROOT is not None:
+        out["PCSX2_AGENT_KEEP"] = str(_checked_keep_root(CFG.KEEP_ROOT))
     os.environ.update(out)
     return out
+
+
+def _checked_keep_root(keep: Path) -> Path:
+    """The keep root, refused where the fork's launcher refuses it on macOS: under
+    ~/Documents (macOS asks before an app may open files there, and a hidden emulator
+    blocks on that question).  The fork's own guards (protected folders, the home
+    folder, the file-system root) still apply at launch."""
+    keep = Path(keep).expanduser()
+    if sys.platform == "darwin":
+        documents = (Path.home() / "Documents").resolve()
+        real = keep.resolve()
+        if real == documents or documents in real.parents:
+            raise ValueError(f"the keep root must be outside ~/Documents on macOS: {keep} "
+                             "([emulator] keep_root / PCSX2_AGENT_KEEP)")
+    return keep
 
 
 def fork_python() -> Path:
@@ -401,21 +464,110 @@ def fork_import(module: str, attr: str | None = None) -> LazyImport:
 
 def fork_launch_defaults() -> dict:
     """The LaunchConfig fields every launch of this project passes: the emulator, the
-    BIOS folder and the base ini.  The general fork has no built-in BIOS folder or
-    ini, so a tool that builds its own LaunchConfig starts from these:
-    `LaunchConfig(**fork_launch_defaults(), iso=..., ...)`."""
-    return {"app": CFG.FORK_APP, "bios_dir": CFG.BIOS_DIR, "ini": CFG.FORK_INI}
+    BIOS folder and the base ini, plus `split_probe_blocks=True` when the project's
+    profile pins `timing.probe_blocks: "split"` (recordings made by engines 0.4.0 to
+    0.7.x).  The general fork has no built-in BIOS folder or ini, so a tool that
+    builds its own LaunchConfig starts from these:
+    `LaunchConfig(**fork_launch_defaults(), iso=..., ...)`.  A tool that replays one
+    recording overrides the key from that recording's own metadata
+    (`split_probe_blocks=probe_blocks_for(meta) == "split"`)."""
+    out = {"app": CFG.FORK_APP, "bios_dir": CFG.BIOS_DIR, "ini": CFG.FORK_INI}
+    if CFG.PROBE_BLOCKS == "split":
+        out["split_probe_blocks"] = True
+    return out
 
 
-def check_fork_server(hello: dict) -> None:
-    """Refuse a DebugServer that is not the general fork's (`hello.server`).  A reply
-    without the field is let through: the name is the only thing that changed in the
-    protocol, and a build that predates the field is caught by its version instead."""
+def check_fork_server(hello: dict) -> dict | None:
+    """Refuse a DebugServer that is not the general fork's (`hello.server`), or one the
+    client at [emulator] fork_python cannot drive (the client's own `compatibility()`
+    rule, fork 0.6.0+: another MAJOR, or an engine older than the client's MIN_ENGINE).
+    Returns the compatibility dict {client, engine, same, compatible, note}, or None
+    with a client that predates the rule.  A reply without `server` is let through: a
+    build that predates the field is caught by its version instead."""
     name = hello.get("server")
     if name is not None and name != FORK_SERVER_NAME:
         raise RuntimeError(f"the DebugServer calls itself {name!r}, not {FORK_SERVER_NAME!r}: "
                            "[emulator] fork_app / PCSX2_AGENT_APP names another build than the "
                            "client at [emulator] fork_python was written for")
+    try:
+        from pcsx2dbg.client import compatibility   # the fork's MIT client, 0.6.0+
+    except ImportError:
+        return None
+    vers = compatibility(hello.get("server_version"))
+    if not vers.get("compatible", True):
+        raise RuntimeError(f"the client at [emulator] fork_python cannot drive the emulator build at "
+                           f"[emulator] fork_app: {vers.get('note')}")
+    return vers
+
+
+# Timing models (fork 0.8.0; ../../knowledge/emulator/determinism_and_replay.md): how the
+# engine shapes compiled blocks, which decides emulated timing to the cycle.
+#   1  upstream blocks (cache-history dependent)
+#   2  canonical blocks, an armed stop probe (the tick PC) SPLITS its block: engines 0.4.0-0.7.x
+#   3  canonical blocks, WHOLE probe blocks: 0.8.0+, arming the tick PC changes no timing
+# A recording replays exactly only under the model that made it.
+LEGACY_TIMING_MODEL = 2
+PROBE_BLOCKS_OF_MODEL = {2: "split", 3: "whole"}
+
+
+def fork_timing(hello: dict) -> dict:
+    """The timing model an instance runs, from its `hello`:
+    {"timing_model": 1|2|3, "probe_blocks": "whole"|"split", "engine": <server_version>}.
+    An engine that reports no `probe_blocks` predates 0.8.0 and has split probe blocks
+    only: model 2, or model 1 when it runs upstream blocks (`canonical_blocks` false).
+    Write this dict into the metadata of everything recorded on the instance, under the
+    key "timing"; probe_blocks_for() reads it back."""
+    emu = hello.get("emulator") or {}
+    canonical = bool(emu.get("canonical_blocks", True))
+    blocks = emu.get("probe_blocks")
+    if blocks not in ("whole", "split"):
+        blocks = "split"                                    # before 0.8.0
+    model = emu.get("timing_model")
+    if not isinstance(model, int) or isinstance(model, bool):
+        model = 1 if not canonical else (3 if blocks == "whole" else 2)
+    return {"timing_model": model, "probe_blocks": blocks, "engine": hello.get("server_version")}
+
+
+def probe_blocks_for(meta: dict | None) -> str:
+    """The probe block shape to launch with to replay a recording whose own metadata is
+    `meta` (a take.json, a snapshot.json, a launch.log): `meta["timing"]["probe_blocks"]`
+    when the recording says, else "split".  A recording that does not say was made
+    before fork 0.8.0, when an armed tick PC always split its block (the fork's own
+    rule for input logs and frame stores).  Pass the result as
+    `ForkSession(..., probe_blocks=...)` or
+    `LaunchConfig(split_probe_blocks=probe_blocks_for(meta) == "split")`."""
+    timing = (meta or {}).get("timing")
+    if isinstance(timing, dict):
+        blocks = timing.get("probe_blocks")
+        if blocks in ("whole", "split"):
+            return blocks
+        model = timing.get("timing_model")
+        if model in PROBE_BLOCKS_OF_MODEL:
+            return PROBE_BLOCKS_OF_MODEL[model]
+    return "split"
+
+
+def read_input_log(path):
+    """An input log the fork wrote (`input_log {on, path}`), as the fork's
+    `pcsx2dbg.inputs.InputLog`: every pad slot when the log has its `.ports` file
+    (format 2, engine 0.6.0+), one port otherwise (format 1); `.timing_model` is the
+    model it was recorded under (2 when the log does not say).  Give the log's own
+    path, not the `.ports` file; keep both files together."""
+    fork_python()
+    from pcsx2dbg.inputs import read_log   # the fork's MIT client, 0.6.0+
+    return read_log(path)
+
+
+def replay_input_log(client, path, timing: str = "recording") -> dict:
+    """Install an input log on a PAUSED instance that stands at the recording's start
+    state (every recorded pad slot and the marked memory-card re-seats), through the
+    fork's `pcsx2dbg.inputs.replay`.  timing "recording" first puts the instance on the
+    log's probe block shape (a log made before 0.8.0 gets split blocks); "keep" leaves
+    it.  Returns the fork's result ({vsyncs, ports, ..., timing}): run `vsyncs` vsyncs
+    next, and read `timing.warning` when present."""
+    fork_python()
+    from pcsx2dbg.inputs import replay   # the fork's MIT client, 0.6.0+
+    return replay(client, read_input_log(path), timing=timing)
 
 
 # Parallel lanes (the origin's tools/route_lanes.py).  The fork guide allows several
@@ -608,7 +760,63 @@ class TransportError(BaseException):
     RuntimeError` or `except Exception` ("not reached", "try the next candidate") never
     swallows it, so it ends the try (record_guided_run.record_try records it) instead of
     being read as the game's answer.  GUIDED-19 saw replays differ at load average 22-30;
-    docs/PIPELINE_PERF.md section 8."""
+    docs/PIPELINE_PERF.md section 8.
+
+    Two subclasses say WHICH host condition, when the fork's client knows (0.7.0+):
+    EmulatorBusyError and EmulatorGoneError.  A plain TransportError is any other
+    failure of the connection (the client closed it: a late reply is never read as the
+    next answer)."""
+
+
+class EmulatorBusyError(TransportError):
+    """No reply within the timeout, and the emulator is ALIVE (the fork client's
+    `EmulatorBusy`): a long run, a big save, a loaded host, or a stuck VM.  `info` is the
+    client's dict {error: "busy", message, cmd, waited_s, responding, advancing?, state?,
+    run_in_progress?, run_seq?, process?, next: [...]}.
+
+    What a caller does: after a run command (run, step_ticks, restore_frame) the run GOES
+    ON inside the emulator: wait for it with `run_wait {run_seq, timeout_s}` or end it at
+    the next vsync boundary with `halt`.  After any other command, check its effect
+    before sending it again.  Never repeat a command blindly, and never read the try as
+    the game's answer."""
+
+    def __init__(self, message: str, info: dict | None = None):
+        super().__init__(message)
+        self.info = dict(info or {})
+
+
+class EmulatorGoneError(TransportError):
+    """Nothing answers on the DebugServer's port and the process is not alive (the fork
+    client's `EmulatorGone`): it exited, crashed, was killed, or its lease ran out.
+    `info` is the client's dict {error: "gone", message, cmd, process? {pid, alive, exit,
+    cause, crash_reports, log, log_tail}, next: [...]}.
+
+    What a caller does: this session is OVER.  Close it (close() releases the run lock
+    and lets the launcher remove the scratch), read `info["process"]` for the cause, and
+    relaunch from the last kept state.  Never retry a request on it."""
+
+    def __init__(self, message: str, info: dict | None = None):
+        super().__init__(message)
+        self.info = dict(info or {})
+
+
+def transport_error(cmd, exc: BaseException) -> TransportError:
+    """The driver's error for a failed request: the fork client's `EmulatorBusy` /
+    `EmulatorGone` (0.7.0+) keep their meaning and their `info`; any other timeout,
+    socket error or closed connection is a plain TransportError.  The fork's two classes
+    subclass TimeoutError and ConnectionError, so they are tested FIRST.  An older client
+    has neither class: everything is then a TransportError, as before."""
+    what = f"DebugServer {cmd}: {type(exc).__name__}: {exc}"
+    try:
+        from pcsx2dbg.client import EmulatorBusy, EmulatorGone   # the fork's MIT client, 0.7.0+
+    except ImportError:
+        EmulatorBusy = EmulatorGone = None
+    info = getattr(exc, "info", None)
+    if EmulatorBusy is not None and isinstance(exc, EmulatorBusy):
+        return EmulatorBusyError(what, info)
+    if EmulatorGone is not None and isinstance(exc, EmulatorGone):
+        return EmulatorGoneError(what, info)
+    return TransportError(what)
 
 
 class DebugServer:
@@ -656,10 +864,17 @@ def guarded_client_class():
             """The DebugServer client with the driver's rules: a timeout or a dropped connection is
             a TransportError (the late reply of a timed-out request is never read as the next
             answer: the socket is closed, the next call reconnects), and `before(cmd)` runs first
-            (the session flushes a pending pad and drops its prefetch cache there)."""
+            (the session flushes a pending pad and drops its prefetch cache there).  Since fork
+            0.7.0 the client says whether the emulator is busy or gone: EmulatorBusyError /
+            EmulatorGoneError (transport_error), each with the client's `info`.
+            `process_report`: the launcher instance's `process_report`, so a gone emulator's
+            error carries the exit cause and the last log lines."""
 
-            def __init__(self, port: int, before=None):
-                super().__init__(port)
+            def __init__(self, port: int, before=None, process_report=None):
+                try:
+                    super().__init__(port, process_report=process_report)
+                except TypeError:                      # a client before 0.7.0
+                    super().__init__(port)
                 self.before = before
 
             def request(self, obj, timeout=None):
@@ -669,15 +884,15 @@ def guarded_client_class():
                     return super().request(obj, timeout)
                 except (TimeoutError, OSError, EOFError) as e:
                     self.close()
-                    raise TransportError(f"DebugServer {obj.get('cmd')}: {type(e).__name__}: {e}") from None
+                    raise transport_error(obj.get("cmd") if isinstance(obj, dict) else None, e) from None
 
         _GUARDED_CLIENT = _GuardedClient
     return _GUARDED_CLIENT
 
 
-def GuardedClient(port: int, before=None):
+def GuardedClient(port: int, before=None, process_report=None):
     """A DebugServer client with the driver's transport rules (guarded_client_class)."""
-    return guarded_client_class()(port, before)
+    return guarded_client_class()(port, before, process_report)
 
 
 class Pine:
@@ -1307,10 +1522,16 @@ class ForkSession(OriginalSession):
     docs/PCSX2_FORK.md).
 
     Same API (step, pad, read, write, snapshot, frames_stepped), launched
-    through the fork's own pcsx2dbg launcher: hidden, on a fresh scratch
-    folder outside ~/Documents (copies of the BIOS folder [emulator] bios_dir
-    and of the base ini [emulator] ini, the ISO APFS-cloned, the write root
-    inside it), software renderer, no frame limiter.  A frame step
+    through the fork's own pcsx2dbg launcher: hidden, software renderer, no
+    frame limiter, on two trees (fork 0.7.0+).  SCRATCH (`scratch_base`,
+    outside ~/Documents): the emulator's data folder with copies of the BIOS
+    folder [emulator] bios_dir and of the base ini [emulator] ini, and the
+    ISO clone; disposable, removed by the launcher when the instance shuts
+    down.  KEEP (`keep_base`: [emulator] keep_root / $PCSX2_AGENT_KEEP, else
+    the fork's default <scratch base>/keep): the instance's write root
+    (`self.root`, taken from the client, never built by hand) and its log,
+    under `self.keep_dir`; no tool deletes them, and neither does this
+    driver.  A frame step
     is one fork `run {until: {ticks: 1}}` with the tick PC at the main-loop top
     (the same boundary as the legacy breakpoint, one request instead of a
     resume-and-poll); memory reads stay on PINE (this instance's socket).
@@ -1321,8 +1542,18 @@ class ForkSession(OriginalSession):
     save version and do not load); fork_state() resolves names through
     <[emulator] fork_states>/manifest.json.
     The session takes the run lock ([emulator] run_lock) itself (waiting up to
-    `lock_wait` seconds for another run to finish) and removes it, the scratch
-    folder and the ISO clone on close; no emulator is left running."""
+    `lock_wait` seconds for another run to finish) and releases it on close;
+    the launcher's close shuts the instance down and removes its scratch (BIOS
+    copies, ISO clone); no emulator is left running.  close() deletes nothing
+    itself: what the session wrote stays in the keep folder until the caller
+    moves it or a human removes it (the fork's `sessions clean`).
+
+    After the launch: `self.game` is what runs (`hello.game`: kind, serial,
+    crc), `self.timing` the timing model (fork_timing), `self.versions` the
+    client/engine pair.  The project's profile is checked against the running
+    game with the fork's own rule (serial and optional crc): a profile for
+    another game shuts the instance down and raises, unless
+    `allow_profile_mismatch`."""
 
     boundary_timeout = 30.0
     # run stops that end a step: the loop top, or a pause the caller armed
@@ -1335,13 +1566,24 @@ class ForkSession(OriginalSession):
                  lease_s: int = 1800, rtc: str = "2026-01-01 00:00:00", align: bool = True,
                  boundary_timeout: float | None = None, ini_overrides: dict | None = None,
                  mtvu: bool | None = None, label: str | None = None, step_ticks: bool | None = None,
-                 upstream_blocks: bool | None = None,
+                 upstream_blocks: bool | None = None, keep_base: Path | None = None,
+                 probe_blocks: str | None = None, allow_profile_mismatch: bool = False,
                  **_ignored):
         """app / iso / renderer / lock: None (lock: FROM_CONFIG) = the project config's
         value ([emulator] fork_app, iso, run_lock; renderer 13 = software, or env
         PS2_PCSX2_FORK_RENDERER); lock=None = take no run lock (a lane whose parent
         holds it).  The BIOS folder and the base ini are always the project's
         ([emulator] bios_dir, ini).
+        keep_base: the keep root this session's write root goes under; None = the
+        project's ([emulator] keep_root / $PCSX2_AGENT_KEEP), else the fork's default
+        under the scratch base (in the temp directory: fine for a probe, wrong for
+        anything the project relies on).
+        probe_blocks: "split" | "whole" | None.  None = the profile's
+        timing.probe_blocks, else the engine's default (whole since fork 0.8.0).  A tool
+        that REPLAYS a recording passes probe_blocks_for(<the recording's metadata>): a
+        recording is exact only under the timing model that made it.
+        allow_profile_mismatch: keep an instance whose running game is not the profile's
+        (another pressing of the same program whose addresses are known to be equal).
         state None = a cold boot of the disc (fixed RTC `rtc`, so boots repeat).
         A state load starts paused ([UI] StartPaused), so nothing runs between
         the load and the first request.  align False = stay exactly on the loaded
@@ -1350,14 +1592,22 @@ class ForkSession(OriginalSession):
         tick at the loaded PC without executing).  Either way step(n) advances
         exactly n frames (see _resume_to_boundary)."""
         self.align = align
-        # Block mode (DebugServer 0.4.0, docs/PCSX2_FORK.md "block modes"): canonical blocks are the
-        # server's default, but everything recorded before 0.4.0 (states, fork_refs, the guided
-        # takes g01..g46) replays exactly only with upstream block shapes.  None = upstream unless
-        # PS2_PCSX2_BLOCKS=canonical; a tool recording something new passes False explicitly.
-        # A NEW project has nothing recorded before 0.4.0: record on canonical blocks (pass
-        # upstream_blocks=False, or export PS2_PCSX2_BLOCKS=canonical) from the first state on.
-        self.upstream_blocks = (_env("BLOCKS", "upstream") != "canonical"
+        # Block mode (DebugServer 0.4.0): canonical blocks are the engine's default and what makes
+        # restore-then-run equal the straight run.  None = the project's [emulator] blocks
+        # (PS2_PCSX2_BLOCKS wins), "canonical" unless the project says otherwise.  Only a project
+        # whose recordings were made on upstream block shapes (before 0.4.0; timing model 1) sets
+        # "upstream", because those replay exactly only that way.
+        # (Extermination example: its states and first takes predate 0.4.0, so its config says
+        # blocks = "upstream"; the origin's driver had that as its built-in default.)
+        self.upstream_blocks = (CFG.BLOCKS == "upstream"
                                 if upstream_blocks is None else bool(upstream_blocks))
+        # Probe block shape (DebugServer 0.8.0): whole blocks are the engine's default and have no
+        # observer effect at a branch target; recordings made by 0.4.0-0.7.x with the tick armed
+        # were timed with split blocks and replay exactly only with them.
+        if probe_blocks not in (None, "split", "whole"):
+            raise ValueError(f'probe_blocks: "split", "whole" or None, not {probe_blocks!r}')
+        self.probe_blocks = probe_blocks if probe_blocks is not None else CFG.PROBE_BLOCKS
+        self.allow_profile_mismatch = bool(allow_profile_mismatch)
         # step_ticks (DebugServer 0.3.0): the pad, the tick and the repeated reads in ONE request on
         # the session's connection (docs/PIPELINE_PERF.md section 8).  False (or env
         # PS2_PCSX2_STEP_TICKS=0) = the earlier path: pad_set on a second connection,
@@ -1395,6 +1645,8 @@ class ForkSession(OriginalSession):
         documents = (Path.home() / "Documents").resolve()
         if documents in self.scratch_base.resolve().parents:
             raise ValueError(f"scratch must be outside ~/Documents: {self.scratch_base}")
+        keep = keep_base if keep_base is not None else CFG.KEEP_ROOT
+        self.keep_base = _checked_keep_root(Path(keep)) if keep is not None else None
         self.lock, self.lock_wait = (Path(lock) if lock else None), lock_wait
         self.log_dir = Path(log_dir) if log_dir else CFG.SESSION_LOGS
         self.ready_timeout, self.lease_s = ready_timeout, lease_s
@@ -1408,6 +1660,10 @@ class ForkSession(OriginalSession):
         self.debug = DebugServer()
         self.frames_stepped = 0
         self.hello: dict = {}
+        self.game: dict | None = None        # hello.game (fork 0.6.0+): kind, serial, crc, title
+        self.timing: dict = {}               # fork_timing(hello): timing_model, probe_blocks, engine
+        self.versions: dict | None = None    # the client's compatibility() with this engine
+        self.profile_check: dict | None = None
         self._fs = None
         self._inst = None
         self._client = None
@@ -1457,9 +1713,12 @@ class ForkSession(OriginalSession):
             self._take_lock()
             self._wait_no_emulator()
         self.scratch_base.mkdir(parents=True, exist_ok=True)
+        session_kw = {}
+        if self.keep_base is not None:
+            session_kw["keep_base"] = self.keep_base        # fork 0.7.0+: where the write root goes
         self._fs = Session(scratch_base=self.scratch_base, lock=None, label=self.label, token=self.token,
                            held_lock=Path(_env("FORK_LOCK_HELD")) if lane is not None
-                           else (self.lock if self._locked else None))
+                           else (self.lock if self._locked else None), **session_kw)
         self._fs.open()
         # A cold boot runs the disc's own boot ELF (an -elf override on a cold boot
         # leaves the EE in the kernel: "Failed to read ELF"); a state load gets
@@ -1471,16 +1730,29 @@ class ForkSession(OriginalSession):
                            lease_s=self.lease_s, rtc=None if self.state else self.rtc,
                            ini_overrides={**({"UI": {"StartPaused": "true"}} if self.state else {}),
                                           **getattr(self, "ini_overrides", {})})
+        if getattr(self, "probe_blocks", None) == "split":
+            cfg.split_probe_blocks = True                   # fork 0.8.0+: the 0.4.0-0.7.x timing
         if lane is not None:
             cfg.port, cfg.pine_slot = LANE_PORT_BASE + lane, LANE_PINE_BASE + lane
         self._inst = self._fs.launch("orig", cfg)
         self.pid = self._inst.pid
         self._client = c = self.make_client()
+        # before anything can raise: close() clears the pad through self.debug, and the
+        # default one talks to port 21512, which in a lane is another session's emulator
+        self.debug = ForkV1Debug(self._inst.port, c, on_mutate=self._vm_mutated)
         c.wait_vm(self.ready_timeout)
         hello = c.call("hello")
-        check_fork_server(hello)
+        self.versions = check_fork_server(hello)
         self.hello = hello.get("emulator", {})
-        self.debug = ForkV1Debug(self._inst.port, c, on_mutate=self._vm_mutated)
+        self.game = hello.get("game")
+        self.timing = fork_timing(hello)
+        if getattr(self, "probe_blocks", None) in ("split", "whole") \
+                and self.timing["probe_blocks"] != self.probe_blocks:
+            # an engine before 0.8.0 knows split blocks only; a client before 0.8.0 ignores the option
+            raise RuntimeError(f"asked for {self.probe_blocks} probe blocks, the instance runs "
+                               f"{self.timing['probe_blocks']} (engine {self.timing['engine']}): "
+                               "rebuild the emulator and use the client from the same tree")
+        self.profile_check = self._check_profile(hello)
         self.load_state_info = c.call("state")
         c.call("halt")
         self.debug.call({"cmd": "pad_set", "clear": True})
@@ -1497,16 +1769,71 @@ class ForkSession(OriginalSession):
                 time.sleep(0.1)
         (self.log_dir / "launch.log").write_text(json.dumps(
             {"instance": self._inst.info(), "hello": self.hello, "state": str(self.state),
-             "blocks": "upstream" if self.upstream_blocks else "canonical"}, indent=1) + "\n")
+             "blocks": "upstream" if self.upstream_blocks else "canonical",
+             "timing": self.timing, "engine": self.timing.get("engine"),
+             "game": self._game_id(), "versions": self.versions, "profile_check": self.profile_check,
+             "root": str(self.root), "keep_dir": str(self.keep_dir)}, indent=1) + "\n", encoding="utf-8")
         self._ee_cycle = c.call("state").get("ee_cycle")
         if self.align:
             self._run_tick()
         return self
 
+    # -- where the session's files are (fork 0.7.0+) --------------------------------------
+    @property
+    def root(self) -> Path:
+        """The instance's write root: every path given to the emulator (state_save, gs_field,
+        capture_start, input_log, tables) is relative to it.  Always the client's own value
+        (`Instance.root`; since fork 0.7.0 a folder under the keep root, before that
+        <scratch>/<session>/<instance>/root): never build it from the scratch folder."""
+        if self._inst is None:
+            raise RuntimeError("no instance: the write root exists only while the session is open")
+        return Path(self._inst.root)
+
+    @property
+    def keep_dir(self) -> Path:
+        """The fork session's keep folder (<keep root>/<session id>): the write root and the
+        emulator's logs are inside it, and no tool deletes it.  With a client before 0.7.0
+        (no keep folder) this is the write root's parent."""
+        if self._fs is None:
+            raise RuntimeError("no session: the keep folder exists only while the session is open")
+        keep = getattr(self._fs, "keep_dir", None)
+        return Path(keep) if keep is not None else self.root.parent
+
+    def _game_id(self) -> dict | None:
+        """{kind, serial, crc} of what runs (hello.game), for the session's own metadata."""
+        if not isinstance(self.game, dict):
+            return None
+        return {k: self.game.get(k) for k in ("kind", "serial", "crc")}
+
+    def _check_profile(self, hello: dict) -> dict | None:
+        """The project's profile against the running game, by the fork's own rule
+        (pcsx2dbg.profile.Profile.require_game, fork 0.6.0+: the serial, and the crc when
+        the profile names one).  A profile for another game: the instance is shut down and
+        the fork's ProfileMismatch is raised (its addresses would be wrong here), unless
+        allow_profile_mismatch.  Returns the check {checked, match, profile, running, why},
+        or None when the project names no profile or the client predates the check."""
+        path = CFG.project.emulator_profile_path()
+        if path is None:
+            return None
+        try:
+            from pcsx2dbg.profile import Profile   # the fork's MIT client
+        except ImportError:
+            return None
+        prof = Profile.load(path)
+        if not hasattr(prof, "require_game"):       # a client before 0.6.0
+            return None
+        try:
+            return prof.require_game(hello, allow_mismatch=getattr(self, "allow_profile_mismatch", False))
+        except Exception:
+            self.close()                            # shuts the instance down, releases the run lock
+            raise
+
     # -- the driver's transport rules (docs/PIPELINE_PERF.md section 8) -------------------
     def make_client(self) -> GuardedClient:
-        """The session's own DebugServer connection: a timeout or a drop is a TransportError."""
-        return GuardedClient(self._inst.port, before=self._before_command)
+        """The session's own DebugServer connection: a timeout or a drop is a TransportError
+        (EmulatorBusyError / EmulatorGoneError when the fork's client says which)."""
+        return GuardedClient(self._inst.port, before=self._before_command,
+                             process_report=getattr(self._inst, "process_report", None))
 
     def make_pine(self) -> Pine:
         """PINE for memory reads (60 s: a fork read under heavy host load took over 5 s once);
@@ -1607,16 +1934,19 @@ class ForkSession(OriginalSession):
         self._snaps += 1
         rel = f"snap/{CFG.SERIAL}.snap{self._snaps:03d}.p2s"
         sv = self._client.call("state_save", path=rel, timeout=300)
-        src = self._inst.root / rel
+        src = self.root / rel
         for name, dst in (("eeMemory.bin", "eeMemory.bin"), ("GS.bin", "gs.bin"),
                           ("Scratchpad.bin", "scratchpad.bin")):
             (out / dst).write_bytes(extract_zstd_entry(src, name))
         field = self._client.call("gs_field", path=f"snap/field{self._snaps:03d}.png")
-        shutil.copyfile(self._inst.root / f"snap/field{self._snaps:03d}.png", out / "original.png")
+        shutil.copyfile(self.root / f"snap/field{self._snaps:03d}.png", out / "original.png")
         shutil.move(str(src), out / "state.p2s")
         phase = read_phase(self)
         info = {"emulator": "fork", "fork_rev": self.hello.get("rev"), "fork_hash": self.hello.get("hash"),
                 "save_version": sv.get("save_version"), "source_state": str(self.state),
+                # the timing model the snapshot was made under (replay under the same one:
+                # probe_blocks_for), the engine version and what was running
+                "timing": self.timing, "engine": self.timing.get("engine"), "game": self._game_id(),
                 "source_sha256": self._digest, "frames_stepped": self.frames_stepped,
                 "main_loop_counter": phase["counter"], "vsync_counter": phase["vsync"],
                 "frame_index": phase["frame_index"], "field": phase["field"],
@@ -1624,10 +1954,15 @@ class ForkSession(OriginalSession):
                 # the displayed field's facts (gs_field); "field" above is the game's own field byte
                 "gs_field": {k: field.get(k) for k in ("width", "height", "psm", "rgba_xxh3", "renderer")},
                 "ee_sha256": hashlib.sha256((out / "eeMemory.bin").read_bytes()).hexdigest()}
-        (out / "snapshot.json").write_text(json.dumps(info, indent=2) + "\n")
+        (out / "snapshot.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         return info
 
     def close(self) -> None:
+        """Shut the instance down and release the run lock.  Deletes nothing itself: the
+        fork's launcher removes the disposable scratch (BIOS copies, the emulator's data
+        folder, the ISO clone) once the emulator is gone, and what the session wrote stays
+        in its keep folder (fork 0.7.0+).  A driver that removed "its" session folder was
+        the defect the fork's two trees exist to rule out."""
         if self._fs is None and not self._locked:
             return
         try:
@@ -1644,10 +1979,7 @@ class ForkSession(OriginalSession):
                     pass
                 self.pine = None
             if self._fs is not None:
-                self._fs.close()             # shuts the instance down, removes the ISO clone
-                d = self._fs.dir.resolve()
-                if d.is_dir() and not d.is_symlink() and self.scratch_base.resolve() in d.parents:
-                    shutil.rmtree(d)         # BIOS copies; absolute path inside our scratch base
+                self._fs.close()             # shuts the instance down; the launcher removes its scratch
         finally:
             self._fs = self._inst = self._client = None
             self.pid = None

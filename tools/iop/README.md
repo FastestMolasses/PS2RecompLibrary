@@ -78,3 +78,11 @@ phase entries from an IOP-tick capture), `tools/audio/capture_sound_original.py`
 (per-tick EE sound state and exchanges), `tools/overlay/` (decomp-side overlay
 split / link / pack), `tools/emulator/` (session and capture harnesses the recorders
 import from the decomp repo).
+
+## Emulator fork client (2026-12-05)
+
+`record_drive_replay_guided.py` follows the general fork's client 23474dc19 (fork version 0.8.0). Not run against an emulator.
+Its replays go through `record_original_play.open_session()` (the project's run lock and
+keep root), `replay_config_for(start)` (the take's block mode and probe-block shape),
+`timeline_args(take)` (every pad slot the take used) and `instance_root(inst)` (the write
+root the client reports).

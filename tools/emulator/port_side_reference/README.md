@@ -100,3 +100,13 @@ the launcher. The default port answers disc reads at host speed.
 ## One copy per module
 
 `record_drive_replay.py`, `record_drive_replay_guided.py` and `build_start_saves.py` here are **shims**: the one copy of each lives in `tools/iop` and `tools/services`.
+
+## Emulator fork client (2026-12-05)
+
+`take_clock.py` and `record_rand_replay.py` follow the general fork's client 23474dc19 (fork version 0.8.0). Not run against an emulator.
+They take the write root from the client (`record_original_play.instance_root`,
+`ForkSession.root`), and `take_clock.py` replays under the take's own timing model
+(`replay_config_for(start)`) with every pad slot (`timeline_args(take)`). `watch_takes.py`
+reads the 32-byte input records of one port (all the source project's takes used one
+controller); a take with a second controller also has `input.log.ports`, read with
+`record_original_play.pad_tracks()`.

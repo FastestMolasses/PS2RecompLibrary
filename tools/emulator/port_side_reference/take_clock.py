@@ -56,8 +56,8 @@ def main():
     out = ROOT / 'build/takes' / name
     out.mkdir(parents=True, exist_ok=True)
     rows = play.records(take)
-    with play.Session(lock=play.CFG.RUN_LOCK, lock_wait=play.LOCK_WAIT) as s:   # the project's run lock, explicitly
-        cfg = play.replay_config(Path(start['state']))
+    with play.open_session() as s:   # the project's run lock and keep root
+        cfg = play.replay_config_for(start)   # the take's block mode and probe-block shape (fork 0.8.0)
         play.use_card(s, take, cfg)
         inst = s.launch('clock', cfg)
         c = inst.client()
@@ -65,12 +65,12 @@ def main():
         c.call('halt')
         c.call('set_tick_pc', pc=play.session.LOOP_TOP)
         c.call('table_add', name='clock', path='clock.tbl', trigger='tick', spans=SPANS)
-        c.call('input_timeline', entries=play.timeline(rows), index='vsync', mode='replace')
+        c.call('input_timeline', **play.timeline_args(take))   # every pad slot the take used
         c.call('run', timeout=86400 + 60, until={'vsyncs': end['vsync'] - start['vsync']}, timeout_s=86400)
         c.call('table_remove', name='clock')
-        root = Path(inst.info().get('root') or inst.scratch / 'root')
-        shutil.copyfile(root / 'clock.tbl', out / 'clock.tbl')
-        shutil.copyfile(root / 'clock.tbl.json', out / 'clock.tbl.json')
+        root = play.instance_root(inst)       # the client's Instance.root (the keep root since fork 0.7.0)
+        play.collect(root, 'clock.tbl', out / 'clock.tbl')            # moved: no second copy stays in the keep root
+        play.collect(root, 'clock.tbl.json', out / 'clock.tbl.json')
     table = play.Table(out / 'clock.tbl').numpy()
     counter = np.frombuffer(table['counter'].tobytes(), '<u4')
     clock = np.frombuffer(table['clock'].tobytes(), '<u4')

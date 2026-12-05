@@ -153,7 +153,10 @@ def clocks(names):
 
 def input_log(folder):
     """The take's input.log as {vsync: (buttons, lx, ly, rx, ry)} (the decomp's
-    record_original_play.records: 32-byte records, a later record of a vsync wins)."""
+    record_original_play.records: 32-byte records, a later record of a vsync wins).
+    One port: the records' own (the first controller in every take of the source
+    project).  A take that used a second controller also has input.log.ports (fork
+    engine 0.6.0+), read with record_original_play.pad_tracks()."""
     data = (folder / 'input.log').read_bytes()
     return {v: pad for v, _tick, *pad in
             (struct.unpack_from('<IIH4B', data, i) for i in range(0, len(data) - 31, 32))}

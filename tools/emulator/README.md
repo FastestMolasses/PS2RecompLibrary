@@ -11,26 +11,44 @@ images, states, captured fields, pad logs, memory cards): keep it under git-igno
 `build/`.
 
 **Status of the fork side (2026-12-05).** These tools were written against the fork's
-earlier, game-named client and then adapted to the **general fork's client** (branch
-`agent-debug`, client as of `049384aa2`): the client's location, the `PCSX2_AGENT_*`
-variable names, the BIOS folder and base ini passed explicitly, the project's run lock
-exported, the game's addresses read from the per-game profile, a check of the server
-name. Every call was compared with the client's signatures, the modules import with
-the client on the path, and launch configurations build; **nothing was run against an
-emulator after the adaptation**. Prove each tool on first use (start with
-`test_pcsx2_session_fork.py --live`).
+earlier, game-named client, adapted to the general fork's client, and adapted again to
+the client of **version 0.8.0** (branch `agent-debug`, commit `23474dc19`):
+
+- the instance's write root comes from the client (`ForkSession.root`), never from a
+  path built by hand; it lives under the **keep root** (`[emulator] keep_root`,
+  exported as `PCSX2_AGENT_KEEP`), which no tool deletes;
+- the drivers delete no fork session folder (the launcher removes the disposable
+  scratch at shutdown); a take's memory card lives in a temp folder of the tool's own;
+- the profile is checked against the running game (`serial`, optional `crc`), and an
+  engine the client cannot drive is refused;
+- every take records its **timing model** and is replayed under it (`fork_timing`,
+  `probe_blocks_for`, `ForkSession(probe_blocks=)`); canonical blocks are the default
+  (`[emulator] blocks`);
+- "no reply" is told apart: `EmulatorBusyError` (alive) and `EmulatorGoneError`
+  (exited), both under `TransportError`;
+- input logs are read through the client (every pad slot; the `.ports` sidecar is kept
+  with each take).
+
+Every call was compared with the client's signatures, the modules import with the
+client on the path, launch configurations build and the emulator-free checks pass;
+**nothing was run against an emulator after either adaptation**. Prove each tool on
+first use: first the fork's own tests on its test program
+(`../../knowledge/emulator/debug_fork.md` section 12), then
+`test_pcsx2_session_fork.py --live`. The riskiest untested changes are the recorders'
+card folder, moving files out of the write root instead of copying them, and the
+multi-slot replay timeline.
 
 Safety rules these tools encode (details: `../../knowledge/emulator/session_safety.md`):
-one run lock with an owner record, hidden launches, scratch data outside `~/Documents`,
-a lease on every instance, "never stop what you did not start", recordings are never
-deleted by cleanup.
+one run lock with an owner record, hidden launches, scratch data and keep root outside
+`~/Documents`, a lease on every instance, "never stop what you did not start",
+recordings are never deleted by cleanup.
 
 ## Files
 
 | File | Purpose | Status | Inputs | What to adapt |
 |---|---|---|---|---|
-| `pcsx2_session.py` | The session driver: `ForkSession` (the fork; run lock + owner record, hidden, scratch data, lease, exact one-frame steps, pad, memory reads/writes, snapshots), `OriginalSession` (a stock PCSX2 with PINE + a v1 DebugServer), the fork-state manifest resolver, `--sessions / --reap / --stop`. Also the lazy project config `CFG`, `LazyImport`, and the fork glue every file here uses: `fork_environment()` (exports the project's lock, emulator, BIOS folder, ini and profile under the client's variable names), `fork_launch_defaults()`, `check_fork_server()`. | needs-config (untested on a second game; fork side adapted, not run since) | `ps2project.toml`; the game's profile; the fork app + its `pcsx2dbg`; the user's BIOS folder; an ISO; a state the fork saved (or none = cold boot) | `[emulator]` keys below and the profile. Measure pad latency and the frame boundary PC on your game. |
-| `test_pcsx2_session_fork.py` | Unit checks of the frame-step rule "a tick stop that executed nothing is not a frame"; `--live` steps a real state. | generic (unit part); needs-config (`--live`) | none (unit); a fork state (`--live --state KEY`) | nothing |
+| `pcsx2_session.py` | The session driver: `ForkSession` (the fork; run lock + owner record, hidden, scratch data, lease, exact one-frame steps, pad, memory reads/writes, snapshots), `OriginalSession` (a stock PCSX2 with PINE + a v1 DebugServer), the fork-state manifest resolver, `--sessions / --reap / --stop`. Also the lazy project config `CFG`, `LazyImport`, and the fork glue every file here uses: `fork_environment()` (exports the project's lock, emulator, BIOS folder, ini and profile under the client's variable names), `fork_launch_defaults()` (also `split_probe_blocks` when the profile pins split), `check_fork_server()` (server name and the client's compatibility rule), `fork_timing()` / `probe_blocks_for()` (the timing model of an instance / of a recording), `read_input_log()` / `replay_input_log()` (the client's every-slot reader and replay), `GuardedClient`, and the errors `TransportError` > `EmulatorBusyError`, `EmulatorGoneError`. `ForkSession` has `.root`, `.keep_dir`, `.game`, `.timing`, `.versions`, `.profile_check` and the arguments `keep_base`, `probe_blocks`, `allow_profile_mismatch`. | needs-config (untested on a second game; adapted to the fork's client 23474dc19, version 0.8.0; not run against an emulator) | `ps2project.toml`; the game's profile; the fork app + its `pcsx2dbg`; the user's BIOS folder; an ISO; a state the fork saved (or none = cold boot) | `[emulator]` keys below and the profile. Measure pad latency and the frame boundary PC on your game. |
+| `test_pcsx2_session_fork.py` | Unit checks of the frame-step rule "a tick stop that executed nothing is not a frame", of the timing model helpers, of the busy / gone error mapping and of the keep-root export; `--live` steps a real state. | generic (unit part); needs-config (`--live`) | none (unit); a fork state (`--live --state KEY`) | nothing |
 | `fork_states.py` | Rebuild named save states from a cold boot in the fork (points matched by game-state spans, not by counters), phase-lock them, write `manifest.json`, verify every state loads; the title driver. | reference | config paths; `route_capture.py`; for the legacy targets, old states or their cached spans | `SPANS`, `fingerprint()`, `title_inputs()`, `opening_pass()`, the save-point chains |
 | `ps2_card.py` | Write a formatted empty 8 MB memory card image, a card holding one save directory built from loose files, and read a card (`ls`, `read_file`). | generic | none / a folder of save files / a card image | nothing |
 | `parse_pcsx2_state.py` | Extract a `.p2s` save state's zstd entries (EE RAM, scratchpad, GS, VU, IOP, SPU2, hardware registers); a heuristic scan of EE RAM for runs of bone matrices. | generic (extraction); reference technique (bone scan) | a `.p2s`; the `zstandard` package | nothing for extraction |
@@ -95,8 +113,10 @@ may be relative to the project root. "Example" = the Extermination value.
 | `emulator.fork_python` | path | folder holding the fork's `pcsx2dbg` package | `<fork_repo>/agent/python` | same |
 | `emulator.fork_app` | path | the built emulator: a `.app` bundle (env `PCSX2_AGENT_APP` wins) | `<fork_repo>/build-x64/pcsx2-qt/PCSX2.app` | same |
 | `emulator.bios_dir` | path | the user's own BIOS dump, only read (env `PCSX2_AGENT_BIOS_DIR` wins). **Required to launch**: the fork has no default | - | the read-only BIOS copy under the references folder |
-| `emulator.ini` | path | the base `PCSX2.ini`, only read (env `PCSX2_AGENT_INI` wins). Optional: without it the fork generates a minimal ini (not run with a game). `record_original_play.py play` needs a full one (it adds controller bindings to its pad section) | none | the capture ini under the references folder |
-| `emulator.profile` | path | the game's emulator profile, JSON, schema `pcsx2-agent-profile/1` (env `PCSX2_AGENT_PROFILE` wins). **Authoritative for the game's addresses** (next table) | none | `config/pcsx2-agent-profile.json` |
+| `emulator.ini` | path | the base `PCSX2.ini`, only read (env `PCSX2_AGENT_INI` wins). Optional: without it the fork generates a minimal ini (its game tests pass on it with one commercial game). `record_original_play.py play` needs a full one (it adds controller bindings to its pad section) | none | the capture ini under the references folder |
+| `emulator.profile` | path | the game's emulator profile, JSON, schema `pcsx2-agent-profile/1` (env `PCSX2_AGENT_PROFILE` wins). **Authoritative for the game's addresses** (next table). Its `serial` and optional `crc` are compared with the running game at every launch (a mismatch closes the session; `ForkSession(allow_profile_mismatch=True)` overrides); its optional `timing.probe_blocks` (`"split"` \| `"whole"`) pins the probe-block shape: leave it out in a new project | none | `config/pcsx2-agent-profile.json` |
+| `emulator.keep_root` | path | the fork's keep root (env `PCSX2_AGENT_KEEP` wins; the drivers export the key under that name): where the emulator writes what it is asked for, `<keep_root>/<session id>/<instance>/`, never deleted by a tool. A durable folder outside any repository that must stay free of game data; on macOS not under `~/Documents` (refused) | none: the fork's default, `<scratch base>/keep` in the temp folder, which the system clears (`doctor.py` warns) | a made-up value, commented out |
+| `emulator.blocks` | str | `"canonical"` or `"upstream"` (env `PS2_PCSX2_BLOCKS` wins): how the fork shapes compiled blocks. `"upstream"` (timing model 1) only for a project whose recordings were made that way | `"canonical"` | `"upstream"` (its first recordings predate canonical blocks) |
 | `emulator.run_lock` | path | the run lock folder (mkdir + `owner.json`). The drivers export it as `PCSX2_AGENT_LOCK` so the fork's client and its command-line helpers use the same lock | `<build>/.pcsx2.lock` | `build/.pcsx2.lock` |
 | `emulator.vsync_hz` | float | vsync rate for times and pacing | `59.94` | `59.94` |
 | `emulator.state_prefix` | str | PCSX2's state-file prefix "serial (disc CRC)" | the profile's `extra.state_prefix`, else `target.serial` | `SCUS-97112 (0AE679AF)` |
@@ -173,11 +193,12 @@ tools (load them through the fork's MCP server or `Profile.apply` when you want 
 | `PS2_PCSX2_FORK_LANE`, `PS2_PCSX2_FORK_LOCK_HELD` | a parallel lane: instance k (1..40) under a run lock an ancestor process holds |
 | `PS2_PCSX2_FORK_RENDERER` | default renderer of `ForkSession` (13 software; captures keep 13) |
 | `PS2_PCSX2_FORK_MTVU` | VU1 on its own thread: `0`/`1`/`ini` |
-| `PS2_PCSX2_BLOCKS` | `upstream` (default, replays pre-0.4.0 recordings) or `canonical` (use for everything new) |
+| `PS2_PCSX2_BLOCKS` | `canonical` (the default) or `upstream` (timing model 1: only to replay recordings made on upstream block shapes, before the fork's engine 0.4.0). Wins over `[emulator] blocks` |
 | `PS2_PCSX2_STEP_TICKS` | `0` = the older step path (pad_set + run + PINE reads) |
 | `PS2_PCSX2_PREFETCH`, `PS2_PCSX2_PREFETCH_GAP`, `PS2_PCSX2_READ_CHECK` | read prefetch tuning; `READ_CHECK=1` proves cache hits equal live reads |
 | `PS2_PCSX2_FORK_REPO` | the fork's checkout (wins over `emulator.fork_repo`) |
-| `PCSX2_AGENT_APP`, `PCSX2_AGENT_BIOS_DIR`, `PCSX2_AGENT_INI`, `PCSX2_AGENT_PROFILE` | the fork client's own variables; each wins over its `[emulator]` key (`fork_app`, `bios_dir`, `ini`, `profile`) |
+| `PCSX2_AGENT_APP`, `PCSX2_AGENT_BIOS_DIR`, `PCSX2_AGENT_INI`, `PCSX2_AGENT_PROFILE`, `PCSX2_AGENT_KEEP` | the fork client's own variables; each wins over its `[emulator]` key (`fork_app`, `bios_dir`, `ini`, `profile`, `keep_root`) |
+| `PCSX2_AGENT_MIN_FREE_GB` | the fork client's free-disk floor for captures on this machine, in GiB (the engine's default is 2); read by the client, not by these tools |
 | `PCSX2_AGENT_OWNER_LABEL` | the label written in owner records |
 | `PCSX2_AGENT_LOCK` | **set by the drivers**, to `emulator.run_lock`, before the client is imported (a different value already in the environment is replaced, with a warning): one project, one lock |
 | `GUIDED_SHIFT`, `GUIDED_REPLAY_RENDERER`, `GUIDED_VISIBLE_RENDERER`, `GUIDED_HIDDEN_RENDERER`, `GUIDED_REPLAY_EVENTS` | `record_guided_run.py` knobs (timeline offset, renderers, events table on replays) |
@@ -188,17 +209,45 @@ same suffix); the old names are still read as aliases so a parent process writte
 against them keeps working. The `PCSX2_AGENT_*` names are the fork client's and have no
 aliases: the fork's earlier `PCSX2_FORK_*` names are no longer read by anything.
 
-Scratch: `ForkSession` uses `<temp dir>/pcsx2-agent-session` (a `pcsx2-agent*` name, so
-the fork's session list finds it) and removes its own session folder on close. The
-recorders copy a take's files into the take's folder before the session ends; nothing
-worth keeping stays in scratch (a session reap deletes scratch folders whole).
+Scratch and keep root: `ForkSession` uses `<temp dir>/pcsx2-agent-session` as its
+scratch base (a `pcsx2-agent*` name, so the fork's session list finds it; it does not
+read `PCSX2_AGENT_SCRATCH`) and deletes nothing on close: the launcher removes the
+disposable scratch when the instance shuts down. What the emulator wrote is under
+`ForkSession.root`, in the keep root. The recorders move a take's files from there into
+the take's folder before the session ends; after a crash they are still under
+`<keep root>/<session id>/`, and no library tool collects them. Clean leftovers with the
+fork's `python3 -m pcsx2dbg.sessions clean` (`--dry-run` first).
+
+How each file follows the 0.8.0 client:
+
+| File | What changed |
+|---|---|
+| `record_original_play.py` | `open_session()` (run lock + keep root), `instance_root()` (`Instance.root`), `collect()` moves finished files into the take; `input.log.ports` is kept and every used pad slot is replayed (`pad_tracks()`, `timeline_args()`); `start.json` records `timing`, `verify.json` records `timing` and `take_timing`, and a replay launches under the take's model (`replay_config_for()`); the card lives in the tool's own temp folder (`card_folder()`, `drop_card()`); in the play loop busy means "keep waiting" and gone ends the take |
+| `record_guided_run.py` | `GuidedSession(..., probe_blocks=)` uses the driver's `root` / `keep_base`; `start.json` records `timing`; `replay`, `replay_events` and `show` launch under the take's model (`show` relaunches when it changes); tries and verify record `transport_kind` (busy or gone); a try whose emulator is gone returns at once |
+| `guided_take_probe.py` | replays under the take's timing model; outputs are moved out of the write root |
+| `route_capture.py`, `load_wait_probe.py` | a start that finds the emulator gone is retried with a new launch; busy is not retried |
+| `fork_states.py` | header only (it goes through `ForkSession`) |
+
+The recorders keep their own measured replay offset (the vsync a log record belongs to
+depends on the input source: `../../knowledge/emulator/determinism_and_replay.md`
+section 4) and select the timing model at launch, instead of calling the client's
+`replay()`.
 
 ## Tests
 
 - `test_pcsx2_session_fork.py` (unit part): **run** in this library with no config and
-  no emulator, 4/4 pass (re-run after the adaptation to the general fork's client). The
-  origin's copy had gone stale against the driver (fixed in the copy, see its header).
-  `--live` was **not** run.
+  no emulator, 18/18 pass, with and without the fork's client on the path (re-run after
+  the adaptation to the 0.8.0 client). The origin's copy had gone stale against the
+  driver (fixed in the copy, see its header). `--live` was **not** run.
+- After the adaptation to the 0.8.0 client (2026-12-05), without an emulator: with the
+  fork's real client on the path the guarded client subclassed its `Client`, the
+  client's `EmulatorBusy` / `EmulatorGone` mapped to the two library errors,
+  `LaunchConfig(**fork_launch_defaults())` accepted `split_probe_blocks`, `Session` took
+  `keep_base`, an engine 0.3.0 was refused, the profile check matched, raised on another
+  game and honoured the override, and the fork's `Profile` accepted the template
+  profile. Synthetic one-port and every-slot input logs went through the fork's reader
+  into the recorders' timeline helpers. **No launch, no request to a DebugServer;
+  `replay_input_log` was not run.**
 - After the adaptation to the general fork's client (2026-12-05), without an emulator:
   against a freshly scaffolded project whose `[emulator]` names the fork's checkout, a
   profile and a BIOS folder, the driver resolved every address from the profile,
@@ -251,6 +300,8 @@ Decomp repo @ 61be81f3: `tools/pcsx2_session.py`, `tools/test_pcsx2_session_fork
 `tools/fork_states.py`, `tools/ps2_card.py`, `tools/parse_pcsx2_state.py`,
 `tools/record_original_play.py`, `tools/record_guided_run.py`,
 `tools/guided_take_probe.py`, `tools/load_wait_probe.py`; `docs/PCSX2_FORK.md`
-(session ownership paragraphs). The general fork's docs (`agent/docs/SETUP.md`,
-`PROFILES.md`, `SAFETY.md`) and, for call signatures only, its MIT client
+(session ownership paragraphs). The general fork's docs at `23474dc19` (fork
+`agent/docs/SETUP.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/SAFETY.md`, fork
+`agent/docs/API.md`, fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`,
+fork `agent/docs/CHANGELOG.md`) and, for call signatures only, its MIT client
 `agent/python/pcsx2dbg` (not copied).

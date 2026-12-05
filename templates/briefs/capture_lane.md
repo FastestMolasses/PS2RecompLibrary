@@ -35,19 +35,29 @@ can be decided>.
 - The run lock is `<LOCK PATH>` for every tool. If you use the fork's MCP tools or its
   Python client directly, pass that path (`lock` / `PCSX2_AGENT_LOCK`): the fork's own
   default is a different lock, and then two emulators run at once.
-- The emulator writes into its scratch folder. Move each finished capture to
-  `build/<task>/` at once; a session reap or `--rm-scratch` deletes scratch whole.
-  Remove your own session's scratch folder when done (it holds a BIOS copy).
+- The emulator writes what you ask for under the project's keep root (`[emulator]
+  keep_root`, exported as `PCSX2_AGENT_KEEP`), in the instance's write root: take that
+  path from the client (`ForkSession.root`, the launch reply), never build it by hand.
+  No tool deletes it. The scratch folder (BIOS copies) is disposable and removed when
+  your session shuts down. Never `rm` under scratch or keep by hand: list leftovers with
+  `python3 -m pcsx2dbg.sessions clean --dry-run`. Collect each finished capture into
+  `build/<task>/`.
+- No reply is not a game answer: *busy* (the emulator is alive; wait for the run with
+  `run_wait`, or `halt`; never repeat the command blindly) and *gone* (your session is
+  over; relaunch) are host conditions. Report them as such.
+- Before a long capture ask for its disk budget (`capture_start {dry_run: true}`).
 - Never touch the user's own emulator folders, save slots or memory cards; use dedicated
   files. Never move or "recover" the emulator install.
 - Setting changes are scoped to this job and restored byte for byte (hash the config
   before and after): pixels need the software renderer; audio capture needs <SETTING>.
 - Scripted sessions run with the pad unbound from the host's keyboard/controller.
-- Record the emulator version / replay mode with every recording.
+- Record the emulator version and timing model with every recording (the drivers write
+  `timing` into the take's metadata) and replay under the model that made it.
 - You may read the fork's `agent/` folder (docs and the Python client). You do not read
   the emulator's source in this lane (firewall).
-- After loading the profile, step a few ticks and check the loop counter advances by 1:
-  nothing checks that a profile belongs to the running disc.
+- The fork compares the profile's `serial` and `crc` with the running disc and refuses
+  another game's profile; do not override that. After loading the profile, still step a
+  few ticks and check the loop counter advances by 1.
 
 ## Scope (in order)
 1. Design: which ticks, which addresses/fields, which frames; write it in the capture doc

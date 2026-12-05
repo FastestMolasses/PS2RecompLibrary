@@ -29,7 +29,8 @@ class DoctorTest(unittest.TestCase):
                             "--dest", str(dest))
             self.assertEqual(made.returncode, 0, made.stderr)
             proc = run_tool("tools/doctor.py", "--project", str(dest), "--json",
-                            env={"PS2_PCSX2_FORK_REPO": "", "PCSX2_AGENT_BIOS_DIR": ""})
+                            env={"PS2_PCSX2_FORK_REPO": "", "PCSX2_AGENT_BIOS_DIR": "",
+                                 "PCSX2_AGENT_KEEP": ""})
             rows = {row["item"]: row for row in json.loads(proc.stdout)}
             self.assertEqual(rows["ps2project.toml"]["state"], "ok")
             self.assertEqual(rows["target pinned"]["state"], "miss")
@@ -38,6 +39,14 @@ class DoctorTest(unittest.TestCase):
             self.assertEqual(rows["disc image"]["state"], "miss")
             self.assertIn("USER", rows["disc image"]["detail"])
             self.assertEqual(rows["emulator profile"]["state"], "miss")      # still the template
+            # no keep root named: recordings would land in the temp folder (a warning, not a gap)
+            self.assertEqual(rows["emulator keep root"]["state"], "warn")
+            self.assertIn("keep_root", rows["emulator keep root"]["detail"])
+            named = run_tool("tools/doctor.py", "--project", str(dest), "--json",
+                             env={"PS2_PCSX2_FORK_REPO": "", "PCSX2_AGENT_BIOS_DIR": "",
+                                  "PCSX2_AGENT_KEEP": str(Path(tmp).resolve() / "keep")})
+            named_rows = {row["item"]: row for row in json.loads(named.stdout)}
+            self.assertEqual(named_rows["emulator keep root"]["state"], "ok")
             self.assertEqual(rows["leak guard"]["state"], "ok")
             strict = run_tool("tools/doctor.py", "--project", str(dest), "--strict")
             self.assertEqual(strict.returncode, 1)

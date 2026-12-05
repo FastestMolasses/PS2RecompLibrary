@@ -4,7 +4,10 @@
 Origin: <decomp>/tools/route_capture.py @ edcd99d9
 Status: reference
 Fork:   the fork is reached only through pcsx2_session.py, which was adapted to the general
-        fork's client 049384aa2; not run against an emulator since
+        fork's client 23474dc19 (version 0.8.0).  Here: a start that finds the emulator gone
+        is retried with a new launch, a busy one is not (it ends the run with the session
+        closed), and neither is read as a game condition; a profile for another game is a
+        configuration error and is not retried.  Not run against an emulator
 Adapt: replace every address and offset (PLAYER, SPANS, the decoders, in_control, the action
        codes, the Use points) with your game's; keep the Sampler / Route / run_beat method.
 
@@ -537,9 +540,17 @@ class RetrySession:
             if not (FORK and pcsx2_session_lane() is not None):   # a route_lanes.py lane: the parent's
                 wait_for_free_emulator(3600.0 if FORK else 600.0)  # other lanes are running emulators
             session = RouteSession(self.state, log_dir=self.log_dir, **SESSION_KW)
+            import pcsx2_session
             try:
                 self.session = session.__enter__()
                 return self.session
+            except pcsx2_session.EmulatorGoneError as exc:
+                # the emulator ended during start-up (fork 0.7.0: the client says so, with the cause):
+                # that session is over and was closed by __enter__; the next attempt launches a new one.
+                # EmulatorBusyError (alive, no reply in time) is NOT retried: it propagates, so a
+                # loaded host is seen instead of six emulators being started on top of it.
+                print(f"start attempt {attempt + 1}: the emulator is gone: {exc}", flush=True)
+                time.sleep(2)
             except (RuntimeError, TimeoutError, OSError, EOFError) as exc:
                 print(f"start attempt {attempt + 1} failed: {exc}", flush=True)
                 time.sleep(2)

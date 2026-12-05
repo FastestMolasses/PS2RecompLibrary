@@ -8,9 +8,11 @@ Both pipelines (video_compare/, youtube_video/) used to hard-code their repo roo
 the port checkout, the emulator fork checkout and the game's constants. They now ask
 this module, which reads `ps2project.toml` through tools/common/ps2project.py. The
 emulator keys are the ones tools/emulator/pcsx2_session.py reads ([emulator] run_lock,
-fork_repo, fork_python, fork_app, bios_dir, ini, profile, iso, vsync_hz), so one config
-serves both. The fork keys follow the general fork's layout (client 049384aa2: folder
-agent/, PCSX2_AGENT_* environment); that part has not been run against an emulator.
+fork_repo, fork_python, fork_app, bios_dir, ini, profile, keep_root, iso, vsync_hz), so
+one config serves both. The fork keys follow the general fork's layout (client 23474dc19,
+version 0.8.0: folder agent/, PCSX2_AGENT_* environment, the keep root exported as
+PCSX2_AGENT_KEEP, the profile's timing.probe_blocks carried into the launch defaults);
+that part has not been run against an emulator.
 
 The config is looked up on first use and the lookup is tolerant: without a
 ps2project.toml every getter returns the default it was given, so a module can be
@@ -147,7 +149,10 @@ def fork_launch_defaults() -> dict:
     user's BIOS folder and the base ini. The general fork has no built-in BIOS folder
     or ini. Each is the fork client's own variable when set (PCSX2_AGENT_APP,
     PCSX2_AGENT_BIOS_DIR, PCSX2_AGENT_INI), else `[emulator]` fork_app / bios_dir /
-    ini; a field with neither is left out, so the client's own default applies."""
+    ini; a field with neither is left out, so the client's own default applies.
+    `split_probe_blocks=True` is added when the project's profile pins
+    `timing.probe_blocks: "split"` (a project that keeps recordings made by fork
+    engines 0.4.0 to 0.7.x: they replay exactly only under that timing model)."""
     out = {}
     for field, env, key in (("app", "PCSX2_AGENT_APP", "fork_app"),
                             ("bios_dir", "PCSX2_AGENT_BIOS_DIR", "bios_dir"),
@@ -155,18 +160,42 @@ def fork_launch_defaults() -> dict:
         v = os.environ.get(env) or emulator(key)
         if v:
             out[field] = _resolve(v)
+    if probe_blocks() == "split":
+        out["split_probe_blocks"] = True
     return out
+
+
+def keep_root() -> Path | None:
+    """Where the fork's launcher puts every instance's write root (fork 0.7.0+: a folder no
+    cleaning command deletes): `PCSX2_AGENT_KEEP`, else `[emulator].keep_root`; None = the
+    fork's default, `<scratch base>/keep`, which is in the temp directory."""
+    v = os.environ.get("PCSX2_AGENT_KEEP") or emulator("keep_root")
+    return _resolve(v) if v else None
+
+
+def probe_blocks() -> str | None:
+    """The probe-block shape the project's emulator profile pins (`timing.probe_blocks`:
+    "split" | "whole"), or None (no profile, or no pin: the engine's default, whole)."""
+    if project() is None:
+        return None
+    try:
+        prof = project().emulator_profile()
+    except Exception:  # noqa: BLE001  a broken profile is reported by the tool that needs it
+        return None
+    return getattr(prof, "probe_blocks", None) if prof is not None else None
 
 
 def fork_environment() -> None:
     """Export the project's settings under the names the fork's client reads when it
     is imported: the project's run lock as PCSX2_AGENT_LOCK (always: one project, one
     lock; the client's own default is a per-user lock in the temp folder), and the
-    emulator, BIOS folder, base ini and profile where the config names them and the
-    variable is not already set. Without a ps2project.toml nothing is exported."""
+    emulator, BIOS folder, base ini, keep root and profile where the config names them
+    and the variable is not already set. Without a ps2project.toml nothing is exported."""
     if project() is None:
         return
     os.environ["PCSX2_AGENT_LOCK"] = str(run_lock())
+    if keep_root() is not None:
+        os.environ.setdefault("PCSX2_AGENT_KEEP", str(keep_root()))
     for field, env in (("app", "PCSX2_AGENT_APP"), ("bios_dir", "PCSX2_AGENT_BIOS_DIR"), ("ini", "PCSX2_AGENT_INI")):
         v = fork_launch_defaults().get(field)
         if v is not None:

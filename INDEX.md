@@ -105,12 +105,13 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 
 | Doc | Lines | Holds |
 |---|---:|---|
-| [debug_fork.md](knowledge/emulator/debug_fork.md) | 610 | what the debugging PCSX2 fork adds; setting it up (environment variables, the per-game profile and how to find its values); build notes; known gaps; the firewall; where the fork lives and what was tested |
-| [session_safety.md](knowledge/emulator/session_safety.md) | 271 | lock (one path for every tool), ownership, hidden windows, scratch that the reaper deletes, renderer and audio rules, never-delete lists |
-| [capture_recipes.md](knowledge/emulator/capture_recipes.md) | 369 | stepping, per-tick tables, probes, GS and audio captures, drive and random-order recording, working around the fork's known gaps |
-| [determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) | 276 | what makes a take replay exactly, chains from New Game |
-| [ai_guided_play.md](knowledge/emulator/ai_guided_play.md) | 354 | an agent playing the whole game: routes, scouts, checkpoint searches |
-| [human_takes.md](knowledge/emulator/human_takes.md) | 112 | the user's own recordings as routes and QA |
+| [debug_fork.md](knowledge/emulator/debug_fork.md) | 585 | what the debugging PCSX2 fork adds (exact stepping, probes, timing models, every-slot input logs, busy/gone, keep root); setting it up (environment variables, the per-game profile with its disc check, how to find its values); build notes; open limits; the firewall; where the fork lives, the test program to run first, versions, what was tested and on which platforms |
+| [fork_history_lessons.md](knowledge/emulator/fork_history_lessons.md) | 125 | why a stock emulator with PINE was retired; the order to build a debugging emulator's features in; keep game knowledge and personal paths out of a tool from its first commit |
+| [session_safety.md](knowledge/emulator/session_safety.md) | 356 | lock (one path for every tool), ownership, hidden windows, scratch (disposable) against the keep root (never deleted), safe cleaning commands, busy versus gone, the capture disk budget, renderer and audio rules, never-delete list |
+| [capture_recipes.md](knowledge/emulator/capture_recipes.md) | 426 | stepping, per-tick tables, probes, GS and audio captures, drive and random-order recording, replaying an input log, the fork's open gaps and how to work around them |
+| [determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) | 368 | what makes a take replay exactly, chains from New Game, the three timing models (a recording replays only under the one that made it) and what an armed probe really cost |
+| [ai_guided_play.md](knowledge/emulator/ai_guided_play.md) | 360 | an agent playing the whole game: routes, scouts, checkpoint searches |
+| [human_takes.md](knowledge/emulator/human_takes.md) | 120 | the user's own recordings as routes and QA |
 | [video_compare.md](knowledge/emulator/video_compare.md) | 324 | side-by-side and commentary videos |
 
 ## knowledge/assets — formats, repack, mods
@@ -133,7 +134,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [orchestration.md](knowledge/agents/orchestration.md) | 292 | the orchestrator role, lanes, concurrency, merge and verify, authority |
 | [lane_briefs.md](knowledge/agents/lane_briefs.md) | 207 | the brief template, hard-rules block, re-measure and requeue |
 | [model_tiers_and_costs.md](knowledge/agents/model_tiers_and_costs.md) | 195 | which tier for which lane (measured), token and build costs |
-| [pitfalls.md](knowledge/agents/pitfalls.md) | 206 | ~95 symptom → cause → rule rows |
+| [pitfalls.md](knowledge/agents/pitfalls.md) | 211 | ~95 symptom → cause → rule rows |
 | [docs_system.md](knowledge/agents/docs_system.md) | 205 | hand-off, index, progress, findings, registries; what bloated |
 | [memory_lessons.md](knowledge/agents/memory_lessons.md) | 187 | standing decisions distilled; the day-one question list |
 | [legal_and_safety_rules.md](knowledge/agents/legal_and_safety_rules.md) | 249 | the hard rules, generalized |
@@ -145,7 +146,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 |---|---:|---|
 | [retrospective.md](knowledge/lessons/retrospective.md) | 346 | phases, dates, measures of the first project |
 | [time_sinks.md](knowledge/lessons/time_sinks.md) | 438 | what wasted the most time, ranked, with evidence |
-| [what_paid_off.md](knowledge/lessons/what_paid_off.md) | 329 | the highest-leverage investments and how early they could be made |
+| [what_paid_off.md](knowledge/lessons/what_paid_off.md) | 363 | the highest-leverage investments and how early they could be made |
 | [next_project_plan.md](knowledge/lessons/next_project_plan.md) | 280 | phases with gates, day-one decisions, effort estimate |
 | [open_questions.md](knowledge/lessons/open_questions.md) | 211 | what was never resolved or measured; contradictions in the record |
 | [when_the_game_differs.md](knowledge/lessons/when_the_game_differs.md) | 181 | another compiler, symbols or debug data, no run-time modules, IOP modules, other archives, other regions: what transfers and what to build |

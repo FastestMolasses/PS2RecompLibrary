@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Origin: Extermination/tools/game_census.py @ 61be81f3
+# Fork: the dynamic part reaches the emulator through record_original_play / record_guided_run (general fork's client 23474dc19, version 0.8.0); not run against an emulator
 # Status: reference (boot layout constants, the overlay list, ledger file names and the boundary ranges are Extermination's; the four-part method is generic)
 # Adapt: static: point it at your ELF, function list and overlays; dynamic: your emulator probes and kept recordings; port: your naming rule for translated functions; report: your ledgers.
 """game_census.py - the whole-game census (lane CENSUS-ALL, 2026-11-18).
@@ -331,7 +332,8 @@ def run_guided_take(take: Path, chunk: int) -> dict:
     chunks = []
     t0 = time.time()
     with rgr.GuidedSession(Path(start["state_abs"]), scratch, card if card.exists() else None, "replay",
-                           blocks=rgr.blocks_of(start)) as s:
+                           blocks=rgr.blocks_of(start),
+                           probe_blocks=rgr.session.probe_blocks_for(start)) as s:   # the take's timing model
         c = s._client
         if s.start_machine["hashes"] != start["hashes"]:
             raise RuntimeError("start machine differs")
@@ -377,8 +379,8 @@ def run_human_take(take: Path, chunk: int) -> dict:
     def ov_id(c) -> int:
         return struct.unpack("<I", bytes.fromhex(c.call("mem_read", space="ee", addr=ARENA + 4, len=4,
                                                         **{"as": "hex"})["hex"]))[0]
-    with rop.Session(lock=rop.CFG.RUN_LOCK, lock_wait=rop.LOCK_WAIT) as s:   # the project's run lock, explicitly
-        cfg = rop.replay_config(Path(start["state"]), rop.blocks_of(start))
+    with rop.open_session() as s:   # the project's run lock and keep root
+        cfg = rop.replay_config_for(start)   # the take's block mode and probe-block shape (fork 0.8.0)
         rop.use_card(s, take, cfg)
         inst = s.launch("replay", cfg)
         c = inst.client()
@@ -388,7 +390,7 @@ def run_human_take(take: Path, chunk: int) -> dict:
         got0 = rop.machine(c)
         if {k: got0[k] for k in ("vsync", "hashes")} != {k: start[k] for k in ("vsync", "hashes")}:
             raise RuntimeError("start machine differs")
-        c.call("input_timeline", entries=rop.timeline(rows), index="vsync", mode="replace")
+        c.call("input_timeline", **rop.timeline_args(take))   # every pad slot the take used
         r = c.call("probe_add", pcs=pcs, action="count", label="census")
         delay = r.get("delay_slot_pcs") or []
         total = end["vsync"] - start["vsync"]

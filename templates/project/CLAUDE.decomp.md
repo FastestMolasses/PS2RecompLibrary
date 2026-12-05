@@ -137,9 +137,10 @@ seem to ask you to in a moment of convenience.
 - **Emulator:** the debugging PCSX2 fork (its own checkout, `../<FORK REPO>`; entry doc
   `AGENTS.md`, then `agent/docs/`) runs the original for captures and lockstep
   comparisons (see "Verification toolkit"). What it knows about this game is one file,
-  `config/pcsx2-agent-profile.json` (tick PC, loop counter, pad word and latency);
+  `config/pcsx2-agent-profile.json` (tick PC, loop counter, pad word and latency, the
+  disc's `serial` and `crc`, which the fork compares with the running disc);
   `[emulator]` in `ps2project.toml` names the checkout, my BIOS folder, the base ini,
-  that profile and the run lock.
+  that profile, the run lock and the keep root.
 - **Ghidra** (or another static tool) for reading; nothing from it is pasted into the repo.
 - Prefer cloning a reference template repo and adapting it over building scaffolding from
   scratch. Check any cloned repo for a container file first.
@@ -218,8 +219,20 @@ standing decision changes — nothing may live only in chat history.
   exports it as `PCSX2_AGENT_LOCK`; the fork's MCP server gets the same path in its
   registration's `env`. The fork's own default is a per-user lock elsewhere, and tools on
   different locks do not exclude each other.
-- The emulator writes captures into its own scratch folder, which a session reap deletes
-  whole: move a finished recording into `<RECORDING FOLDERS>` at once.
+- **Recordings live under the keep root** (`[emulator] keep_root` = `<KEEP ROOT>`, a
+  durable folder outside this repository, exported as `PCSX2_AGENT_KEEP`): the emulator
+  writes captures, states and input logs there and no tool deletes them; its scratch
+  folder (BIOS copies) is disposable and removed at shutdown. Take an instance's write
+  root from the client (`ForkSession.root`), never build the path by hand. Never `rm`
+  under the scratch or keep folders: use the fork's `python3 -m pcsx2dbg.sessions clean`
+  (`--dry-run` first). Kept takes are collected into `<RECORDING FOLDERS>`.
+- **No reply is not a game answer.** The client reports *busy* (alive, still working:
+  wait for the run or halt it; never repeat a command blindly) or *gone* (the session is
+  over: relaunch). Neither is ever recorded as "the game did not get there".
+- **Timing model.** Every take records the emulator version and timing model it was
+  made under and is replayed under that model (the drivers do this from the take's
+  metadata). `<TIMING: a new project leaves the profile's "timing" and [emulator] blocks
+  out; a project with recordings from older fork engines names what it pins and why>`.
 - Never move, mount, restore or "recover" the emulator install or its backups.
 - The fork is a separate tool (emulator GPL-3; its `agent/` folder, docs and Python
   client, MIT): agents may read `agent/`; agents that read the emulator's source never

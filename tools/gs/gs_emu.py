@@ -6,7 +6,10 @@ Origin: new for this library. It replaces the calls the conformance tools made i
         was not copied.
 Status: needs-config (untested on a second game; written for the library, never run).
         The session class it opens (pcsx2_session.ForkSession) was adapted to the general
-        fork's client 049384aa2; nothing here names the fork's paths or variables.
+        fork's client 23474dc19 (version 0.8.0); nothing here names the fork's paths or variables:
+        files a tool wants come from the session's `root` (the client's write root), and the
+        session's failures are pcsx2_session.TransportError (EmulatorBusyError: wait or halt;
+        EmulatorGoneError: open a new session), never a game condition.  Not run against an emulator.
 Adapt:  [tool.gs_conformance] source_state in ps2project.toml, and open_session() below if
         your emulator session class is not tools/emulator/pcsx2_session.ForkSession.
 
@@ -81,7 +84,8 @@ def apply_emulator_args(a) -> None:
 
 def open_session(log_dir: Path):
     """A context manager yielding the session.  Assumes the session module that
-    tools/emulator provides (pcsx2_session.ForkSession: hidden, scratch data, the run
+    tools/emulator provides (pcsx2_session.ForkSession: hidden, scratch data that the
+    launcher removes at shutdown, the write root under the project's keep root, the run
     lock, software renderer); change this function for another driver."""
     import pcsx2_session  # tools/emulator (owned by the emulator tooling, not this folder)
     if hasattr(pcsx2_session, "FORK_MTVU"):

@@ -5,8 +5,12 @@ Origin: <decomp>/tools/test_pcsx2_session_fork.py @ edcd99d9
 Status: generic (the unit checks: no emulator, no config, < 1 s); --live is needs-config
 Adapt:  --live needs ps2project.toml and a fork state saved at the main-loop top; name
         it with --state (a fork-states manifest key or alias).
-Fork:   the driver under test was adapted to the general fork's client 049384aa2; the
-        unit checks were re-run after that (4/4), --live was not (no emulator was started).
+Fork:   the driver under test was adapted to the general fork's client 23474dc19
+        (version 0.8.0); the unit checks were re-run after that (18/18, with and without
+        the fork's client on the path), --live was not (no emulator was started).
+        The checks added for 0.8.0 (timing model, busy/gone mapping, keep root) are this
+        library's own; they use a stand-in for the fork's client module, so they need
+        neither the fork nor a config.
 History: the origin's unit checks had gone stale against the driver (the fake session
         lacked `step_ticks`, and a non-tick stop is now a TransportError, not a
         TimeoutError). Both were fixed here first and ported back to the origin in
@@ -27,8 +31,10 @@ stop for a frame and raise "frame step skipped".
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -88,6 +94,143 @@ def unit() -> list[tuple[str, bool]]:
     return out
 
 
+def timing_checks() -> list[tuple[str, bool]]:
+    """fork_timing / probe_blocks_for: which timing model an instance runs, and what a
+    recording's own metadata asks a replay to launch with."""
+    out = []
+    new = {"server_version": "0.8.0", "emulator": {"canonical_blocks": True, "probe_blocks": "whole",
+                                                   "timing_model": 3}}
+    out.append(("fork_timing: an 0.8.0 engine reports whole blocks, model 3",
+                ps.fork_timing(new) == {"timing_model": 3, "probe_blocks": "whole", "engine": "0.8.0"}))
+    split = {"server_version": "0.8.0", "emulator": {"canonical_blocks": True, "probe_blocks": "split",
+                                                     "timing_model": 2}}
+    out.append(("fork_timing: split blocks selected at launch are model 2",
+                ps.fork_timing(split)["timing_model"] == 2 and ps.fork_timing(split)["probe_blocks"] == "split"))
+    old = {"server_version": "0.7.0", "emulator": {"canonical_blocks": True}}
+    out.append(("fork_timing: an engine before 0.8.0 is model 2 / split",
+                ps.fork_timing(old) == {"timing_model": 2, "probe_blocks": "split", "engine": "0.7.0"}))
+    upstream = {"server_version": "0.7.0", "emulator": {"canonical_blocks": False}}
+    out.append(("fork_timing: upstream blocks before 0.8.0 are model 1",
+                ps.fork_timing(upstream)["timing_model"] == 1))
+    out.append(("probe_blocks_for: a recording that says whole replays with whole",
+                ps.probe_blocks_for({"timing": ps.fork_timing(new)}) == "whole"))
+    out.append(("probe_blocks_for: a recording that does not say was made before 0.8.0 (split)",
+                ps.probe_blocks_for({}) == "split" and ps.probe_blocks_for(None) == "split"
+                and ps.probe_blocks_for({"timing": {"timing_model": 2}}) == "split"
+                and ps.probe_blocks_for({"timing": {"timing_model": 3}}) == "whole"))
+    return out
+
+
+def _fake_fork_client() -> types.ModuleType:
+    """A stand-in for the fork's `pcsx2dbg.client` (0.7.0+): the two error classes with the
+    base classes the real ones have, and a Client whose request raises what the test queued."""
+    mod = types.ModuleType("pcsx2dbg.client")
+
+    class EmulatorBusy(TimeoutError):
+        def __init__(self, info):
+            super().__init__(info.get("message", "busy"))
+            self.info = info
+
+    class EmulatorGone(ConnectionError):
+        def __init__(self, info):
+            super().__init__(info.get("message", "gone"))
+            self.info = info
+
+    class Client:
+        raises: BaseException | None = None
+
+        def __init__(self, port, process_report=None):
+            self.port, self.process_report, self.closed = port, process_report, 0
+
+        def request(self, obj, timeout=None):
+            if Client.raises is not None:
+                raise Client.raises
+            return {"ok": True}, None
+
+        def close(self):
+            self.closed += 1
+
+    mod.EmulatorBusy, mod.EmulatorGone, mod.Client = EmulatorBusy, EmulatorGone, Client
+    return mod
+
+
+def error_checks() -> list[tuple[str, bool]]:
+    """Busy and gone stay apart, and both stay TransportErrors (never a game condition)."""
+    out = []
+    saved = {k: sys.modules.get(k) for k in ("pcsx2dbg", "pcsx2dbg.client")}
+    saved_cfg = {k: ps.CFG.__dict__.get(k) for k in ("FORK_PY", "RUN_LOCK", "FORK_APP", "BIOS_DIR", "FORK_INI",
+                                                     "KEEP_ROOT", "project")}
+    saved_env = dict(os.environ)
+    fake = _fake_fork_client()
+    try:
+        pkg = types.ModuleType("pcsx2dbg")
+        pkg.client = fake
+        sys.modules["pcsx2dbg"], sys.modules["pcsx2dbg.client"] = pkg, fake
+        busy = ps.transport_error("run", fake.EmulatorBusy({"error": "busy", "run_seq": 7, "next": ["run_wait"]}))
+        gone = ps.transport_error("run", fake.EmulatorGone({"error": "gone", "process": {"alive": False}}))
+        other = ps.transport_error("run", TimeoutError("socket timed out"))
+        reset = ps.transport_error("run", ConnectionResetError("reset"))
+        out.append(("EmulatorBusy maps to EmulatorBusyError with its info",
+                    type(busy) is ps.EmulatorBusyError and busy.info.get("run_seq") == 7))
+        out.append(("EmulatorGone maps to EmulatorGoneError with its info",
+                    type(gone) is ps.EmulatorGoneError and gone.info["process"] == {"alive": False}))
+        out.append(("any other timeout or socket error is a plain TransportError",
+                    type(other) is ps.TransportError and type(reset) is ps.TransportError))
+        out.append(("busy and gone are TransportErrors and not Exceptions",
+                    isinstance(busy, ps.TransportError) and isinstance(gone, ps.TransportError)
+                    and not isinstance(busy, Exception) and not isinstance(gone, Exception)))
+        # the same mapping through the guarded client (the session's own connection)
+        with tempfile.TemporaryDirectory(prefix="fork-session-test-") as tmp:
+            tmp = Path(tmp).resolve()
+            ps.CFG.FORK_PY, ps.CFG.RUN_LOCK, ps.CFG.FORK_APP = tmp / "py", tmp / "lock", tmp / "no-app"
+            ps.CFG.BIOS_DIR, ps.CFG.FORK_INI, ps.CFG.KEEP_ROOT = None, None, tmp / "keep"
+            ps.CFG.project = types.SimpleNamespace(emulator_profile_path=lambda: None)
+            os.environ.pop("PCSX2_AGENT_KEEP", None)
+            exported = ps.fork_environment()
+            out.append(("fork_environment exports the keep root as PCSX2_AGENT_KEEP",
+                        exported.get("PCSX2_AGENT_KEEP") == str(tmp / "keep")
+                        and os.environ.get("PCSX2_AGENT_KEEP") == str(tmp / "keep")
+                        and exported.get("PCSX2_AGENT_LOCK") == str(tmp / "lock")))
+            ps.CFG.KEEP_ROOT = None
+            os.environ.pop("PCSX2_AGENT_KEEP", None)
+            out.append(("no keep root configured: PCSX2_AGENT_KEEP is left alone",
+                        "PCSX2_AGENT_KEEP" not in ps.fork_environment()))
+            ps._GUARDED_CLIENT = None
+            seen = []
+            c = ps.GuardedClient(21512, before=seen.append, process_report=lambda: {"alive": True})
+            results = []
+            for exc, want in ((fake.EmulatorBusy({"error": "busy"}), ps.EmulatorBusyError),
+                              (fake.EmulatorGone({"error": "gone"}), ps.EmulatorGoneError),
+                              (EOFError("closed"), ps.TransportError)):
+                fake.Client.raises = exc
+                try:
+                    c.request({"cmd": "run"})
+                    results.append(False)
+                except ps.TransportError as e:
+                    results.append(type(e) is want)
+            out.append(("the guarded client raises busy / gone / transport and closes its connection",
+                        all(results) and c.closed == 3 and seen == ["run"] * 3 and c.process_report is not None))
+        # a client before 0.7.0 has neither class: everything is a TransportError, as before
+        sys.modules["pcsx2dbg.client"] = None
+        out.append(("without the fork's error classes a timeout is still a TransportError",
+                    type(ps.transport_error("run", TimeoutError("t"))) is ps.TransportError))
+    finally:
+        ps._GUARDED_CLIENT = None
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+        for k, v in saved_cfg.items():
+            if v is None:
+                ps.CFG.__dict__.pop(k, None)
+            else:
+                ps.CFG.__dict__[k] = v
+        os.environ.clear()
+        os.environ.update(saved_env)
+    return out
+
+
 def live(state: str = "04") -> list[tuple[str, bool]]:
     out = []
     with tempfile.TemporaryDirectory(prefix="fork-session-test-") as tmp:
@@ -109,7 +252,7 @@ def main() -> int:
     ap.add_argument("--state", default="04", help="--live: a fork state saved at the main-loop top "
                                                   "(manifest key or alias; Extermination example: 04)")
     a = ap.parse_args()
-    results = unit() + (live(a.state) if a.live else [])
+    results = unit() + timing_checks() + error_checks() + (live(a.state) if a.live else [])
     for name, ok in results:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}")
     passed = sum(ok for _, ok in results)

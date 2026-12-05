@@ -66,6 +66,17 @@ fork_app      = "../pcsx2-agent/build-x64/pcsx2-qt/PCSX2.app"   # env PCSX2_AGEN
 bios_dir      = "build/startup-reference/portable-data/bios"    # the user's own BIOS dump, read-only (env PCSX2_AGENT_BIOS_DIR wins)
 ini           = "build/startup-reference/inis/PCSX2.ini"        # the base ini the captures used (env PCSX2_AGENT_INI wins)
 profile       = "config/pcsx2-agent-profile.json"               # the game's profile, schema pcsx2-agent-profile/1
+# The profile's `serial` (and optional `crc`) are compared with the running disc (fork 0.6.0+).
+# This project's recordings were made by fork engines before 0.8.0 with the tick armed, so its
+# profile would pin `"timing": {"probe_blocks": "split"}` (a NEW project leaves `timing` out).
+blocks      = "upstream"           # Extermination's states and first takes were recorded before the fork's
+                                   #   engine 0.4.0, on upstream block shapes, and replay exactly only that way
+                                   #   (timing model 1). A NEW project leaves this out: canonical is the default.
+# keep_root   = "../emulator-keep"   # the fork's keep root (0.7.0+; env PCSX2_AGENT_KEEP wins): where captures,
+#                                    #   states and input logs are written and never deleted by a tool. A made-up
+#                                    #   value: the project's own tools predate the keep root (they copied what
+#                                    #   they kept out of the instance's write root into build/). Must be outside
+#                                    #   ~/Documents on macOS.
 run_lock      = "build/.pcsx2.lock"        # the project's one run lock; tools export it as PCSX2_AGENT_LOCK
 vsync_hz      = 59.94           # NTSC; 50 for PAL
 state_prefix  = "SCUS-97112 (0AE679AF)"       # PCSX2 state file prefix: serial + disc CRC

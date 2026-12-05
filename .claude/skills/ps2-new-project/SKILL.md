@@ -32,11 +32,19 @@ estimate is `knowledge/lessons/next_project_plan.md`.
    The emulator side of the scaffold: `config/pcsx2-agent-profile.json` (the debugging
    fork's per-game profile, with placeholder addresses to measure) and the `[emulator]`
    block of `ps2project.toml` (the fork's checkout, the user's own BIOS folder, one base
-   ini, the profile, the project's run lock). The fork itself is a separate repository
+   ini, the profile, the project's run lock, and `keep_root`: a durable folder outside
+   every repository where recordings are written and never deleted by a tool). The fork
+   itself is a separate repository
    to clone and build (https://github.com/FastestMolasses/pcsx2-agent, branch
    `agent-debug`); the step table with exact pointers into the fork's own docs is in
    `START_HERE.md` ("The emulator"), the detail in `knowledge/emulator/debug_fork.md`
    sections 5, 6 and 12. The BIOS dump and agreeing to a long build are the user's.
+   After the build, the first thing to run is the fork's own test suite with no game:
+   its game tests run on a test program the fork generates (a BIOS is still required)
+   and prove exact stepping, save/load and replay on this machine. Then fill the
+   profile's `serial` and `crc` from the first launch reply (the fork refuses a profile
+   for another disc) and leave `timing` and `[emulator] blocks` out (a new project has
+   no older recordings to stay compatible with).
 3. **Pin the target** from the user's own disc (the user puts their image at
    `iso/game.iso`; you cannot do that step). In the decomp repository:
    ```bash

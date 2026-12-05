@@ -28,22 +28,30 @@ second game); port side: `../../tools/emulator/port_side_reference/watch_takes.p
    (`--after`): takes chain, and a failed take costs only itself.
 2. **Visible window** with sound, the normal frame limiter, a hardware renderer, a
    controller bound beside the keyboard. This is the one exception to hidden-only
-   launches and is granted by the user; data still lives in scratch, under the run
-   lock and a long lease. The controller binding is added to the project's **base ini**
+   launches and is granted by the user; the emulator still runs on scratch data and
+   writes under the keep root ([session_safety.md](session_safety.md) section 5), under
+   the run lock and a long lease. The controller binding is added to the project's **base ini**
    (`[emulator] ini`), so a played take needs a full ini with a pad section: the
    minimal ini the fork generates when none is given will not do.
-3. The emulator logs the pad **applied at every vsync** (`input_log`), and the
-   in-emulator tables record the per-tick rows and the per-vsync movie flag. Nothing
-   is sampled over the network while the person plays.
+3. The emulator logs the pad **applied at every vsync** (`input_log`: two files since
+   fork 0.6.0, the one-port records and a `.ports` sidecar with every pad slot; the
+   take keeps both), and the in-emulator tables record the per-tick rows and the
+   per-vsync movie flag. Nothing is sampled over the network while the person plays.
 4. The tool polls state every 5 s (keeps the lease alive, notices a closed emulator)
    and copies a partial input log as a safety net.
 5. **Enter in the terminal ends the take**: end machine recorded, exact state saved,
-   card copied **into the take's folder, outside the emulator's scratch** (scratch
-   folders are deleted whole by a session reap: [session_safety.md](session_safety.md)
-   section 9). Closing the window loses the end state.
+   and everything moved **into the take's folder**: the files the emulator wrote come
+   out of the instance's write root (taken from the client; it lives under the keep
+   root, which no tool deletes), and the card comes from a temp folder of the
+   recorder's own (a card with a save left in the fork's scratch would count as a
+   keeper and hold the session record open: [session_safety.md](session_safety.md)
+   section 5). Closing the window loses the end state; a busy emulator is waited for,
+   a gone one ends the take.
 6. **Verify**: hidden, uncapped, software-renderer replay of the pad log as an input
-   timeline; exact = all region hashes and the EE cycle equal at the last vsync. Three
-   tries.
+   timeline (every pad slot that was used), launched under the timing model recorded
+   in the take's `start.json`
+   ([determinism_and_replay.md](determinism_and_replay.md) section 13); exact = all
+   region hashes and the EE cycle equal at the last vsync. Three tries.
 7. The port-side recording is derived from the take's own tables (no replay needed).
 
 Each take has its own memory card (`card_start.ps2` / `card_end.ps2`), formatted by
@@ -107,6 +115,6 @@ this way (17,212 of 17,212 and 170,833 of 170,833 ticks on the recording).
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` ("A person's play recorded on the original"), `docs/FULL_RUN_PLAN.md` sections 0, 8.1
-- fork (documentation only): `agent/docs/SETUP.md` ("The base ini"), `agent/docs/SAFETY.md` section 6
+- fork (documentation only, at version 0.8.0): fork `agent/docs/SETUP.md` ("The base ini"), fork `agent/docs/SAFETY.md` section 6, fork `agent/docs/FORMATS.md` ("Input records")
 - `<decomp>/tools/record_original_play.py`, `tools/ps2_card.py`; `<port>/tools/watch_takes.py`, `tools/take_clock.py`
 - project memory: `human-play-recording`, `keep-all-recordings`, `continuous-runs`, `port-watch-from-take`

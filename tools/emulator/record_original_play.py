@@ -6,8 +6,10 @@ Status: needs-config (untested on a second game) for play / verify / list;
         write_rec() and `trace` (the take as an EMREC recording for the port) are a
         reference part, tied to Extermination's row fields, off unless
         [tool.record_original_play] emrec = true.  Adapted to the general fork's
-        client 049384aa2 (the project's run lock, BIOS folder and base ini are passed
-        to the launcher explicitly); not run against an emulator since
+        client 23474dc19 (version 0.8.0: the instance root comes from the client, the
+        keep root from [emulator] keep_root, every pad slot's input log is kept and
+        replayed, a take records its timing model and is replayed under it, busy is
+        told apart from gone); not run against an emulator
 Adapt:  [tool.record_original_play] title_state (where a first take starts), spans (what
         to tabulate per game tick), out; see README.md "Config keys".  Needs the fork's
         `pcsx2dbg` package ([emulator] fork_python) and, for the reference part, numpy
@@ -50,19 +52,36 @@ scratch data: the person's own slots, memory cards and settings are never
 touched. A take plays with its own formatted card (ps2_card.py), continued from
 the take before it, so a save inside a take is really written.
 
+Where the files are while a take runs (fork 0.7.0+): the emulator writes the input
+log, the tables and the end state into the instance's write root, which the fork's
+client names (`Instance.root`: a folder under the keep root, [emulator] keep_root /
+$PCSX2_AGENT_KEEP, that no cleaning command deletes), so a take whose session died
+is still there.  When a take ends, its files are MOVED from that root into
+<out>/<take>/; the fork removes its own scratch (BIOS copies, emulator data) at
+shutdown, and this tool deletes nothing of a session.  The take's memory card lives
+in a temp folder this tool makes and removes itself (card_folder / drop_card).
+
+Timing model (fork 0.8.0): start.json records `timing` (the engine's timing model
+and probe-block shape, pcsx2_session.fork_timing).  A replay launches with the
+shape the take was recorded under (pcsx2_session.probe_blocks_for: a take without
+the field was recorded before 0.8.0, so with split probe blocks).
+
 Output: <out>/<take>/ (derived from the user's disc: never committed):
-input.log (the fork's 32-byte input records), rows.tbl (the configured spans
+input.log (the fork's 32-byte input records of one port) with input.log.ports
+(every pad slot, engine 0.6.0+; keep both), rows.tbl (the configured spans
 per game tick, for finding a first difference), start.json, end.json, end.p2s,
 card_start.ps2, card_end.ps2, verify.json, and with emrec on take.rec (an EMREC
 recording of the take for the port). Recordings are never deleted by cleanup.
 """
 import argparse
+import atexit
 import json
 import os
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -193,15 +212,65 @@ def show(pid):
                     f'{pid}) to set {{visible, frontmost}} to {{true, true}}'], capture_output=True, timeout=20)
 
 
+def open_session():
+    """The fork's launcher Session for a take: the project's run lock, and the keep root the
+    project names ([emulator] keep_root / $PCSX2_AGENT_KEEP; None = the fork's default,
+    <scratch base>/keep, which is in the temp directory and is cleared by the operating
+    system after some days)."""
+    # keep_base only when the project names one: a client before 0.7.0 has no such argument
+    keep = {'keep_base': CFG.KEEP_ROOT} if CFG.KEEP_ROOT is not None else {}
+    return Session(lock=CFG.RUN_LOCK, lock_wait=LOCK_WAIT, **keep)
+
+
+def instance_root(inst):
+    """The write root of a launched instance, as the fork's client names it (`Instance.root`;
+    since 0.7.0 <keep root>/<session id>/<instance>).  Never built by hand."""
+    return Path(inst.root)
+
+
+_CARD_FOLDERS = []
+
+
+def card_folder():
+    """A new, empty folder for one session's memory card: this tool's own, in the temp
+    directory (outside ~/Documents, where a hidden emulator would block on the system's
+    access prompt), not inside the fork's session scratch.  A card with a save in the
+    fork's scratch would count as a keeper there and keep the session's record open; here
+    the tool that made the folder removes it (drop_card; also at exit)."""
+    cards = Path(os.path.realpath(tempfile.mkdtemp(prefix='ps2lib-cards-')))
+    _CARD_FOLDERS.append(cards)
+    return cards
+
+
+def drop_card(cards):
+    """Remove a card_folder() once its card was copied into the take: the files directly in
+    it, then the folder.  Only a folder card_folder() made; nothing is followed."""
+    if cards is None or cards not in _CARD_FOLDERS:
+        return
+    _CARD_FOLDERS.remove(cards)
+    if cards.is_symlink() or not cards.is_dir():
+        return
+    for entry in cards.iterdir():
+        if entry.is_file() or entry.is_symlink():
+            entry.unlink()
+    try:
+        cards.rmdir()
+    except OSError:
+        pass                    # something else put a folder there: leave it
+
+
+atexit.register(lambda: [drop_card(c) for c in list(_CARD_FOLDERS)])
+
+
 def use_card(s, take, cfg):
     """The take's card in slot 1 of the session: a formatted one, so a save in
     a take is written (the fresh cards a session gets by default are not), and
     no second card. A take's card continues the take it follows. The folder is
-    the session's own: returns it. Takes from before this have no card."""
+    this tool's own (card_folder): returns it; drop_card() it after the session
+    closed. Takes from before this have no card."""
     if not (take / 'card_start.ps2').exists():
         return None
-    cards = Path(os.path.realpath(s.dir / 'cards'))
-    cards.mkdir(parents=True)
+    cards = card_folder()
     shutil.copyfile(take / 'card_start.ps2', cards / 'Mcd001.ps2')
     cfg.ini_overrides.update({'Folders': {'MemoryCards': str(cards)}, 'MemoryCards': {'Slot2_Enable': 'false'}})
     return cards
@@ -223,15 +292,31 @@ def live_config(take, state, hidden):
                                        'SPU2/Output': {'OutputMuted': 'true' if hidden else 'false'}})
 
 
-def replay_config(state, blocks='upstream'):
-    return LaunchConfig(**session.fork_launch_defaults(),
-                        iso=CFG.DEFAULT_ISO, statefile=state, rtc=RTC, renderer=13, unlimited=True, lease_s=86400,
-                        upstream_blocks=blocks == 'upstream',
-                        ini_overrides={k: dict(v) for k, v in REPLAY_INPUT_OFF.items()})
+def replay_config(state, blocks='upstream', probe_blocks=None):
+    """probe_blocks: 'split' | 'whole' | None (None = the project's default: the profile's
+    timing.probe_blocks, else the engine's).  A replay passes the shape its take was recorded
+    under (replay_config_for), because a recording replays exactly only under the timing
+    model that made it (fork 0.8.0, agent/docs/DETERMINISM.md)."""
+    kw = dict(session.fork_launch_defaults())
+    if probe_blocks == 'split':
+        kw['split_probe_blocks'] = True
+    elif probe_blocks == 'whole':
+        kw.pop('split_probe_blocks', None)       # a take recorded with whole blocks overrides the profile's pin
+    kw.update(iso=CFG.DEFAULT_ISO, statefile=state, rtc=RTC, renderer=13, unlimited=True, lease_s=86400,
+              upstream_blocks=blocks == 'upstream',
+              ini_overrides={k: dict(v) for k, v in REPLAY_INPUT_OFF.items()})
+    return LaunchConfig(**kw)
+
+
+def replay_config_for(start):
+    """The replay launch for a take's start.json: its state, its block mode and the
+    probe-block shape it was recorded under (no `timing` in it = before 0.8.0 = split)."""
+    return replay_config(Path(start['state']), blocks_of(start), session.probe_blocks_for(start))
 
 
 def records(take):
-    """The input log as (vsync, tick, buttons, lx, ly, rx, ry)."""
+    """The input log's 32-byte records (one port: the timeline's first slot, else port 0)
+    as (vsync, tick, buttons, lx, ly, rx, ry).  Every pad slot: pad_tracks()."""
     data = (take / 'input.log').read_bytes()
     return [struct.unpack_from('<IIH4B', data, i) for i in range(0, len(data) - 31, 32)]
 
@@ -273,6 +358,39 @@ def timeline(rows):
     return entries
 
 
+def pad_tracks(take):
+    """Every recorded pad slot of the take's input log, through the fork's own reader
+    (pcsx2_session.read_input_log: input.log plus input.log.ports when the engine wrote it):
+    {slot: [(vsync, tick, buttons, lx, ly, rx, ry), ...]}.  A one-port log (before 0.6.0)
+    gives its one slot."""
+    log = session.read_input_log(take / 'input.log')
+    tracks = {}
+    for r in log.records:
+        for slot, p in r['pads'].items():
+            tracks.setdefault(int(slot), []).append(
+                (r['vsync'], r['tick'], p['buttons'], p['lx'], p['ly'], p['rx'], p['ry']))
+    return tracks
+
+
+def timeline_args(take):
+    """The `input_timeline` parameters that replay a take: the 32-byte records' port alone
+    when no other slot ever left neutral (the call every engine understands, unchanged), else
+    one track per slot that did (`ports`, engine 0.6.0+).  Each track follows timeline()'s
+    rule."""
+    rows = records(take)
+    one = dict(entries=timeline(rows), index='vsync', mode='replace')
+    if not (take / 'input.log.ports').exists():
+        return one
+    neutral = (0, 0x7F, 0x7F, 0x7F, 0x7F)
+    tracks = {slot: rws for slot, rws in pad_tracks(take).items() if any(r[2:] != neutral for r in rws)}
+    data = (take / 'input.log').read_bytes()
+    main_port = data[14] if len(data) >= 32 else 0      # byte 14 of a record: the port it names
+    if set(tracks) <= {main_port}:
+        return dict(one, port=main_port) if main_port else one
+    return dict(ports={str(slot): timeline(rws) for slot, rws in sorted(tracks.items())},
+                index='vsync', mode='replace')
+
+
 def arm(c):
     c.call('halt')
     c.call('set_tick_pc', pc=CFG.LOOP_TOP)
@@ -282,16 +400,27 @@ def arm(c):
         c.call('table_add', name='movie', path='movie.tbl', trigger='vsync', spans=movie_spans())
 
 
+def collect(root, name, dest):
+    """Move one finished file from the instance root to its place in the take.  Moved, not
+    copied: the root is in the keep root, which no tool ever empties, so a copy would leave
+    a second one there for good.  Only a file the emulator has closed."""
+    shutil.move(str(root / name), str(dest))
+
+
 def disarm(c, root, take, prefix=''):
-    """Collect the run's logs from the instance root into the take."""
+    """Collect the run's logs from the instance root (the client's `Instance.root`) into
+    the take: the input log with its every-slot file (input.log.ports, engine 0.6.0+) and
+    the tables."""
     c.call('input_log', on=False)
     c.call('table_remove', name='rows')
     names = ['input.log', 'rows.tbl', 'rows.tbl.json']
+    if (root / 'input.log.ports').exists():
+        names.insert(1, 'input.log.ports')
     if movie_spans():
         c.call('table_remove', name='movie')
         names += ['movie.tbl', 'movie.tbl.json']
     for name in names:
-        shutil.copyfile(root / name, take / f'{prefix}{name}')
+        collect(root, name, take / f'{prefix}{name}')
 
 
 def machine(c):
@@ -337,7 +466,7 @@ def play(args):
         # LaunchConfig.visible would bring the app to the front at launch instead
         launcher._hide = lambda pid: None
     print('Starting the emulator (this waits if a check is using it)...', flush=True)
-    with Session(lock=CFG.RUN_LOCK, lock_wait=LOCK_WAIT) as s:
+    with open_session() as s:
         cfg = live_config(take, state, args.hidden)
         cards = use_card(s, take, cfg)
         inst = s.launch('play', cfg)
@@ -346,9 +475,12 @@ def play(args):
         arm(c)
         start = machine(c)
         hello = c.call('hello')
+        # timing: the model this take is recorded under; a replay must run under the same one
         (take / 'start.json').write_text(json.dumps(dict(start, blocks='canonical', server_version=hello.get('server_version'),
+                                                         timing=session.fork_timing(hello),
                                                          state=str(state), after=args.after,
-                                                         beat=args.beat, card='card_start.ps2'), indent=1) + '\n')
+                                                         beat=args.beat, card='card_start.ps2'), indent=1) + '\n',
+                                         encoding='utf-8')
         c.call('run', **{'until': {'vsyncs': 1 << 30}, 'timeout_s': 7 * 86400, 'async': True})
         if not args.hidden:
             show(inst.pid)
@@ -360,20 +492,26 @@ def play(args):
         else:
             threading.Thread(target=lambda: (sys.stdin.readline(), finished.set()), daemon=True).start()
         t0 = time.time()
-        root = Path(inst.info().get('root') or inst.scratch / 'root')
+        root = instance_root(inst)
         while not finished.wait(5):
             try:
                 c.call('state')         # the lease; also shows an emulator that died
-            except OSError:
-                sys.exit(f'The emulator closed before Enter: the take has no end state. '
-                         f'The pad so far is in {take}/input.partial.log.')
+            except TimeoutError:
+                # the fork client's EmulatorBusy (0.7.0): alive but slow to answer.  The take goes on.
+                continue
+            except OSError as exc:
+                # EmulatorGone (a ConnectionError): the process is gone; its info names the cause
+                cause = (getattr(exc, 'info', None) or {}).get('message') or exc
+                sys.exit(f'The emulator closed before Enter ({cause}): the take has no end state. '
+                         f'The pad so far is in {take}/input.partial.log; what it wrote is in {root}.')
             shutil.copyfile(root / 'input.log', take / 'input.partial.log')
         c.call('halt')
         end = machine(c)
         disarm(c, root, take)
         c.call('state_save', path='end.p2s', exact=True)
-        shutil.copyfile(root / 'end.p2s', take / 'end.p2s')
+        collect(root, 'end.p2s', take / 'end.p2s')
         shutil.copyfile(cards / 'Mcd001.ps2', take / 'card_end.ps2')
+    drop_card(cards)
     end['seconds'] = round(time.time() - t0, 1)
     (take / 'end.json').write_text(json.dumps(end, indent=1) + '\n')
     n = end['vsync'] - start['vsync']
@@ -398,30 +536,31 @@ def replay(take, name):
     """The take's pad from its start state, hidden; its last vsync's machine
     against the take's. Returns 0 when exact."""
     start, end = (json.loads((take / f).read_text()) for f in ('start.json', 'end.json'))
-    rows = records(take)
-    with Session(lock=CFG.RUN_LOCK, lock_wait=LOCK_WAIT) as s:
-        cfg = replay_config(Path(start['state']), blocks_of(start))
+    with open_session() as s:
+        cfg = replay_config_for(start)        # the take's block mode and probe-block shape
         cards = use_card(s, take, cfg)
         inst = s.launch('replay', cfg)
         c = inst.client()
         c.wait_vm(120)
         arm(c)
+        timing = session.fork_timing(c.call('hello'))
         got = machine(c)
         if {k: got[k] for k in ('vsync', 'hashes')} != {k: start[k] for k in ('vsync', 'hashes')}:
             print('the replay does not start from the take\'s machine', got, start)
-        c.call('input_timeline', entries=timeline(rows), index='vsync', mode='replace')
+        c.call('input_timeline', **timeline_args(take))      # every pad slot the take used
         t0 = time.time()
         c.call('run', timeout=86400 + 60, until={'vsyncs': end['vsync'] - start['vsync']}, timeout_s=86400)
         seconds = time.time() - t0
-        root = Path(inst.info().get('root') or inst.scratch / 'root')
+        root = instance_root(inst)
         got = machine(c)
         disarm(c, root, take, 'replay_')
         if cards:
             shutil.copyfile(cards / 'Mcd001.ps2', take / 'replay_card_end.ps2')
+    drop_card(cards)
     same = got['hashes'] == end['hashes'] and got['ee_cycle'] == end['ee_cycle']
     first = first_difference(take)
-    report = dict(exact=same, blocks=blocks_of(start), seconds=round(seconds, 1), take=end, replay=got,
-                  first_difference=first)
+    report = dict(exact=same, blocks=blocks_of(start), timing=timing, take_timing=start.get('timing'),
+                  seconds=round(seconds, 1), take=end, replay=got, first_difference=first)
     (take / 'verify.json').write_text(json.dumps(report, indent=1) + '\n')
     print(f'{name}: replay {"EXACT" if same else "DIFFERS"} at vsync {got["vsync"]} ({blocks_of(start)} blocks, replay took {seconds:.0f} s)')
     if first:

@@ -249,7 +249,13 @@ other tries removed by a checked remover.
 - The same input from the same state reproduces the same failure: each new try varies
   something, and the recorder records what.
 - Exceptions inside a segment become a result record naming the beat, not a crash.
-- Transport errors fail the try; they are never "not reached".
+- Transport errors fail the try; they are never "not reached". The try records which
+  kind it was: **busy** (the emulator was alive: host load, a long run) or **gone**
+  (it exited: the try returns at once and says where its files were left)
+  ([session_safety.md](session_safety.md) section 11).
+- Every take's `start.json` records the timing model it was made under, and `replay`,
+  `show` and verify launch under it (a different model than the running session means a
+  relaunch) ([determinism_and_replay.md](determinism_and_replay.md) section 13).
 - `fork TAKE` abandons later takes; `resume` continues the plan; a `PAUSE` file ends
   the current try cleanly.
 - `show` plays kept takes back to back in a window; `backfill` re-runs a kept take's

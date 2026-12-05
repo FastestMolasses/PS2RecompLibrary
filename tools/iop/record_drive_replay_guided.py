@@ -9,6 +9,8 @@ Adapt:  the three recordings are the reusable idea: (1) a watch table at the mai
 Library changes: the absolute path of the decomp checkout was replaced by tools/iop/_roots.py
         (ps2project.toml). Another copy lives in tools/emulator/port_side_reference/
         (it finds the checkouts through environment variables instead).
+Fork:   adapted to the general fork's client 23474dc19 (version 0.8.0: the write root comes from
+        the client, replays launch under the take's timing model); not run against an emulator.
 
 Record the comparison-only drive replay of Claude's kept guided takes.
 
@@ -212,7 +214,8 @@ def record(name):
     scratch.mkdir(parents=True)
     t0 = time.monotonic()
     with rgr.GuidedSession(Path(start['state_abs']), scratch, card if card.exists() else None, 'replay',
-                           blocks=rgr.blocks_of(start)) as s:
+                           blocks=rgr.blocks_of(start),
+                           probe_blocks=rgr.session.probe_blocks_for(start)) as s:   # the take's timing model
         c = s._client
         got0 = s.start_machine
         assert {k: got0[k] for k in ('vsync', 'hashes')} == {k: start[k] for k in ('vsync', 'hashes')}, \
@@ -332,7 +335,8 @@ def probe_replay(name, pcs, binname, tag, split=None):
     scratch.mkdir(parents=True)
     t0 = time.monotonic()
     with rgr.GuidedSession(Path(start['state_abs']), scratch, card if card.exists() else None, 'replay',
-                           blocks=rgr.blocks_of(start)) as s:
+                           blocks=rgr.blocks_of(start),
+                           probe_blocks=rgr.session.probe_blocks_for(start)) as s:   # the take's timing model
         c = s._client
         got0 = s.start_machine
         assert {k: got0[k] for k in ('vsync', 'hashes')} == {k: start[k] for k in ('vsync', 'hashes')}, \
@@ -544,8 +548,8 @@ def record_human(name):
     scratch = SCRATCH / f'{name}-{time.strftime("%Y%m%d-%H%M%S")}'
     scratch.mkdir(parents=True)
     t0 = time.monotonic()
-    with rop.Session(lock=rop.CFG.RUN_LOCK, lock_wait=rop.LOCK_WAIT) as s:   # the project's run lock, explicitly
-        cfg = rop.replay_config(Path(start['state']), rop.blocks_of(start))
+    with rop.open_session() as s:   # the project's run lock and keep root
+        cfg = rop.replay_config_for(start)   # the take's block mode and probe-block shape (fork 0.8.0)
         rop.use_card(s, take, cfg)
         inst = s.launch('replay', cfg)
         c = inst.client()
@@ -554,13 +558,13 @@ def record_human(name):
         got0 = rop.machine(c)
         assert {k: got0[k] for k in ('vsync', 'hashes')} == {k: start[k] for k in ('vsync', 'hashes')}, \
             f'{name}: the replay does not start from the take\'s machine'
-        c.call('input_timeline', entries=rop.timeline(rows), index='vsync', mode='replace')
+        c.call('input_timeline', **rop.timeline_args(take))   # every pad slot the take used
         c.call('table_add', name='drv', path='drv.tbl', trigger='tick', spans=SPANS)
         c.call('run', timeout=86400 + 60, until={'vsyncs': end['vsync'] - start['vsync']}, timeout_s=86400)
         got = rop.machine(c)
         c.call('run', timeout=3600, until={'vsyncs': EXTEND}, timeout_s=3600)
         c.call('table_remove', name='drv')
-        root = Path(inst.info().get('root') or inst.scratch / 'root')
+        root = rop.instance_root(inst)        # the client's Instance.root (the keep root since fork 0.7.0)
         rop.disarm(c, root, scratch, 'replay_')
         out.mkdir(parents=True, exist_ok=True)
         for f in ('drv.tbl', 'drv.tbl.json'):

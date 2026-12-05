@@ -181,3 +181,18 @@ this library (it needs a boot ELF); `python3 -m py_compile` only.
   `route_capture`, `fork_states`, `c7cap_partb`, `record_guided_run`, ...): see
   `tools/emulator/`. The reference tools keep their imports and will not run without
   equivalents.
+
+## Emulator fork client (2026-12-05)
+
+`gs_emu.py`, `capture_gs_original.py` and `gsstrip_capture.py` follow the general fork's client 23474dc19 (fork version 0.8.0). Not run against an emulator.
+What that means here: a file the emulator wrote is taken from the session's `root`
+(`pcsx2_session.ForkSession.root`: the write root the fork's client reports, under the
+project's keep root, `[emulator] keep_root`), never from a path built out of the scratch
+folder; a replay of a recorded take launches under the timing model the take's `start.json`
+records (`pcsx2_session.probe_blocks_for`: a take without `timing` was recorded before fork
+0.8.0, so with split probe blocks); and a session failure is a
+`pcsx2_session.TransportError` (`EmulatorBusyError`: wait or halt; `EmulatorGoneError`: a
+new session), never a statement about the picture. `fb2_phase_refs.py` and
+`fork_pixel_refs.py` still clear their own output folder before a re-capture (their own
+derived references under the project's `build/`, not a fork session or keep folder); on a
+new game write a re-capture to a new folder instead.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Origin: <port>/tools/capture_gs_original.py @ aaa50ba1
 Status: reference (tied to Extermination; kept as a worked example)
+Fork:   adapted to the general fork's client 23474dc19 (version 0.8.0): files are taken from ForkSession.root (the client's write root) and the replay launches under the take's timing model; not run against an emulator
 Adapt:  needs the emulator session and the recorded-take replay of the source project; addresses (frame counter, frame index, field, player position) are Extermination's. Keep the technique: replay a recorded take exactly, stop at loop tops R+1..R+3, keep GS memory + display registers, check every stop against the take's own trace.
 
 The ORIGINAL's GS frames at a guided take's rows (the PCSX2 fork, software renderer).
@@ -119,6 +120,7 @@ def main(argv):
     t0 = time.time()
     with session.ForkSession(Path(start['state_abs']), log_dir=out / 'logs', renderer=a.renderer, mtvu=False,
                              upstream_blocks=blocks == 'upstream', align=False,
+                             probe_blocks=session.probe_blocks_for(start),   # the take's timing model (fork 0.8.0)
                              # [Pad1] bound to nothing (decomp FULL_RUN_PLAN GUIDED-38): the
                              # timeline is the controller's only writer, so no host-side
                              # bind can release a held key for a tick
@@ -161,21 +163,21 @@ def main(argv):
                 rel = f'gsp_{R}_{k}.vram'
                 c.call('gs_vram', path=rel, timeout=CALL_TIMEOUT)
                 field = c.call('gs_field', path=f'gsp_{R}_{k}.png', timeout=CALL_TIMEOUT)
-                os.replace(s._inst.root / rel, d / f's{k}.vram')
-                os.replace(s._inst.root / f'gsp_{R}_{k}.png', d / f's{k}.png')
+                os.replace(s.root / rel, d / f's{k}.vram')
+                os.replace(s.root / f'gsp_{R}_{k}.png', d / f's{k}.png')
                 if a.gs_dump and k == 1:
                     c.call('gs_dump', path=f'gsp_{R}', frames=3, timeout=CALL_TIMEOUT)
                 if a.ram and k == 1:
                     c.call('mem_read', space='ee', addr=0, len=0x2000000, timeout=CALL_TIMEOUT, **{'as': 'file', 'path': f'gsp_{R}.ee'})
-                    os.replace(s._inst.root / f'gsp_{R}.ee', d / 's1.ee')
+                    os.replace(s.root / f'gsp_{R}.ee', d / 's1.ee')
                 rec_pos = tuple(float(want[x]) for x in ('x', 'y', 'z'))
                 ok = counter == int(want['counter']) and all(abs(p - q) <= 1e-4 for p, q in zip(pos, rec_pos))
                 info = dict(row=R + k, stop=k, step=step, counter=counter, rec_counter=int(want['counter']),
                             pos=pos, rec_pos=rec_pos, on_take=ok, area=list(area), e80=e80, e88=e88,
                             regs=field.get('regs'), renderer=field.get('renderer'), psm=field.get('psm'))
                 (d / f's{k}.json').write_text(json.dumps(info, indent=1) + '\n')
-                if a.gs_dump and k == max(STOPS) and (s._inst.root / f'gsp_{R}.gs.zst').exists():
-                    os.replace(s._inst.root / f'gsp_{R}.gs.zst', d / 's1.gs.zst')
+                if a.gs_dump and k == max(STOPS) and (s.root / f'gsp_{R}.gs.zst').exists():
+                    os.replace(s.root / f'gsp_{R}.gs.zst', d / 's1.gs.zst')
                 run['stops'].append(dict(row=R + k, on_take=ok, counter=counter))
                 print(f'{take} row {R} + {k}: counter {counter} ({"on the take" if ok else "OFF the take"}), '
                       f'pos {pos[0]:.3f} {pos[1]:.3f} {pos[2]:.3f}, area {area.hex()}, e80 {e80}', flush=True)

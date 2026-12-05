@@ -70,10 +70,18 @@ call site), `references` (legacy emulator data, `ps2.py` only), `port` (fallback
 imported], `fork_repo` [`../pcsx2-agent`; env `PS2_PCSX2_FORK_REPO` wins],
 `fork_python` [`<fork_repo>/agent/python`: the folder holding the fork's `pcsx2dbg`
 client], `fork_app`, `bios_dir` (the user's BIOS folder: required by the fork's
-launcher), `ini` (base ini, optional), `profile`, `iso` (overrides `[paths].iso`),
-`vsync_hz` [59.94]. The fork's own variables (`PCSX2_AGENT_APP`, `_BIOS_DIR`, `_INI`)
-win over the keys. The fork side of `ps2_fork.py` was adapted to the general fork's
-client and has not been run against an emulator since.
+launcher), `ini` (base ini, optional), `profile`, `keep_root` (where the fork puts
+every instance's write root: name a durable folder; exported as `PCSX2_AGENT_KEEP`),
+`iso` (overrides `[paths].iso`), `vsync_hz` [59.94]. The fork's own variables
+(`PCSX2_AGENT_APP`, `_BIOS_DIR`, `_INI`, `_KEEP`) win over the keys. A profile that pins
+`timing.probe_blocks: "split"` adds `split_probe_blocks` to every launch
+(`videocfg.fork_launch_defaults`). The fork side of `ps2_fork.py`, `videocfg.py` and
+`youtube_video/capture.py` follow the general fork's client 23474dc19 (version 0.8.0):
+the emulator's log and the files it wrote are taken from the paths the client reports
+(never built from the scratch folder), nothing of a session is deleted (the launcher
+removes its own scratch; a capture's files are moved out of the write root), and a
+take is replayed under the timing model its `start.json` records. Not run against an
+emulator.
 
 `[tool.record_guided_run]` — `out` (the kept chain; default of `takes_dir` below),
 `segments_dir` (where `timeline.py` lives; default `../emulator/guided_run_reference`).

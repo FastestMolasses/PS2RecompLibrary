@@ -68,7 +68,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DECOMP = ROOT.parent / 'Extermination'
-# the fork's client package (general fork layout, 049384aa2; the origin read it from its game-named checkout);
+# the fork's client package (general fork layout, client 23474dc19; the origin read it from its game-named checkout);
 # only pcsx2dbg.tables, the offline table reader, is used
 sys.path.insert(0, str(DECOMP.parent / 'pcsx2-agent/agent/python'))
 

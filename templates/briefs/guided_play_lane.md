@@ -67,8 +67,11 @@ verified exact, with its timeline entries.
 - The original game runs only through `<EMULATOR DRIVER>` under the run lock
   `<LOCK PATH>` (the same path in every tool: `PCSX2_AGENT_LOCK`); never while someone
   else holds it (the user may be recording); never stop an emulator, session folder or
-  lock you did not start; shut yours down. A kept take's files live in the takes folder,
-  never only in the emulator's scratch (a session reap deletes scratch whole). Firewall:
+  lock you did not start; shut yours down. A kept take's files live in the takes folder;
+  what the emulator wrote is under the keep root (`[emulator] keep_root`; no tool deletes
+  it; never `rm` there or under scratch by hand). A take records its timing model and is
+  replayed under it. An emulator that is *busy* or *gone* is a host condition that ends
+  the try, never the game's answer. Firewall:
   an agent that reads the emulator fork's source never writes port code or decomp src/.
 - Never delete recordings: <RECORDING FOLDERS>. Deletions: absolute literal paths only,
   never wildcards or unguarded variables; for many files use `tools/agents/safe_remove.py`.

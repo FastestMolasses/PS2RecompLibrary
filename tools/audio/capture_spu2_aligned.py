@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Origin: extermination-port/tools/capture_spu2_aligned.py @ aaa50ba1
 # Status: reference
+# Fork: adapted to the general fork's client 23474dc19 (version 0.8.0): the tap's marks are read from ForkSession.root (the client's write root); not run against an emulator
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): VOICE_ADDR/REPLY_ADDR/SEQ_ADDR/LANE_ADDR tables and the --decomp default. Method: the same capture plus per-tick EE sound observations and the measured disc reads, for an input-aligned pair.
 """Capture an input-aligned original SPU2 mix and its EE observations on macOS.
 
@@ -243,7 +244,7 @@ def main(argv=None):
                     raise RuntimeError("accepted title delay differs from request")
                 player._collect_audio(original._inst)
                 # Preserve the small timing marks, not a second copy of the tap.
-                marks = Path(str(original._inst.root / "audio_tap.wav") + ".marks")
+                marks = Path(str(original.root / "audio_tap.wav") + ".marks")   # ForkSession.root: the client's write root
                 (out / "audio_tap.marks").write_bytes(marks.read_bytes())
         receipt["status"] = "complete"
     except BaseException as error:

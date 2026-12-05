@@ -89,3 +89,10 @@ env_prefix   = "EM_"
 ```
 
 (The values shown are Extermination's, as an example.)
+
+## Emulator fork client (2026-12-05)
+
+`census/game_census.py`'s dynamic part follows the general fork's client 23474dc19 (fork version 0.8.0). Not run against an emulator.
+It replays kept takes through `record_original_play` / `record_guided_run`: under each
+take's recorded timing model, with every pad slot, and with the project's keep root.
+`census/route_census.py` reaches the fork only through `route_capture.py`.

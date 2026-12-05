@@ -23,10 +23,10 @@ aliases     = ["extermination-port", "port"]
 # (knowledge/emulator/debug_fork.md "Getting the fork").
 url         = "https://github.com/FastestMolasses/pcsx2-agent"
 branch      = "agent-debug"             # the branch that carries the debugging additions
-# b19e85225 = branch agent-debug: upstream v2.9.217 plus twelve commits (2026-12-05).
-# Branch base/v2.9.114 (049384aa2) is the same layer on the earlier upstream base.
-# Published 2026-12-05; the hashes are the published ones.
-last_synced = "b8cdddc8e"
+# 23474dc19 = branch agent-debug at version 0.8.0 (engine, client and MCP server share the
+# number), on the upstream v2.9.217 base. Branch base/v2.9.114 (049384aa2) is the layer on
+# the earlier upstream base.
+last_synced = "23474dc19"
 # "pcsx2-fork" and "fork" are the names existing `Origin:` and Sources lines use (the fork's
 # earlier, game-named checkout); they keep resolving to this source.
 aliases     = ["pcsx2-agent", "pcsx2-fork", "fork"]

@@ -1,4 +1,4 @@
-"""tools/common/ps2project.py: finding the config, naming a missing key, the profile."""
+"""tools/common/ps2project.py: finding the config, naming a missing key, the profile, the keep root."""
 from __future__ import annotations
 
 import json
@@ -20,6 +20,7 @@ gp = 0x0027D370
 iso = "iso/game.iso"
 [emulator]
 profile = "config/profile.json"
+keep_root = "../kept"
 [tool.thing]
 key = 3
 """
@@ -37,6 +38,7 @@ class LoaderTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         os.environ.pop("PS2PROJECT", None)
         os.environ.pop("PCSX2_AGENT_PROFILE", None)
+        os.environ.pop("PCSX2_AGENT_KEEP", None)
 
     def test_walks_up_from_a_subfolder(self):
         project = ps2project.load(self.root / "tools" / "deep")
@@ -142,6 +144,38 @@ class LoaderTest(unittest.TestCase):
     def test_no_profile_named_means_none(self):
         (self.root / "ps2project.toml").write_text('[target]\nserial = "X"\n', encoding="utf-8")
         self.assertIsNone(ps2project.load(self.root).emulator_profile())
+        self.assertIsNone(ps2project.load(self.root).emulator_keep_root())
+
+    def test_keep_root_is_the_key_unless_the_environment_names_one(self):
+        project = ps2project.load(self.root)
+        self.assertEqual(project.emulator_keep_root(), self.root / ".." / "kept")
+        elsewhere = self.root / "elsewhere"
+        os.environ["PCSX2_AGENT_KEEP"] = str(elsewhere)
+        self.assertEqual(project.emulator_keep_root(), elsewhere)
+
+    def test_profile_crc_and_timing(self):
+        base = {"schema": "pcsx2-agent-profile/1", "tick": {"pc": "0x00100200"}, "serial": "SLUS-99999"}
+        self.write_profile(base)
+        profile = ps2project.load(self.root).emulator_profile()
+        self.assertIsNone(profile.crc)
+        self.assertIsNone(profile.probe_blocks)
+        self.write_profile({**base, "crc": None, "timing": None})          # the template's neutral values
+        profile = ps2project.load(self.root).emulator_profile()
+        self.assertIsNone(profile.crc)
+        self.assertIsNone(profile.probe_blocks)
+        self.write_profile({**base, "crc": "0x0AE679AF", "timing": {"probe_blocks": "split"}})
+        profile = ps2project.load(self.root).emulator_profile()
+        self.assertEqual(profile.crc, 0x0AE679AF)
+        self.assertEqual(profile.probe_blocks, "split")
+        self.assertEqual(profile.serial, "SLUS-99999")
+        for bad, message in (({"crc": 0}, "crc must be"), ({"crc": "0x100000000"}, "crc must be"),
+                             ({"crc": "<CRC>"}, "crc"), ({"timing": {"probe_blocks": "half"}}, "timing"),
+                             ({"timing": "split"}, "timing")):
+            self.write_profile({**base, **bad})
+            with self.assertRaises(ps2project.ConfigError) as ctx:
+                ps2project.load(self.root).emulator_profile()
+            self.assertIn(message, str(ctx.exception))
+            self.assertIn("profile.json", str(ctx.exception))
 
 
 class TemplateCoverageTest(unittest.TestCase):

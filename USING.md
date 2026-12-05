@@ -46,6 +46,21 @@ Two different things move between them:
 `--library-access` does the two things section 3 describes. Without it, do them by hand
 or use a launch flag.
 
+The debugging emulator is a fourth folder, never copied and never imported: its own
+checkout next to the project (repository and branch: `sync_state.toml` `[sources.fork]`;
+[knowledge/emulator/debug_fork.md](knowledge/emulator/debug_fork.md) section 12). What a
+project sets for it, all in `ps2project.toml` `[emulator]` and the profile file it names:
+
+| Setting | Why |
+|---|---|
+| `fork_repo`, `bios_dir`, `ini`, `run_lock` | where the build, the user's BIOS dump and one base ini are; one run lock for everything that starts an emulator |
+| `keep_root` | where recordings are written and kept (exported as `PCSX2_AGENT_KEEP`): a durable folder outside every repository. The emulator's scratch is disposable and removed at shutdown; the default keep root is in the temp folder |
+| the profile's `serial` and `crc` | compared with the running disc; a profile for another game is refused |
+| the profile's `timing`, `[emulator] blocks` | left out by a new project (whole probe blocks, canonical blocks). Only a project that keeps recordings made by older fork engines pins them ([knowledge/emulator/determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md)) |
+
+The first thing to run after building the fork is its own test suite on its generated
+test program: it proves the install without a game ([PLATFORMS.md](PLATFORMS.md)).
+
 ## 3. Letting a project's sessions reach the library
 
 A session started in a game project needs two things: the **skills** (so it knows the

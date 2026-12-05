@@ -38,7 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DECOMP = ROOT.parent / 'Extermination'
 ORIG = DECOMP / 'build/sndpics/orig'
-FORK_PY = ROOT.parent / 'pcsx2-agent/agent/python'   # the fork's client package (general fork layout, 049384aa2; the
+FORK_PY = ROOT.parent / 'pcsx2-agent/agent/python'   # the fork's client package (general fork layout, client 23474dc19; the
                                                      # origin read it from its game-named checkout); only pcsx2dbg.tables
 # IOP_TICK_ALIGN_SHIFT=<half-lines>: every entry that much later (a measurement knob: how far the grid can
 # move before a window's events change)

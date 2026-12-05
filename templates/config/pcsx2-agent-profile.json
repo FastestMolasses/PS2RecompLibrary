@@ -2,6 +2,8 @@
   "schema": "pcsx2-agent-profile/1",
   "name": "<GAME> (every address here is a placeholder; measure each one and replace it)",
   "serial": "<SERIAL>",
+  "crc": null,
+  "timing": null,
   "tick": { "pc": "0x00100000", "cpu": "ee" },
   "memory": {
     "loop_counter":  { "addr": "0x00200000", "len": 4, "note": "u32 the game adds 1 to once per main-loop pass" },
@@ -15,6 +17,9 @@
   "symbols": [],
   "extra": {
     "state_prefix": "<SERIAL>",
-    "note": "keys here belong to your project; the emulator fork's tools ignore them"
+    "note": "keys here belong to your project; the emulator fork's tools ignore them",
+    "note_serial": "serial (above): write it exactly as the fork reports the running disc (hello.game.serial, shown in the launch reply). The fork compares it before the profile is applied and refuses a profile for another game.",
+    "note_crc": "crc (above, optional): leave null, or set the disc's CRC as the fork reports it (hello.game.crc, a \"0x...\" string). Set it when discs share a serial (revisions, a patched or rebuilt image) so the profile is tied to ONE of them; it is also the only check for an ELF booted without a disc.",
+    "note_timing": "timing (above, optional): leave null for a new project (the engine's default, whole probe blocks, has no observer effect at the tick PC). Set {\"probe_blocks\": \"split\"} only when the project keeps recordings made by fork engines 0.4.0 to 0.7.x with the tick armed: they replay exactly only with split probe blocks."
   }
 }

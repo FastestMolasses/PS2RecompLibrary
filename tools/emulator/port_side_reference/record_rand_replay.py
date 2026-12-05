@@ -115,7 +115,7 @@ def record(beat, path, area, key, out, branch=None):
             r.step(1)
             sample(f + 1)
         s._client.call('probe_remove', all=True)
-        calls = (Path(s._inst.info()['root']) / 'rand_calls.bin').read_bytes()
+        calls = (s.root / 'rand_calls.bin').read_bytes()      # ForkSession.root: the client's write root
     records = [struct.unpack_from('<IIIIQIIIIIIIIII', calls, k) for k in range(0, len(calls), 64)]
     state, entry = states[0], None
     for n, rec in enumerate(records):

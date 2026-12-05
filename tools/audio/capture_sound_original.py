@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Origin: extermination-port/tools/capture_sound_original.py @ aaa50ba1
 # Status: reference
+# Fork: adapted to the general fork's client 23474dc19 (version 0.8.0): files are taken from ForkSession.root (the client's write root) and the replay launches under the take's timing model; not run against an emulator
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): DECOMP/GP/OUT, EXCHANGE_PC, SND_SPANS/XCHG_SPANS, IRX_BASE and the driver offsets. Method: inline watch tables at every loop top and at the sound RPC call; --iop-ticks adds driver-wake, RPC and vsync tables.
 """The ORIGINAL's EE sound state and RPC 0x64 exchanges over a guided take's rows (the PCSX2 fork).
 
@@ -117,6 +118,7 @@ def main(argv):
     t0 = time.time()
     with session.ForkSession(Path(start['state_abs']), log_dir=out / 'logs', renderer=a.renderer, mtvu=False,
                              upstream_blocks=blocks == 'upstream', align=False,
+                             probe_blocks=session.probe_blocks_for(start),   # the take's timing model (fork 0.8.0)
                              # [Pad1] bound to nothing (decomp FULL_RUN_PLAN GUIDED-38): the
                              # timeline is the controller's only writer, so no host-side
                              # bind can release a held key for a tick
@@ -152,7 +154,7 @@ def main(argv):
         for name in names:
             c.call('table_remove', name=name)
             for suffix in ('.tbl', '.tbl.json'):
-                os.replace(s._inst.root / f'{name}{suffix}', out / f'{name}{suffix}')
+                os.replace(s.root / f'{name}{suffix}', out / f'{name}{suffix}')
     run['seconds'] = round(time.time() - t0, 1)
     # the take.rec check: every loop-top row's counter and position
     by_counter = {int(r['counter']): r for r in trace}

@@ -52,6 +52,28 @@ What the first CI runs found and fixed (each is now a regression test or a CI st
   console with a legacy code page that fails. **Set `PYTHONUTF8=1` on Windows** (Python
   3.15 makes it the default). The library's own helpers are tested without it.
 
+## The emulator fork: prove the install before a game (fork 0.8.0)
+
+*Tool behaviour (the fork's `agent/docs/TESTS.md`, `SETUP.md`).* After building the fork
+and pointing it at your own BIOS, run its tests before any game work, in this order;
+each prints `[PASS]` lines and exits 0:
+
+1. the emulator-free tests (`agent/tests/test_offline.py`, `test_sessions.py`,
+   `test_cleanup.py`, `test_client.py`): the Python side works on this host (these are
+   what the fork's CI runs on Linux, macOS and Windows);
+2. `agent/tests/test_bios.py` and `test_mcp.py`: the build boots your BIOS hidden and
+   every debugging feature answers;
+3. `agent/tests/test_game.py`, `test_step.py`, `test_restore.py`, `test_observer.py`
+   with **no** `--iso` and no profile: they run on the fork's own generated test program
+   (no game needed, a BIOS still is) and prove tick stepping, exact save/load, replay and
+   probe exactness on *your* machine. What that program cannot show (it never reads the
+   pad, makes no sound, has no disc or IOP work) the same tests show with your game and
+   profile afterwards.
+
+On Linux or Windows steps 2 and 3 would be the first run of the emulator with this layer
+on that system: record the result in the table below and tell the fork (its docs ask for
+an issue on the fork's repository).
+
 ## Requirements on every host
 
 - Python 3.11 or newer (`tomllib`), `git` on PATH. No third-party Python package is
@@ -82,8 +104,8 @@ What the first CI runs found and fixed (each is now a regression test or a CI st
 | `runtime/eefloat` headers with a host C compiler (`tools/eefloat/test_vu_host_lanes.py`) | yes (clang, arm64) | **CI: pass** (the runner's `cc`, x86-64) | **CI: pass** (the runner's GNU-style C compiler, x86-64); MSVC untested |
 | Shell wrappers (`tools/match/permuter_wrappers/*.sh`, `templates/config/toolchain/*.sh`, `tools/testing/quiet_shell`) | yes | yes | run inside the container or WSL; they are POSIX shell |
 | Workflow templates (`*.js` under `tools/match/workflows`, `tools/agents`) | yes | yes | yes (they are agent workflow scripts, not Node programs) |
-| Emulator driver (`tools/emulator/pcsx2_session.py` and the recorders) | yes: the fork is an x86-64 build run under Rosetta, launched hidden. The drivers were adapted to the general fork's client and **not run against an emulator since** | **needs porting, less than before**: the hidden launch and the disc-image clone are the fork launcher's job, and it now has a Linux path (unverified, next row). Still macOS-only in our driver: the wait for other emulator processes matches the macOS app-bundle path, the legacy backend's launch, the recorders' show-the-window step (System Events) and their Metal renderer id | **needs porting**: the same points, plus memory reads over PINE (a Unix socket in our driver; the fork's docs say PINE listens on TCP on Windows) |
-| The debugging emulator fork itself (what its own docs say: `agent/docs/BUILD.md`, `SETUP.md`) | the only verified platform: built and run as an x86_64 build under Rosetta 2 on Apple Silicon. Intel macOS: expected to work, unverified. Native arm64: not attempted, and not available for the debugging layer (its hooks live in the x86-64 recompilers) | **unverified**: nobody has built or run it. The build is upstream's; the launcher has a code path that starts the executable directly, and a hidden run needs a virtual X display you start yourself and name in `PCSX2_AGENT_DISPLAY` (refused without one) | **unverified**: nobody has built or run it. The launcher has a code path with a hidden start-up window; the client needs the `psutil` package; PINE listens on TCP |
+| Emulator driver (`tools/emulator/pcsx2_session.py` and the recorders) | yes: the fork is an x86-64 build run under Rosetta, launched hidden. The drivers are adapted to the fork's client at 0.8.0 (commit 23474dc19: keep root, instance root from the client, profile check, timing model, busy/gone) and **not run against an emulator since** the adaptation; their emulator-free checks pass (`tools/emulator/test_pcsx2_session_fork.py`, in CI) | **needs porting, less than before**: the hidden launch and the disc-image clone are the fork launcher's job, and it has a Linux path (never run, next row). Still macOS-only in our driver: the wait for other emulator processes matches the macOS app-bundle path, the legacy backend's launch, the recorders' show-the-window step (System Events) and their Metal renderer id | **needs porting**: the same points, plus memory reads over PINE (a Unix socket in our driver; the fork's docs say PINE listens on TCP on Windows) |
+| The debugging emulator fork itself (what its own docs say at 0.8.0: `agent/docs/BUILD.md`, `SETUP.md`, `TESTS.md` "Continuous integration") | the only platform the emulator with the debugging layer has ever **run** on: an x86_64 build under Rosetta 2 on Apple Silicon (BIOS suites, the game tests on the fork's own test program and on one commercial game all pass there). Intel macOS: expected to work, never run. Native arm64: not available for the debugging layer (its hooks live in the x86-64 recompilers) | **builds in the fork's CI, never run**: the whole emulator with the engine compiles and links (clang 17) and upstream's unit tests pass; the fork's emulator-free tests (client, sessions, cleanup, MCP handshake) pass on every push. No CI job starts an emulator, so the launcher's path (it starts the executable directly; a hidden run needs a virtual X display named in `PCSX2_AGENT_DISPLAY`) is unverified | **no green build yet, never run**: the fork's emulator-free tests pass in CI (`pip install -e agent/python` brings `psutil`), but its MSVC build job had not completed a green run at 0.8.0 (the first run found an include-order error, since fixed; check the fork's Actions tab). Only the CMake build compiles the engine. The launcher's hidden start-up window is unverified; PINE listens on TCP |
 | Capture tools that pick a renderer (`tools/gs`, `tools/audio`, `tools/video`) | Metal or software | choose the host's hardware renderer id, or software for exact captures | same |
 | `tools/video` | `ffmpeg` on PATH | same | same |
 | Native runtime (`runtime/`) | macOS and iOS layers are real | window/presenter/audio layers are skeletons that fail on every call; the exact GS model, float header and services are portable C | same as Linux |

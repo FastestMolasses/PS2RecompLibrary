@@ -26,7 +26,16 @@ per-game profile (JSON, schema ``pcsx2-agent-profile/1``; the fork documents it 
 ``agent/docs/PROFILES.md``). ``[emulator] profile`` names it and
 :meth:`Project.emulator_profile` reads it, so library tools and the fork's own tools
 (its MCP server, its tests) take the same addresses from one file. This reader needs
-nothing from the fork: the format is plain JSON.
+nothing from the fork: the format is plain JSON. The fork compares the profile's
+``serial`` and optional ``crc`` with the running game before it applies the profile, and
+an optional ``timing.probe_blocks`` pins the timing model a project's older recordings
+were made under; both are read here too (:class:`EmulatorProfile`).
+
+The keep root. What the emulator writes on request (captures, states, input logs,
+tables) goes under the fork's keep root, which no cleaning command deletes; the fork's
+default is under the temp directory, which the operating system clears by itself.
+``[emulator] keep_root`` names a durable folder and :meth:`Project.emulator_keep_root`
+reads it (``$PCSX2_AGENT_KEEP`` wins, as the fork's own tools read that variable).
 """
 from __future__ import annotations
 
@@ -41,6 +50,8 @@ from typing import Any
 CONFIG_NAME = "ps2project.toml"
 PROFILE_SCHEMA = "pcsx2-agent-profile/1"     # the debugging fork's per-game profile format
 PROFILE_ENV = "PCSX2_AGENT_PROFILE"          # the variable the fork's own tools read
+KEEP_ENV = "PCSX2_AGENT_KEEP"                # the fork's keep root: what the emulator writes on request
+PROBE_BLOCKS = ("split", "whole")            # profile timing.probe_blocks (fork 0.8.0)
 
 
 class ConfigError(RuntimeError):
@@ -123,6 +134,21 @@ class Project:
         p = Path(os.path.expanduser(str(value)))
         return p if p.is_absolute() else (self.root / p)
 
+    def emulator_keep_root(self) -> Path | None:
+        """``$PCSX2_AGENT_KEEP``, else ``[emulator] keep_root``; None when neither is set.
+
+        The fork's keep root: every instance's write root (captures, states, input
+        logs, tables) and its log live under it, and no cleaning command deletes them.
+        None means the fork's own default, a folder under its scratch base in the temp
+        directory, which the operating system clears by itself: name a durable folder
+        for anything the project relies on (outside any repository that must stay free
+        of game data; on macOS not under ``~/Documents``)."""
+        value = os.environ.get(KEEP_ENV) or self.emulator.get("keep_root")
+        if not value:
+            return None
+        p = Path(os.path.expanduser(str(value)))
+        return p if p.is_absolute() else (self.root / p)
+
     def emulator_profile(self) -> "EmulatorProfile | None":
         """The project's emulator profile, or None when the project names none.
 
@@ -159,7 +185,15 @@ class EmulatorProfile:
 
     ``memory`` maps a name to ``{"addr", "len", "space"}``. Four names have a meaning
     the fork documents (``loop_counter``, ``vsync_counter``, ``pad``, ``rng``); any
-    other name is the project's own. ``extra`` is the project's own table."""
+    other name is the project's own. ``extra`` is the project's own table.
+
+    ``serial`` and ``crc`` (optional; the disc's CRC as the fork's ``hello.game.crc``
+    reports it) are what the fork compares with the running game before it applies the
+    profile (fork 0.6.0+): a profile for another game is refused. ``probe_blocks`` is
+    the optional ``timing.probe_blocks`` (``"split"`` or ``"whole"``, fork 0.8.0+): the
+    stop-probe block shape the project's recordings were made under. None = the
+    engine's default (whole). A project that keeps recordings made by fork engines
+    0.4.0 to 0.7.x with the tick armed pins ``"split"``."""
 
     path: Path
     tick_pc: int
@@ -169,6 +203,8 @@ class EmulatorProfile:
     memory: dict[str, dict[str, Any]] = field(default_factory=dict)
     pad: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
+    crc: int | None = None
+    probe_blocks: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> "EmulatorProfile":
@@ -200,10 +236,21 @@ class EmulatorProfile:
         if pad.get("latency_ticks") is not None:
             pad["latency_ticks"] = _num(pad["latency_ticks"], f"{path}: pad.latency_ticks")
         pad.setdefault("memory", "pad" if "pad" in memory else "")
+        crc = None
+        if data.get("crc") is not None:
+            crc = _num(data["crc"], f"{path}: crc")
+            if not 0 < crc <= 0xFFFFFFFF:
+                raise ConfigError(f"emulator profile {path}: crc must be a non-zero 32-bit number "
+                                  "(the disc's CRC as the fork's hello.game.crc reports it), or absent")
+        timing = data.get("timing") or {}
+        if not isinstance(timing, dict) or timing.get("probe_blocks") not in (None, *PROBE_BLOCKS):
+            raise ConfigError(f"emulator profile {path}: timing must be an object and "
+                              "timing.probe_blocks \"split\" or \"whole\" (or absent)")
         return cls(path=Path(path), tick_pc=_num(tick["pc"], f"{path}: tick.pc"),
                    tick_cpu=str(tick.get("cpu") or "ee"), name=str(data.get("name") or ""),
                    serial=str(data.get("serial") or ""), memory=memory, pad=pad,
-                   extra=dict(data.get("extra") or {}))
+                   extra=dict(data.get("extra") or {}), crc=crc,
+                   probe_blocks=timing.get("probe_blocks"))
 
     def addr(self, name: str) -> int | None:
         """The address of ``memory.<name>``, or None when the profile has no such range."""

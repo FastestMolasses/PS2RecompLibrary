@@ -15,9 +15,15 @@ Library root: `~/Developer/PS2RecompLibrary` (or `$PS2LIB`). Paths are relative 
   that path (`PCSX2_AGENT_LOCK`, or the launch argument `lock`). The fork's own default
   is a different, per-user lock, and tools on different locks do not exclude each other.
 - Hidden windows only, unless the user asked to watch. No full-screen control.
-- Recordings and original captures are never deleted. Outputs go in `build/<task>/`.
-  The emulator writes into its own scratch folder, which a session reap deletes whole:
-  move a finished capture out of it at once.
+- Recordings and original captures are never deleted. The emulator writes them under
+  its **keep root** (`[emulator] keep_root`, exported as `PCSX2_AGENT_KEEP`; a durable
+  folder outside every repository), which no tool deletes; its scratch (BIOS copies) is
+  disposable and removed at shutdown. Take an instance's write root from the client
+  (`ForkSession.root`, the launch reply), never build the path. Never `rm` under scratch
+  or keep by hand: `python3 -m pcsx2dbg.sessions clean --dry-run`, then `clean`.
+- No reply is not a game answer: the client says **busy** (alive: wait with `run_wait`,
+  or `halt`; never repeat the command blindly) or **gone** (the session is over:
+  relaunch). Neither means "the game did not get there".
 - The fork is a separate program (emulator GPL-3; its `agent/` folder with the docs and
   the Python client is MIT): an agent that reads the emulator's source does not write
   port or decomp code. Full rules: `knowledge/emulator/session_safety.md`.
@@ -34,18 +40,38 @@ Library root: `~/Developer/PS2RecompLibrary` (or `$PS2LIB`). Paths are relative 
 | recording the user's own play | `knowledge/emulator/human_takes.md` |
 | comparison and commentary videos | `knowledge/emulator/video_compare.md` |
 
-Driver scripts: `tools/emulator/` (adapted to the general fork's client; not run against
-an emulator since: prove each on first use). Game addresses (tick PC, loop counter, pad
-word, input latency) come from the game's profile file (`[emulator] profile` in
-`ps2project.toml`, schema `pcsx2-agent-profile/1`), never from the scripts. The user's
-BIOS folder, the base ini and the fork's checkout are named in `[emulator]` too.
+Driver scripts: `tools/emulator/` (adapted to the fork's client at version 0.8.0; not
+run against an emulator since: prove each on first use). Game addresses (tick PC, loop
+counter, pad word, input latency) come from the game's profile file (`[emulator] profile`
+in `ps2project.toml`, schema `pcsx2-agent-profile/1`), never from the scripts. The user's
+BIOS folder, the base ini, the keep root and the fork's checkout are named in
+`[emulator]` too.
+
+## Setting up (fork 0.8.0)
+
+- After building, run the fork's own tests before the game: the emulator-free ones, the
+  BIOS suite, then `agent/tests/test_game.py`, `test_step.py`, `test_restore.py` and
+  `test_observer.py` with no `--iso`. They run on the fork's generated test program and
+  prove the install without a game (a BIOS is still required). Then the same tests with
+  the game and its profile (the fork's `agent/docs/TESTS.md`).
+- The profile's `serial` and optional `crc` are compared with the running disc and a
+  mismatch is refused: copy `game.serial` and `game.crc` from the first launch reply.
+- Timing model: a new project leaves the profile's `timing` and `[emulator] blocks` out
+  (whole probe blocks, canonical blocks: arming the tick PC changes no timing). A
+  recording replays exactly only under the model that made it; the fork records the
+  model in run metadata and input-log headers and selects it on replay, and the
+  library's takes record it as `timing`. A project with recordings made by fork engines
+  0.4.0 to 0.7.x pins `"timing": {"probe_blocks": "split"}` in its profile
+  (`knowledge/emulator/determinism_and_replay.md`).
 
 ## Habits that save hours
 
 - Read the game's code before scouting or searching; cap the number of scouts.
 - Measure the tick PC and the pad latency for the new game on day one and write them
-  into the profile; after loading it, check the loop counter advances by 1 per tick
-  (nothing checks that a profile belongs to the running disc).
+  into the profile; after loading it, check the loop counter advances by 1 per tick.
+  Pick a tick PC that every path reaches by a branch (a loop top): arming it is then
+  free, and a stop there is exact.
+- Before a long capture, ask for its disk budget (`capture_start {dry_run: true}`).
 - Prefer exact mid-segment states for searches, and confirm any found timing with a
   straight run. A wait found by a checkpoint search holds only for that timeline.
 - When two runs differ, use the divergence finder before reading logs.

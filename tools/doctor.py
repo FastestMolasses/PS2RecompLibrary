@@ -197,6 +197,12 @@ def check_project(r: Report, folder: Path) -> None:
         r.add("ok" if filled else "miss", "emulator profile", "B",
               tidy(profile) if filled else f"{tidy(profile)} still holds <PLACEHOLDER> addresses: measure them",
               "knowledge/emulator/debug_fork.md section 5; the fork's agent/docs/PROFILES.md")
+    keep = os.environ.get("PCSX2_AGENT_KEEP") or emu.get("keep_root") or ""
+    r.add("ok" if keep else "warn", "emulator keep root", "B",
+          tidy(Path(os.path.expanduser(keep))) if keep else "not set: recordings, states and input logs go under the temp folder, which the "
+          "operating system clears by itself. Set [emulator] keep_root (or PCSX2_AGENT_KEEP) to a durable "
+          "folder outside the repository (macOS: not under ~/Documents)",
+          "knowledge/emulator/session_safety.md; the fork's agent/docs/SAFETY.md section 6")
     skills = root / ".claude" / "skills" / "ps2-recomp-library"
     r.add("ok" if skills.exists() else "info", "library skills in the project", "all",
           "installed" if skills.exists() else "not installed (tools/install_skills.py <project>)",

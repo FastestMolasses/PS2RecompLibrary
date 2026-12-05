@@ -1,7 +1,8 @@
 """Origin: <decomp>/tools/video_compare/ps2_fork.py @ 61be81f3
-Status: reference; the launch was adapted to the general fork's client 049384aa2 (BIOS
-folder, base ini and run lock from the project config; scratch under a pcsx2-agent*
-name); not run against an emulator since
+Status: reference; the launch was adapted to the general fork's client 23474dc19 (version
+0.8.0: BIOS folder, base ini, run lock and keep root from the project config; scratch under a
+pcsx2-agent* name and removed by the launcher itself; the emulator's log and the tap files
+taken from the paths the client reports); not run against an emulator
 Adapt: the original-side driver on the debugging PCSX2 fork. The method carries over (cold
 boot with a fixed RTC, one stop per main-loop top, a stop probe after the input step where
 the processed pad block is written, fields read from GS local memory two / three loop tops
@@ -368,7 +369,7 @@ class ForkPlayer:
         t_wait = time.monotonic()
         while True:
             try:
-                sess = Session(scratch_base=base, lock=LOCK)
+                sess = Session(scratch_base=base, lock=LOCK, keep_base=videocfg.keep_root())
                 sess.open()
                 break
             except Exception as exc:                  # the lock is held by another lane: poll
@@ -377,8 +378,10 @@ class ForkPlayer:
                 time.sleep(3)          # other lanes run short sessions back to back: poll often
         self.info["lock_wait_s"] = round(time.monotonic() - t_wait, 1)
         t0 = time.monotonic()
+        emulator_log = None
         try:
             inst = sess.launch("vc", cfg)
+            emulator_log = inst.log       # the client's path (fork 0.7.0+: <keep root>/<session id>/<instance>.log)
             self.c = inst.client()
             self.c.wait_vm(120)
             hello = self.c.call("hello")
@@ -409,10 +412,11 @@ class ForkPlayer:
             self.pool.shutdown()
             logs = self.out / "pcsx2_logs"
             logs.mkdir(exist_ok=True)
-            for f in sess.dir.glob("*/emulator.log"):
-                shutil.copyfile(f, logs / self.log_name)
-            if sess.dir.exists() and base in sess.dir.parents:
-                shutil.rmtree(sess.dir, ignore_errors=True)       # BIOS copies, ini, tap files
+            if emulator_log is not None and Path(emulator_log).is_file():
+                shutil.copyfile(emulator_log, logs / self.log_name)
+            # Nothing is deleted here: since fork 0.7.0 the launcher removes its own scratch
+            # (BIOS copies, ini) at shutdown, and what the emulator wrote (the audio tap) is in
+            # the instance's write root under the keep root, which only a person empties.
         self.info["sources_unchanged"] = fp == sources_fingerprint(cfg)
 
     def _drive(self, inst) -> None:

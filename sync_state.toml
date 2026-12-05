@@ -18,15 +18,15 @@ aliases     = ["extermination-port", "port"]
 # docs are read, restated in our own words; nothing is copied. `only` limits the "unmapped"
 # list to those docs.
 [sources.fork]
-# The fork's published home. EMPTY until the GitHub repository exists: set it once, here,
-# and every doc that says "the fork's repository" means this URL
+# The fork's published home (a GitHub fork of PCSX2/pcsx2, published 2026-12-05). Every doc
+# that says "the fork's repository" means this URL
 # (knowledge/emulator/debug_fork.md "Getting the fork").
-url         = ""
+url         = "https://github.com/FastestMolasses/pcsx2-agent"
 branch      = "agent-debug"             # the branch that carries the debugging additions
 # b19e85225 = branch agent-debug: upstream v2.9.217 plus twelve commits (2026-12-05).
 # Branch base/v2.9.114 (049384aa2) is the same layer on the earlier upstream base.
-# Re-mark after the first push if the published commits differ.
-last_synced = "b19e85225"
+# Published 2026-12-05; the hashes are the published ones.
+last_synced = "b8cdddc8e"
 # "pcsx2-fork" and "fork" are the names existing `Origin:` and Sources lines use (the fork's
 # earlier, game-named checkout); they keep resolving to this source.
 aliases     = ["pcsx2-agent", "pcsx2-fork", "fork"]

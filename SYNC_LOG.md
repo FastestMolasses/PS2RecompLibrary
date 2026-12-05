@@ -3,6 +3,15 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-05 — published
+
+- This library: first push to its public repository, under MIT No Attribution. Before the
+  push, home-directory paths were removed from `AUTHORING_RULES.md` and the per-machine
+  source locations moved from `sync_state.toml` to the git-ignored `sync_local.toml`.
+- The general fork: published as a GitHub fork of upstream PCSX2 (URL in `sync_state.toml`),
+  branches `agent-debug` and `base/v2.9.114`; one more fork commit absorbed (its build doc
+  now names the repository in the clone step).
+
 ## 2026-12-05 — the general fork after its first upstream update
 
 - **Range:** fork docs `501169d49..b19e85225` (branch `agent-debug`: the fork's layer

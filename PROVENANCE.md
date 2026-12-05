@@ -10,7 +10,7 @@ Everything here was distilled on 2026-12-05 from one project and its own tooling
 |---|---|---|
 | Extermination matching decomp | `61be81f3` | lessons from `docs/`, our own `tools/` scripts, build config *structure* |
 | Extermination native port | `aaa50ba1` | lessons from `docs/`, our own `tools/` scripts, our own clean-room runtime code (`src/gs`, `src/gfx`, `src/platform`, `src/audio`, generic services) |
-| PCSX2 debugging fork (a separate program: emulator and engine GPL-3, its `agent/` folder MIT; its repository URL is `[sources.fork] url` in `sync_state.toml`, empty until it is published) | general fork, branch `agent-debug`, `501169d49` (the same `agent/` tree as `049384aa2` before a rebase onto newer upstream); first distilled from its earlier game-named copy at `795c93dac` | facts from its markdown docs only, restated; no source. The library's emulator drivers *import* its MIT Python client from the fork's checkout at run time; no file of it is in this library |
+| PCSX2 debugging fork (a separate program: emulator and engine GPL-3, its `agent/` folder MIT; published at https://github.com/FastestMolasses/pcsx2-agent, recorded as `[sources.fork] url` in `sync_state.toml`) | general fork, branch `agent-debug` (the absorbed commit is in `sync_state.toml`); first distilled from its earlier game-named copy at `795c93dac` | facts from its markdown docs only, restated; no source. The library's emulator drivers *import* its MIT Python client from the fork's checkout at run time; no file of it is in this library |
 | Project memory (standing decisions) | 2026-12-05 | generalized lessons |
 
 Each copied file carries an `Origin:` line with its source path and a `Status:` line
@@ -87,6 +87,12 @@ the project, review or remove this set first.
    re-validated by measurement.
 6. One port doc (`docs/OPENING_LIGHTING.md`) cites Sony's GS User's Manual by a web link;
    nothing from that doc is copied here.
+
+## Licence
+
+This repository's own content is under MIT No Attribution (`LICENSE`). The tools listed
+above are separate works under their own licences and are not included. The emulator fork
+is a separate repository (GPL-3 emulator and engine, MIT client and docs).
 
 ## Using it in a new project
 

@@ -85,3 +85,11 @@ games will add their own lessons. `sync_state.toml` records the last commit abso
 from each source; `tools/sync_sources.py` turns a commit range into a work list;
 [UPDATING.md](UPDATING.md) is the procedure and [SYNC_LOG.md](SYNC_LOG.md) the record.
 The most valuable contribution is a second game confirming or overturning a rule here.
+
+## Licence
+
+[MIT No Attribution](LICENSE) (MIT-0): use, copy, change and redistribute anything here,
+with or without credit. Templates, tools and runtime code are meant to be copied into
+your own projects; no notice has to travel with them. The licence covers this
+repository's own content; the third-party tools it describes are not included and keep
+their own licences ([PROVENANCE.md](PROVENANCE.md)).

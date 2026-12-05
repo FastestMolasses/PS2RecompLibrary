@@ -486,15 +486,15 @@ library and every game project use **one** published copy of it:
 - The repository URL is recorded once, in the library's `sync_state.toml`
   (`[sources.fork] url`, with the branch that carries the debugging additions). Docs,
   briefs and templates say "the fork's repository" and mean that entry.
-- **Status 2026-12-05: prepared locally, not published; the URL entry is empty.** The
-  general fork is a local checkout (its location is in `sync_local.toml`) with no game
-  and no personal data in it. Branches: `agent-debug` = upstream PCSX2 **v2.9.217** plus
-  twelve commits (tip `b19e85225`); `base/v2.9.114` = the same layer on the earlier
-  upstream base (tip `049384aa2`), kept for states made there; `master` = upstream. The
-  owner publishes it; no agent pushes it. Decided by the owner: the name `pcsx2-agent`,
-  commits under the configured identity, the licence split (emulator and engine GPL-3,
-  `agent/` MIT). Still open: published as a GitHub fork of upstream or standalone, and
-  what to do with upstream's CI workflows.
+- **Status 2026-12-05: published** at <https://github.com/FastestMolasses/pcsx2-agent>, a
+  GitHub fork of `PCSX2/pcsx2` with no game and no personal data in it. Branches:
+  `agent-debug` = the project's main line, upstream PCSX2 **v2.9.217** plus the fork's
+  commits; `base/v2.9.114` = the same layer on the earlier upstream base, kept for states
+  made there; `master` = an untouched mirror of upstream. Clone, then
+  `git switch agent-debug` (a plain clone may land on `master`, which has no `agent/`
+  folder, unless the repository's default branch has been set to `agent-debug`). Decided
+  by the owner: the name `pcsx2-agent`, the licence split (emulator and engine GPL-3,
+  `agent/` MIT). Only the owner pushes to it.
 - A project gets it by cloning that URL next to its repositories and building it
   (section 6), then pointing `[emulator] fork_repo`, `fork_app` and `fork_python` in its
   `ps2project.toml` at the checkout and naming its `bios_dir`, `ini`, `profile` and
@@ -541,8 +541,8 @@ build under Rosetta 2), on both bases:
 
 The library's `sync_state.toml` records the fork commit it has absorbed; file headers
 that say "the general fork's client 049384aa2" mean the client as it is on both
-branches (the client did not change in the update). After the first push, record the
-published commit with `tools/sync_sources.py mark fork`.
+branches (the client did not change in the update). The published commits are the
+ones recorded in `sync_state.toml`.
 
 **Pin the fork commit a project records on** (**tool** + **convention**). A save state
 loads only in a build of the PCSX2 version family that saved it (the fork's

@@ -100,7 +100,10 @@ class CurrentUnitsTest(unittest.TestCase):
     def test_strict_turns_a_skipped_stage_into_a_failure(self):
         missing_cli = self.root / "no-such-cli"
         for argv, expected in ((["--only", "match"], 0), (["--only", "match", "--strict"], 1)):
+            # _T is the project's [tool.verify_all] table: the template sets strict = true,
+            # so the non-strict case must not inherit the surrounding project's default.
             with patch.object(verify_all, "ROOT", self.root), \
+                    patch.object(verify_all, "_T", {}), \
                     patch.object(verify_all, "OBJDIFF_CLI", missing_cli), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(verify_all.main(argv), expected)

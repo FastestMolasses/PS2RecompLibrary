@@ -1,0 +1,3 @@
+# One line ending everywhere: a Windows checkout must not turn LF into CRLF (the shell
+# wrappers run inside a Linux container, and byte-exact tests compare text fixtures).
+* text=auto eol=lf

@@ -45,7 +45,9 @@ HEADER_EXEMPT_PATHS = {"tools/selfcheck.py", "tools/new_project.py",
 
 LINK_RE = re.compile(r"(?<!\!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@(?!anthropic\.com)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-HOME_RE = re.compile(r"/Users/[A-Za-z0-9_.-]+/")
+# A home directory on any of the three systems (macOS, Linux, Windows). Generic service
+# accounts that carry no identity are not personal data.
+HOME_RE = re.compile(r"(?:/Users/|/home/|[A-Za-z]:\\Users\\)(?!runner\b|user\b|me\b|you\b|name\b)[A-Za-z0-9_.-]+[/\\]")
 # A line that is mostly "mnemonic operand, operand" in MIPS register syntax.
 ASM_LINE_RE = re.compile(
     r"^\s*(?:/\*.*?\*/\s*)?(?:[0-9A-Fa-f]{6,8}:?\s+)?(?:[0-9A-Fa-f]{8}\s+)?"

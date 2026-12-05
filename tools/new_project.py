@@ -195,9 +195,9 @@ def main() -> int:
     if not args.dry_run:
         cfg = dest / "ps2project.toml"
         if cfg.is_file() and "ps2project.toml" in plan.written:
-            text = set_toml_value(cfg.read_text(), "name", args.name)
+            text = set_toml_value(cfg.read_text(encoding="utf-8"), "name", args.name)
             text = set_toml_value(text, "serial", args.serial)
-            cfg.write_text(text)
+            cfg.write_text(text, encoding="utf-8")
         for folder in ("iso", "src", "build"):
             (dest / folder).mkdir(exist_ok=True)
         if args.library_access:

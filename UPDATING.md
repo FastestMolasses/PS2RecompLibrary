@@ -92,6 +92,31 @@ into a work list mechanically. Deciding what is worth keeping is not mechanical.
    transferred, what was read and deliberately left out). Update `INDEX.md` for new docs and the folder README for new
    or changed tools. Commit only when the user asks.
 
+## Adding a later game as a source
+
+A new game's repositories become sync sources the day they have their first commit, so
+its lessons arrive the same way the first project's do:
+
+1. In `sync_state.toml` add one table per repository, named for the game (the names
+   `decomp`, `port` and `fork` stay the first project's):
+   ```toml
+   [sources.<game>-decomp]
+   last_synced = "<the repository's first commit>"
+   aliases     = ["<game>-decomp"]        # the repository's folder name
+   inbox       = "docs/LIBRARY_INBOX.md"
+   ```
+2. In the git-ignored `sync_local.toml` give each its `path` on this machine
+   (or `PS2LIB_SOURCE_<NAME>` with the name upper-cased).
+3. A file copied from that game into the library writes its header as
+   `Origin: <game>-decomp/<path> @ <commit>`, and a Sources bullet names the repository
+   (for example: <game>-decomp `docs/X.md`), because bare `decomp` means the first project.
+4. `python3 tools/sync_sources.py status` then lists it; `report --source <game>-decomp`
+   works as for any other source.
+
+What that game confirms or overturns goes to
+`knowledge/lessons/second_project_log.md` first (one dated line), then into the owning
+doc during the sync.
+
 ## Where the expected next topics land
 
 | Topic arriving from the source project | Goes to |

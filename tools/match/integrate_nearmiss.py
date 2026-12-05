@@ -41,6 +41,8 @@ A = ML.ASM
 INJECT = str(ML._M.get("inject_relocs", "tools/decomp/inject_relocs.py"))
 SCORE_ONLY = "--score-only" in sys.argv
 _pos = [a for a in sys.argv[1:] if not a.startswith("--")]
+if not _pos:        # no wave file: say how to call it instead of an IndexError
+    sys.exit(__doc__[__doc__.index("Usage:"):])
 NEARMISS_MIN = float(_pos[1]) if len(_pos) > 1 else float(ML._M.get("nearmiss_floor", 50.0))
 
 rows = ML.load_wave(_pos[0])

@@ -122,8 +122,14 @@ config mechanism.
 The library is meant to be used from macOS, Linux and Windows. Library helpers are
 Python (no shell-only helpers), paths go through `pathlib`, per-machine locations live in
 config or environment variables, and a tool that needs a POSIX-only or macOS-only
-facility says so in its header and README row. Only macOS has been tested: record the
-first Linux or Windows run of anything in `PLATFORMS.md`.
+facility says so in its header and README row. Real work was done on macOS only. CI
+(`.github/workflows/ci.yml`) runs the library's helpers, a scaffolded project and the
+bundled synthetic-data tests on macOS, Linux and Windows with Python 3.11 and the
+current stable; anything that needs a compiler, a disc or the emulator is untested off
+macOS. Record the first Linux or Windows run of anything in `PLATFORMS.md`, and add a
+new disc-free test to `tests/scaffold_smoke.py` so CI keeps proving it. Name the text
+encoding on every read and write, build tree-relative names with `as_posix()`, and keep
+to Python 3.11 syntax.
 
 ## 7. Keeping the library current
 

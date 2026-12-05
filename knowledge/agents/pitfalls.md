@@ -10,6 +10,21 @@ Format: **symptom → cause → rule**. Kinds of claim: *convention* (project pr
 *compiler* (named where it applies). Game-specific rows are kept only where they teach
 a general rule; they are labelled "Example". Grep by keyword; do not read whole.
 
+## Index (grep the symptom; read one table, not the file)
+
+| Your trouble is with | Section |
+|---|---|
+| commits, staging, worktrees, merges, a gate that broke after a "harmless" commit | 1 Git and worktrees |
+| several lanes or heavy jobs at once; timeouts; the container service | 2 Parallel load |
+| exported or generated assets that are stale or wrong | 3 Exporters and generated assets |
+| starting, stopping or reading the emulator; captures; save states | 4 Emulator sessions and captures |
+| a replay that drifts; the port differing from the original; comparison videos | 5 Replay and port comparison |
+| matching, the integrator, objdiff numbers, the link | 6 Matching and integration |
+| tests that pass wrongly, hang or are too long | 7 Tests |
+| shell commands and macOS behaviour | 8 Shell and macOS |
+| what agents themselves do wrong (claims, labels, scope) | 9 Agent behaviour |
+| an agent playing the game | 10 AI-driven play |
+
 ## 1. Git and worktrees
 
 | Symptom | Cause | Rule |

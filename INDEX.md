@@ -74,7 +74,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | Doc | Lines | Holds |
 |---|---:|---|
 | [ee_float_model.md](knowledge/ps2/ee_float_model.md) | 295 | COP1 and VU0 arithmetic rules, how measured, native implementation, the fused-multiply trap |
-| [gs_exact.md](knowledge/ps2/gs_exact.md) | 628 | every rule of a pixel-identical software GS, labelled by evidence |
+| [gs_exact.md](knowledge/ps2/gs_exact.md) | 649 | every rule of a pixel-identical software GS, labelled by evidence |
 | [gs_conformance_method.md](knowledge/ps2/gs_conformance_method.md) | 484 | designing tests, capturing the reference, diagnosing differences |
 | [vu1_and_packets.md](knowledge/ps2/vu1_and_packets.md) | 598 | VIF/VU1/GIF, microcode translated and proven kick by kick, draw lists |
 | [display_and_fields.md](knowledge/ps2/display_and_fields.md) | 360 | read circuits, fields vs frames, presentation choices |
@@ -133,7 +133,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [orchestration.md](knowledge/agents/orchestration.md) | 292 | the orchestrator role, lanes, concurrency, merge and verify, authority |
 | [lane_briefs.md](knowledge/agents/lane_briefs.md) | 207 | the brief template, hard-rules block, re-measure and requeue |
 | [model_tiers_and_costs.md](knowledge/agents/model_tiers_and_costs.md) | 195 | which tier for which lane (measured), token and build costs |
-| [pitfalls.md](knowledge/agents/pitfalls.md) | 191 | ~95 symptom → cause → rule rows |
+| [pitfalls.md](knowledge/agents/pitfalls.md) | 206 | ~95 symptom → cause → rule rows |
 | [docs_system.md](knowledge/agents/docs_system.md) | 205 | hand-off, index, progress, findings, registries; what bloated |
 | [memory_lessons.md](knowledge/agents/memory_lessons.md) | 187 | standing decisions distilled; the day-one question list |
 | [legal_and_safety_rules.md](knowledge/agents/legal_and_safety_rules.md) | 249 | the hard rules, generalized |

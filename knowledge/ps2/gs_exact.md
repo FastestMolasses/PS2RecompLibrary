@@ -14,6 +14,27 @@ Related: how each rule was measured, and how to re-measure for a new game, is in
 is bound into a port and made fast is in
 [../recomp/render_architecture.md](../recomp/render_architecture.md).
 
+## Index (jump to one section; do not read the file whole)
+
+`grep -n "^## \|^### " knowledge/ps2/gs_exact.md` lists every heading with its line.
+
+| Symptom or task | Section |
+|---|---|
+| what "exact" is measured against; evidence labels | 0 |
+| a texture or framebuffer read comes back scrambled; page and block order | 1 Local memory |
+| a primitive is missing, doubled or uses a stale vertex; register and GIF rules | 2 Registers, the vertex queue and GIF |
+| an upload, a download or a palette is wrong | 3 Transfers and the CLUT buffer |
+| edge pixels differ (which pixels a triangle, line or sprite covers) | 4 Coverage |
+| colour, depth or fog is off by one across a primitive | 5 Attribute interpolation |
+| a texel is off by a fraction of a texel | 6 Texture coordinates |
+| filtering, wrapping or mip selection differs | 7 Texture sampling |
+| alpha test, depth test, blending, dithering, write masks | 8 The pixel pipeline |
+| the picture read for display differs from memory | 9 Display read circuits |
+| the model stopped on something it does not implement | 10 What the model refuses |
+| a small residue that will not go away | 11 Open residues |
+| a rewrite or optimization changed bytes | 12 Implementation hazards |
+| starting on a new game | 13 Checklist |
+
 ## 0. Read this first: what "exact" means here
 
 - **The reference is an emulator's software renderer, not a console.** Every measured

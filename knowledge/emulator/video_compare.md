@@ -252,6 +252,22 @@ Tool: `tools/video/youtube_video/port_run.py` (reference), `port_compare.py`.
   field frames differed in 0.026% of their pixels (median), GPU-drawn pages in
   92% (the port drew that page with the GPU, the original through its GS page);
   SFX seconds correlated 0.61-0.93, streamed music and voice 0.9993-0.9998.
+- **One offset per take is wrong inside a stretch that has its own lag** (*tool
+  behaviour of our comparison scripts; measured*). A take's constant display delay and
+  a narrow sound search (a tenth of a second around the caption alignment) fit play,
+  not a movie: there the picture aligned at 24 vsyncs where the take's offset was 3,
+  and the sound sat at a constant 14.6 vsyncs. The tools then compared different
+  instants (movie picture numbers far too high) and reported correlation about 0.19
+  for sound that was the same PCM (1.0000 at its own lag). **Search the lag per
+  stretch** (per movie, per stream, per load) with a window wide enough to contain it,
+  report the lag found beside the correlation, and call sound different only when no
+  lag in the window brings the correlation up. A low correlation with a healthy level
+  on both sides is the signature of a missed lag, not of different sound.
+- **An open residual worth knowing about** (**unverified** which side owns it):
+  measured against the capture, the port's sound trailed its own picture by about 9
+  vsyncs in a movie and about 4 in play. Either the emulator's audio tap has its own
+  latency or the port starts a stream early; measure the tap's latency on a known
+  click before attributing an audio/video offset to the port.
 
 ### 3.8 A difference map in video time
 
@@ -266,7 +282,9 @@ residual list) does three things worth repeating:
 - **measured**: per take that has both archives, the per-frame share of differing
   pixels and per-second sound correlation and level, written once to JSON so the
   thresholds can change without decoding again (about 13 minutes for a 3-minute
-  take in the source project);
+  take in the source project). Let it read the port archives from, and write its
+  results to, folders given on the command line, so a scratch re-record of one take
+  is measured without touching the run's own archives or measurements;
 - **report**: stretches over a threshold (set from the measured baseline, not
   guessed: there a frame counted at 0.1% of its pixels with a baseline median of
   0.026%), merged when close, mapped to video time as (frames before the take +
@@ -290,9 +308,17 @@ residual list) does three things worth repeating:
 - Two tick rates coexisted (exact 60000/1001 for encoding, 59.94 for clock
   conversion): harmless over a clip, about 0.01 s over the whole run; use one.
 - Never re-encode the master to "fix" something; recompose.
+- A side-by-side video is also a test nobody planned: the movie framing error
+  ([../ps2/movie_playback.md](../ps2/movie_playback.md) 4.3) was in the port for
+  months and was found by looking at the two pictures next to each other. When the
+  port's picture looks a different *size*, measure the lit box at several instants
+  before suspecting the capture path.
+- After a port fix that changes pixels in one kind of stretch (movies), every kept
+  take containing such a stretch needs re-recording from the port; keep a per-take
+  list of which stretches each recording contains so that set is a lookup.
 
 ## Sources
 
-- `<decomp>/docs/VIDEO_COMPARE.md` (sync, fork path, audio, drift report, field phase, limits, lossless master), `docs/FULL_RUN_PLAN.md` sections 8.8, 8.9, `docs/PCSX2_FORK.md` ("Video comparison on the fork", "Field timing probes")
+- `<decomp>/docs/VIDEO_COMPARE.md` (sync, fork path, audio, drift report, field phase, limits, lossless master), `docs/FULL_RUN_PLAN.md` sections 8.8, 8.9 (including "The movies' framing", decomp `e5001ef7`), `docs/PCSX2_FORK.md` ("Video comparison on the fork", "Field timing probes")
 - `<decomp>/tools/video_compare/*.py`, `tools/youtube_video/*.py` (including `port_run.py`, `port_compare.py`, `diffmap.py`)
 - project memory: `comparison-video-format`, `youtube-commentary-video`

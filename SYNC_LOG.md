@@ -3,6 +3,36 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-05 — decomp: movie framing, per-stretch sound lag, where things are published
+
+- **Range:** decomp `da02d6d2..ed99a216` (three commits), plus the two open lines of its
+  `docs/LIBRARY_INBOX.md` (in its working tree, not yet committed there) and their
+  evidence: port commit `34eeae47` on its `opening-frame` branch (docs only read).
+- **Transferred:**
+  - `knowledge/ps2/movie_playback.md`: new section 4.3 "The picture inside the field
+    (framing)" (a movie picture larger than the display is shown as a central crop
+    stretched per field, not fitted whole; the measurement method; the lit-box test that
+    separates a framing error from a timing error; the before/after numbers); the
+    comparison table's "picture content: not compared" row replaced by what the first
+    comparison found; two pitfalls, two overturned claims, two checklist items.
+  - `knowledge/emulator/video_compare.md` 3.7, 3.8 and 5: one offset per take is wrong
+    inside a stretch with its own lag (search the lag per stretch, report it beside the
+    correlation); the open audio/video residual, labelled unverified; the measuring tool
+    takes its input and output folders on the command line; a side-by-side video as an
+    unplanned test; the per-take list of which stretches a recording contains.
+  - `knowledge/agents/pitfalls.md` section 5: two symptom rows for the above.
+- **Inbox lines absorbed** (to be removed in the project by its own session):
+  the `OPENING-FRAME` line (movie shown as its central crop) and the `DIFFMAP` line
+  (a single alignment window reports unrelated-looking sound).
+- **Read and left out:** the fork-migration notes (`1fe43436`: only the general fork's
+  `base/v2.9.114` branch loads that project's states) and the publication notes
+  (`ed99a216`): `knowledge/emulator/debug_fork.md` section 12 already carries the rule
+  (pin the fork commit a project records on; states do not cross an upstream base);
+  `tools/youtube_video/diffmap.py` (not copied: its input is that project's residual
+  list; the new `--port-dir` / `--out-dir` idea is restated in `video_compare.md` 3.8);
+  `diffmap_known.json` (one game's residuals); which takes need re-recording.
+- **`mark`:** decomp `ed99a216`. Port and fork had nothing new.
+
 ## 2026-12-05 — published
 
 - This library: first push to its public repository, under MIT No Attribution. Before the

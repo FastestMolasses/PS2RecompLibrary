@@ -251,6 +251,42 @@ started the movie. Both are original. Consequences:
   time (it decides hundreds of frames of load veil) and lives behind the optional
   drive-timing switch, off by default ([frame_timing_and_boot.md](frame_timing_and_boot.md)).
 
+### 4.3 The picture inside the field (framing)
+
+**Do:** measure where the decoded picture sits inside a displayed field before drawing
+it, and draw exactly that. Do not fit the whole picture to the display. **Why:** the
+movie's picture and the display need not have the same size, and what the driver's
+display routine does with the difference (crop, scale, per-field offset) is the
+original's behaviour like any other. **Symptom:** the port's movie looks slightly
+smaller than the original's, with picture edges visible that the original never shows;
+every non-movie frame is fine.
+
+- **GAME (measured; Extermination example).** The movies are 640x480 pictures; the
+  display is 512 wide with 224-line fields. The original shows each field's half of the
+  picture's **central 512x384**: columns 64..575 one to one, and half lines 24..216 of
+  the field's half (picture lines 48..431) stretched over the 224 rows with bilinear
+  weights (slope 6/7), the field-0 half one row lower than the field-1 half. That is
+  about 1.25 times larger than the whole picture fitted to 512x448, with 64 columns and
+  48 lines a side off screen. The routine that draws the half is inline assembly in the
+  decomp and was not decoded; the rule is a fit against a capture, and the user-set
+  screen-position offsets it reads were at their defaults in every capture.
+- **How it was measured (TOOL).** Capture the original's displayed fields over the
+  movie; decode the same pictures offline; for each vsync search the picture index, then
+  fit column offset, first line and slope. Evidence that the fit is the rule: mean
+  absolute difference 0.47..0.68 levels a channel (two decoders' rounding), against
+  0.71..1.17 for a blend of adjacent lines and 7.7..43 for the whole-picture fit.
+- **Measure the lit box at several instants first.** The cheap test that separates a
+  framing error from a timing error: the bounding box of the lit picture in the
+  capture, at a few instants far apart. A box that is the same at every instant, and
+  differs from the port's, rules out a time offset and proves a geometry difference.
+- **Result of the fix (measured).** Against the original's capture, the port's movie
+  frames went from a median 36 levels of mean absolute difference to 1.3..1.6, and from
+  59% to 3..4% of pixels off by more than 8 levels; the rest is the platform decoder's
+  rounding against the IPU's. Frames outside movies were byte for byte unchanged.
+- **Cost:** the wrong framing shipped in every output of the port from the day movies
+  worked until a comparison video put the two side by side; the fidelity list had said
+  "picture content: not compared" the whole time (section 7).
+
 ---
 
 ## 5. Movie sound in the port
@@ -324,11 +360,13 @@ Rules:
 | Skip | emulator run with START held from the driver's entry | same 12 pictures, same end/return after the gate, next six loop tops equal |
 | Field relation after a movie | every loop top checked against the rule, from both entries | old rule (field = frame index) fails the test |
 | Picture order and count | decoder self-check + the picture-count assert | every picture once, in order |
-| Picture *content* | **not compared** with the original's displayed fields | open: the exporter is lossless and the decoder is the OS's; no capture of movie fields was diffed |
+| Picture *content* and framing | the original's displayed fields over one whole movie, the picture searched per vsync | first comparison found the framing wrong (section 4.3); after the fix a median 1.3..1.6 levels of difference remains, the two decoders' rounding. Other movies: same driver and size, **not compared** individually |
 | Sound | PCM bit for bit between decoder and the offline WAV; which fields sound from the model | **not compared** with a capture of the original's SPU2 output for movies |
 | Exporter | synthetic program-stream fixtures (no game assets) for the parser; hashes on real exports | |
 
-Say "not compared" in the fidelity list. A movie is the easiest place to overclaim.
+Say "not compared" in the fidelity list. A movie is the easiest place to overclaim:
+the one row that said "not compared" for the picture was the row that was wrong
+(section 4.3). Treat every "not compared" row as a queue entry, not as a caveat.
 
 ---
 
@@ -359,6 +397,13 @@ Say "not compared" in the fidelity list. A movie is the easiest place to overcla
   plays.
 - **iOS quietly showing black with sound.** The MPEG-2 remux opens fine and plays audio;
   only the picture is missing. Convert at build time and assert the picture count.
+- **Fitting the whole picture to the display.** Section 4.3. The picture is not
+  necessarily shown whole; measure the crop and the scale from a capture.
+- **Calling movie sound "different" from one alignment window.** A movie's sound can sit
+  at its own constant lag (14.6 vsyncs in the measured case) that a search of a tenth of
+  a second around the take's alignment never reaches; the reported correlation was 0.19
+  for PCM that was identical (1.0000 at its lag). Search the lag per stretch
+  ([../emulator/video_compare.md](../emulator/video_compare.md) 3.7).
 - **Stale docs after the rewrite.** One switch's description still said the movie player
   "keeps its audio clock, which paces the video" after the player was removed. Grep for
   the old mechanism when you replace one.
@@ -373,6 +418,10 @@ Say "not compared" in the fidelity list. A movie is the easiest place to overcla
   the fourth run was emulator timing.
 - "Movies need the host player's clock to stay in sync with their sound" -> the game's
   field clock paces both; the sound is one more mixer producer.
+- "The movie picture is fitted to the display" (never written down, simply assumed) ->
+  the original shows a central crop, stretched per field (section 4.3).
+- "The movie's sound differs from the original's" (a comparison tool's reading) -> the
+  same PCM at a constant lag outside the tool's search window.
 
 ## 10. Checklist for the next game
 
@@ -390,7 +439,10 @@ Say "not compared" in the fidelity list. A movie is the easiest place to overcla
 - [ ] Fixtures enter the first movie on the reference recording's frame index; a test
       enters on both.
 - [ ] World draws of the movie iteration dropped; movie shown at the default position.
-- [ ] Fidelity list says what was not compared (picture content, SPU2 capture).
+- [ ] Framing measured from a capture of the original's fields (lit box at several
+      instants, then the fit: column offset, first line, slope, per-field offset).
+- [ ] Fidelity list says what was not compared (each movie's picture, SPU2 capture),
+      and each such row has an owner or a date.
 
 ## Sources
 
@@ -400,13 +452,16 @@ Say "not compared" in the fidelity list. A movie is the easiest place to overcla
   `src/platform/linux/em_movie_cache.c`, `src/platform/em_movie_unavailable.c`
 - extermination-port `docs/GS_EXACT.md` 10.4 ("The field clock", "The end-of-movie
   stall", "The START skip") and 11 (movie display environment, frames that draw
-  nothing), `docs/FIRST_LEVEL_EXIT.md` section 7, `docs/STARTUP.md` ("Local assets",
+  nothing; "The movie picture inside the field", port commit `34eeae47` on its
+  `opening-frame` branch, read for section 4.3), `docs/FIRST_LEVEL_EXIT.md` section 7, `docs/STARTUP.md` ("Local assets",
   "Behavior and verification", EM_MUTE), `docs/IOS.md` ("Movies"), `docs/LINUX.md`
   ("Decoded movie cache"), `docs/FIDELITY_FEATURES.md` ("Movies play on the game's own
   field clock"), `docs/MAIN_LOOP_AND_GAP.md` 2.2
 - extermination-port `tools/export_movie.py`, `tests/movie_export_test.py`,
   `tests/movie_test.m`, `tools/test_movie_field_live.py`,
   `tools/test_movie_skip_reference.py`, `tools/test_replay_movie_audio.py`
+- decomp `docs/FULL_RUN_PLAN.md` 8.9 ("The movies' framing": the before/after numbers
+  and the sound lag), decomp commit `e5001ef7`
 - decomp `docs/STARTUP.md` ("Corrections that affect the port", "Intro and title task"),
   `docs/FINDINGS.md` ("The field D_00810E88 across the main loop, movies and empty
   lists", "The level exit's movie table"), `docs/VIDEO_COMPARE.md` ("How the sync

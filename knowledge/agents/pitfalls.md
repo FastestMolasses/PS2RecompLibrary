@@ -88,6 +88,8 @@ a general rule; they are labelled "Example". Grep by keyword; do not read whole.
 | A position difference right after a fail-stop is blamed on physics | the fail-stop itself | Read the fault before naming it; the first one "looked like" another subsystem. |
 | The census says "ported" but the function is not | a constant-only binding, or the census counted shims, bare tokens and unbuilt files | A census counts only built, called translations; re-derive it by tool ([../recomp/census_and_completion.md](../recomp/census_and_completion.md)). |
 | A speed optimization is blocked by tests | tests poke internal records directly to prove a guard | Note it; do not weaken the guard for speed. |
+| The port's movie looks a little smaller than the original's (**Cost: months unnoticed**) | the whole picture was fitted to the display; the original shows a central crop stretched per field. The fidelity list said "picture: not compared" | Measure the lit box of the capture at several instants (a constant box rules out a time offset), then fit crop and scale ([../ps2/movie_playback.md](../ps2/movie_playback.md) 4.3). A "not compared" row is a queue entry. |
+| A comparison tool reports unrelated sound (correlation about 0.2) in one stretch, levels healthy on both sides | the stretch (a movie, a stream) has its own constant lag outside the tool's one narrow search window (*tool*, our scripts) | Search the lag per stretch with a window that contains it; report the lag beside the correlation ([../emulator/video_compare.md](../emulator/video_compare.md) 3.7). |
 
 ## 6. Matching and integration (decomp)
 
@@ -175,6 +177,7 @@ Detail: [../emulator/ai_guided_play.md](../emulator/ai_guided_play.md).
 
 - decomp `.claude/skills/orchestrator/SKILL.md` (section 8, all items; sections 4-6)
 - decomp `docs/PIPELINE_PERF.md` (sections 6, 8), `docs/HANDOFF.md`
+- decomp `docs/LIBRARY_INBOX.md` (two lines of 2026-12-05: movie framing, per-stretch sound lag), decomp `docs/FULL_RUN_PLAN.md` 8.9
 - decomp `docs/PS2_DECOMP_PLAYBOOK.md` (sections 1-3, 7), `docs/fanout/MATCHING_REFERENCE.md` (sections 5, 11, 13)
 - port `CLAUDE.md`
 - project memory: shared-index-commit-race, rm-absolute-paths-only, stop-only-own-emulator,

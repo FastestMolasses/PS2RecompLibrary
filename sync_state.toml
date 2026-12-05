@@ -5,7 +5,7 @@
 # `aliases` are the repo names that appear in `Origin:` headers of copied files.
 
 [sources.decomp]
-last_synced = "da02d6d2"
+last_synced = "ed99a216"
 aliases     = ["Extermination", "decomp"]
 inbox       = "docs/LIBRARY_INBOX.md"   # lanes of both repos queue one-line lessons here
 

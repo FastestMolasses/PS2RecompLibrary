@@ -1,6 +1,6 @@
 ---
 name: ps2-capture-original
-description: Capture ground truth from the original PS2 game running in the debugging PCSX2 fork — exact frame stepping, per-tick memory tables, probes, GS/audio captures, save states, recordings and deterministic replays — safely alongside other sessions. Use when you need an original capture, a per-tick table, a recording or replay of the original game, when a replay is not exact, or before starting, stopping or attaching to any emulator.
+description: Capture ground truth from the original PlayStation 2 game running in the debugging PCSX2 fork (pcsx2-agent): exact frame stepping, per-tick memory tables, probes, GS/audio captures, save states, recordings and deterministic replays, safely alongside other sessions. Use when you need an original capture, a per-tick table, a recording or replay of the original game, when a replay is not exact, when setting up the fork or a game's profile, or before starting, stopping or attaching to any emulator.
 ---
 
 # Capturing from the original
@@ -26,6 +26,7 @@ Library root: `~/Developer/PS2RecompLibrary` (or `$PS2LIB`). Paths are relative 
 
 | Need | Doc |
 |---|---|
+| getting the fork for a new project (clone, build, the user's BIOS, first-run check) | `START_HERE.md` ("The emulator"), `knowledge/emulator/debug_fork.md` section 12 |
 | what the fork can do, its tools, its environment variables, the per-game profile and how to find each value for a new game | `knowledge/emulator/debug_fork.md` (section 5), then the fork's own `AGENTS.md` and `agent/docs/` |
 | a recipe (one-frame step, per-tick table, probe, GS frame, aligned audio, drive timing, random order) | `knowledge/emulator/capture_recipes.md` |
 | why a replay differs, take boundaries, chains from New Game | `knowledge/emulator/determinism_and_replay.md` |

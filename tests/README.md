@@ -1,0 +1,32 @@
+# tests: the library's own checks
+
+Run from the library root. Nothing here needs a disc, a period compiler or an emulator,
+and nothing is written inside the library.
+
+```bash
+python3 -m unittest discover -s tests -p "test_*.py"
+```
+```bash
+python3 tests/scaffold_smoke.py
+```
+
+| File | Covers |
+|---|---|
+| `test_new_project.py` | `tools/new_project.py`: what it writes, placeholders filled, refusals, `--force`, `--library-access` merging existing settings, no personal path in a scaffolded file |
+| `test_install_skills.py` | `tools/install_skills.py`: link or copy, refresh, remove, a foreign skill of the same name is kept |
+| `test_sync_sources.py` | `tools/sync_sources.py` on throwaway git repositories: the five report sections, per-repository citation matching, the `mark` guard and `--force`, unreadable `Origin:` lines, a machine with nothing configured |
+| `test_selfcheck.py` | every check of `tools/selfcheck.py` catches the violation it exists for (links, syntax, headers, READMEs, forbidden types, home paths on three systems, listings, index drift, dead paths) |
+| `test_ps2project.py` | `tools/common/ps2project.py`: finding the config, blank values, `boot_elf` default, error messages that name the key, the emulator profile |
+| `test_pin_target.py` | `tools/common/pin_target.py` on a synthetic ELF and a synthetic ISO9660 image built in the test |
+| `test_doctor.py` | `tools/doctor.py`: runs on any machine, names blank keys and docs, cites only docs that exist |
+| `test_build_index.py` | `tools/build_index.py`: counts, missing docs, `--fix` |
+| `scaffold_smoke.py` | scaffolds a decomp and a port project into a temp folder, runs every bundled unit test that needs no compiler, disc or emulator inside them, and installs, copies and removes the skills (`--list` prints the commands) |
+| `_util.py` | helpers: import a tool by path, run one as a user would, git in a throwaway repository |
+
+CI (`.github/workflows/ci.yml`) runs `tools/selfcheck.py`, the unit tests, the smoke and
+`tools/sync_sources.py status` on Ubuntu, macOS and Windows with Python 3.11 and the
+current stable. `PLATFORMS.md` records what that proves and what it cannot.
+
+Adding a bundled test to the smoke: one line in `BUNDLED` in `scaffold_smoke.py`
+(`"cc"` when it needs a host C compiler, `"posix"` when it cannot run on Windows, with
+the reason in `PLATFORMS.md`).

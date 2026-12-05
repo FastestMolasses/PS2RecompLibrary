@@ -69,7 +69,9 @@ method, the exact GS model, EE floats, SPU2, platform layers): look there before
 investigating from scratch (start at its `INDEX.md`; open only the doc you need). This
 repo's `runtime/` and several `tools/` folders were copied from it and are now ours to
 adapt. A lesson from port work that would help a *different* game gets one line in the
-decomp's `docs/LIBRARY_INBOX.md`; the decomp's CLAUDE.md has the rules.
+decomp's `docs/LIBRARY_INBOX.md`; the decomp's CLAUDE.md has the rules. What this game
+confirms or overturns in the library, and which library tools ran first time here, goes
+in the library's `knowledge/lessons/second_project_log.md` as it happens.
 
 ## Hard rules (non-negotiable)
 

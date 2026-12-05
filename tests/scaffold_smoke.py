@@ -48,6 +48,7 @@ NAME, SERIAL = "Sample Racer", "SLUS-99999"
 #          "posix" POSIX-only today (the PLATFORMS.md row says why).
 BUNDLED: list[tuple[str, list[str], str]] = [
     ("decomp", ["tools/common/ps2project.py", "target.serial"], ""),
+    ("decomp", ["tools/common/pin_target.py", "--help"], ""),
     ("decomp", ["tools/agents/check_no_disassembly.py", "--self-test"], ""),
     ("decomp", ["tools/decomp/test_reloc_normalize.py"], ""),
     ("decomp", ["tools/decomp/test_tu_static.py"], ""),
@@ -170,8 +171,14 @@ def main() -> int:
             settings = dest["decomp"] / ".claude" / "settings.local.json"
             dirs = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["additionalDirectories"]
             run.check("--library-access lists the library folder", str(LIB) in dirs)
+            ignore = (dest["decomp"] / ".gitignore").read_text(encoding="utf-8")
+            run.check("the scaffolded .gitignore keeps the per-machine library wiring out of git",
+                      ".claude/skills/ps2-*" in ignore and ".claude/settings.local.json" in ignore)
             run.check("--library-access installed the skills",
                       (dest["decomp"] / ".claude/skills/ps2-new-project/SKILL.md").is_file())
+
+        run.step("doctor --project (reports, never fails a fresh scaffold)",
+                 [py, str(LIB / "tools/doctor.py"), "--project", str(dest["decomp"])], LIB)
 
         # 2. bundled tests inside the scaffolded projects
         cc = have_cc()

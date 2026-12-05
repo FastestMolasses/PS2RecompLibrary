@@ -161,6 +161,8 @@ questions in the library's knowledge/agents/memory_lessons.md, section 6.>
   (`<PATH TO LIBRARY>/UPDATING.md`, skill `ps2-library-sync`), transfer what generalizes,
   mark the commits, then clear the absorbed lines of `docs/LIBRARY_INBOX.md`. When a lane
   needs library knowledge, give it the *path* of the one doc, never the contents.
+  Keep the library's `knowledge/lessons/second_project_log.md` current as lanes report:
+  which library rule held or broke here, and which library tool ran first time.
 
 ## 8. Pitfalls already paid for
 <Project-specific pitfalls go here as they are paid for: symptom, cause, rule, date.

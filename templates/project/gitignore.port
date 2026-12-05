@@ -41,3 +41,8 @@ scratch_noassets/
 # must stay outside the repository or under build/.
 xcuserdata/
 *.xcodeproj/project.xcworkspace/
+
+# Per-machine wiring to the PS2 recomp library (tools/new_project.py --library-access,
+# tools/install_skills.py): the links and the settings file hold a path on this machine.
+.claude/settings.local.json
+.claude/skills/ps2-*

@@ -36,7 +36,9 @@ templates/          project CLAUDE.md files, docs skeletons, config, skills, lan
 .claude/skills/     Claude Code skills that route into this library
 examples/           a filled-in ps2project.toml
 UPDATING.md         how to absorb new commits from a source project (sync_state.toml, SYNC_LOG.md)
-PLATFORMS.md        what runs where (macOS tested; Linux and Windows intended)
+PLATFORMS.md        what runs where: used on macOS; what CI proves on Linux and Windows
+AGENTS.md           the short entry for agents that do not read this file
+tests/              the library's own unit tests and the scaffold smoke (CI runs them)
 ```
 
 ## Reading rules
@@ -77,8 +79,14 @@ game confirms a rule, say so; keep `INDEX.md` and folder READMEs current; run
 ```bash
 python3 tools/selfcheck.py
 ```
+```bash
+python3 -m unittest discover -s tests -p "test_*.py"
+```
 
-before any commit. Commit or push only when the user asks.
+before any commit (`python3 tools/build_index.py --fix` rewrites `INDEX.md`'s line
+counts when the index check fails; a new doc needs its own row). On a second game, also
+add the dated line to `knowledge/lessons/second_project_log.md`. Commit or push only
+when the user asks.
 
 ## Updating from the source projects
 
@@ -91,14 +99,16 @@ range touches; transfer what generalizes; `mark` the new commit; log it in
 ## Portability
 
 The library is used from macOS, Linux and Windows. Helpers are Python with `pathlib`
-paths; no shell-only helpers, no hard-coded home directories. Only macOS is tested:
-`PLATFORMS.md` says what is expected elsewhere and what still needs porting, and is
-where the first Linux or Windows run of a tool gets recorded.
+paths; no shell-only helpers, no hard-coded home directories. Real work was done on
+macOS only; CI (`.github/workflows/ci.yml`) runs the helpers, a scaffolded project and
+the bundled synthetic-data tests on all three. `PLATFORMS.md` says what that proves,
+what is untested (everything needing a compiler, a disc or the emulator) and what still
+needs porting, and is where the first Linux or Windows run of a tool gets recorded.
 
 ## Using it from a game project
 
 `USING.md`: where things live, how a project's sessions get the skills and file access,
-the token budget (under 1,000 tokens standing; one skill body plus one or two docs per
+the token budget (about 1,350 tokens standing; one skill body plus one or two docs per
 question), and the three ways lessons come back (the project's `docs/LIBRARY_INBOX.md`,
 direct contribution, sync from commits).
 

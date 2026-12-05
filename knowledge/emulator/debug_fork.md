@@ -483,6 +483,20 @@ mid-project without the re-record plan of section 10.
 *Project convention.* The fork is a separate program with its own repository. The
 library and every game project use **one** published copy of it:
 
+**Short path for a new project** (each step's detail is in the fork's own docs, which
+are the authority; nothing here needs its source):
+1. Clone <https://github.com/FastestMolasses/pcsx2-agent> next to the project's
+   repositories and `git switch agent-debug` (`agent/docs/BUILD.md`, "Clone").
+2. Build it (`BUILD.md`, "Prerequisites" through "Check the build"; section 6 here for
+   what went wrong on the first machine). About half an hour of dependencies once.
+3. **The user** puts their own BIOS dump in a folder outside every repository
+   (`agent/docs/SETUP.md` section 1) and the game image where the project says.
+4. Client, environment, base ini, MCP server, first-run check: `SETUP.md` sections 3-6.
+5. Fill `[emulator]` in the project's `ps2project.toml` and measure the profile
+   (section 5 here; `agent/docs/PROFILES.md`, "Finding the values for a new game").
+6. Record the fork commit with the first state ("Pin the fork commit" below).
+`python3 tools/doctor.py --project <repo>` (library root) reports which of these are done.
+
 - The repository URL is recorded once, in the library's `sync_state.toml`
   (`[sources.fork] url`, with the branch that carries the debugging additions). Docs,
   briefs and templates say "the fork's repository" and mean that entry.
@@ -559,25 +573,7 @@ moving its tools onto the general fork was on that project's roadmap. This libra
 drivers were adapted to the general fork's client and have **not been run against an
 emulator** since (`../../tools/emulator/README.md`).
 
-**Before the fork is published.** The cleanup the earlier version of this table asked
-for is done in the general fork; what is left is the owner's to decide:
-
-| Item | State |
-|---|---|
-| Disc-derived or large binary files among the added files | none (the fork states it ships no BIOS, game, captures, states or real profiles) |
-| Personal home-directory paths, machine settings, signing identities in tracked files | removed: per-machine values come from `PCSX2_AGENT_*` variables |
-| One game's names, addresses and defaults | removed: folder `agent/`, branch `agent-debug`, server name `pcsx2-agentdebug`, game knowledge in a profile; no aliases for the old names |
-| Licence notices | in place as marked: emulator and engine GPL-3.0-or-later, `agent/` MIT with SPDX headers, one wrapped upstream script GPL. **Owner: confirm the split** |
-| Upstream-sync procedure | documented (`agent/docs/UPSTREAM_SYNC.md`) |
-| **Repository name** | owner's decision |
-| **GitHub fork of upstream, or a standalone repository** | owner's decision. The local copy is a partial clone of upstream, so pushing to a GitHub fork of upstream needs only the six commits; a standalone repository would need the full history fetched first |
-| **Commit identity** (author name and e-mail on the six commits) | owner's decision; changing it rewrites the commits |
-| **Copyright-holder line** in the MIT headers and licence text | owner's decision (the files currently name the fork's contributors collectively) |
-| **Upstream's CI workflows** (they come along with the tree) | owner's decision: disable or keep on the published repository |
-
-After publishing: put the URL in `sync_state.toml`, run
-`python3 tools/sync_sources.py status` (an unavailable source then prints where to clone
-it from), `mark` the published commit, and replace the status line above.
+(The pre-publication checklist that stood here is done: the fork is published, its URL is in `sync_state.toml`, and `python3 tools/sync_sources.py status` prints where to clone it from when no checkout is configured.)
 
 ## 13. Lesson: keep game knowledge and personal paths out from the first commit
 

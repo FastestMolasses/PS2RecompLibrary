@@ -1,36 +1,85 @@
 # Running the library on macOS, Linux and Windows
 
 Use this when you develop on a machine other than the one the library was made on, or
-before you trust a tool on a new host. **Everything here was run on macOS (Apple
-Silicon) only.** The intent is that the library works from any of the three desktop
-systems during development; the table says what is expected to, what is known not to
-yet, and why. Nothing below has been run on Linux or Windows: treat every
-"expected" as unverified, and fix the library copy when one fails (skill
-`ps2-library-contribute`).
+before you trust a tool on a new host. Three levels of evidence appear below, and they
+are not interchangeable:
+
+- **used**: run for real work on macOS (Apple Silicon), where the first project lived;
+- **CI**: run on every push by `.github/workflows/ci.yml` on `ubuntu-latest`,
+  `macos-latest` and `windows-latest`, each with Python 3.11 and the current stable.
+  CI has no period compiler, no disc and no emulator, so it proves the library's own
+  helpers, the scaffold, and the bundled unit tests that work on synthetic data;
+- **untested**: never run there. Everything that needs a compiler toolchain, a disc
+  image or the emulator is untested on Linux and Windows, whatever "expected" suggests.
+
+Fix the library copy when one fails (skill `ps2-library-contribute`), and change the
+row.
+
+## What CI proves on all three systems (first green run 2026-12-05)
+
+| Step | What runs | Linux | Windows | macOS |
+|---|---|---|---|---|
+| `tools/selfcheck.py` | links, syntax of every Python file **under Python 3.11**, headers, READMEs, forbidden types, personal data, listings, index, paths | pass | pass | pass |
+| `python -m unittest discover -s tests` | `new_project`, `install_skills`, `sync_sources` (against throwaway git repositories), `selfcheck`, the `ps2project` loader, `pin_target` (synthetic ELF and ISO), `doctor`, `build_index` | pass | pass | pass |
+| `tests/scaffold_smoke.py`: scaffold | a decomp (with `--library-access`) and a port project created, names filled, config parses, refusal and `--force` behave | pass | pass | pass |
+| same: bundled tests in the decomp project | `tools/agents/check_no_disassembly.py --self-test`; `tools/decomp` `test_reloc_normalize`, `test_tu_static`, `test_objdiff_config`; `tools/match/test_integrate_nearmiss.py`; `tools/assets/test_clut_layout.py`; the `tools/repack` suite (142 tests, the disc-gated ones skipped); `tools/testing/census/test_cut_content_census.py`; `tools/emulator/test_pcsx2_session_fork.py` (its offline part) | pass | pass, with two exceptions below | pass |
+| same: `tools/decomp/test_build_audit.py` | the build-folder audit | pass | **skipped: POSIX-only** (below) | pass |
+| same: bundled tests in the port project | `tools/oracle/selftest_ee_core.py`; `tools/audio/test_spu2_output_compare_unit.py`; `tools/eefloat/test_vu_host_lanes.py` (compiles `runtime/eefloat` with the runner's C compiler and compares 587,909 lane operations) | pass | pass | pass |
+| same: `tools/install_skills.py` | link, remove, copy, refresh, remove | pass (links) | pass (the runner may create links; a machine without that right copies) | pass (links) |
+| `tools/sync_sources.py status` with no source configured | explains where to configure, exit 0 | pass | pass | pass |
+
+What the first CI runs found and fixed (each is now a regression test or a CI step):
+
+- **Python 3.11:** one tool used a backslash inside an f-string expression, which only
+  Python 3.12+ accepts (`tools/iop/record_drive_replay_guided.py`). The library says
+  3.11; CI now compiles every file under 3.11.
+- **Windows, file names:** the leak guard's self-test created files whose names hold a
+  tab, a quote and a colon. Those cases are skipped on Windows.
+- **Windows, path separators:** three `tools/repack` modules compared or hashed
+  tree-relative names built with the host separator (the loose-tree check, the
+  source-build digest and manifest). They now use `/` on every host, so manifests and
+  digests are the same on all three systems.
+- **Windows, POSIX-only code:** `tools/decomp/build_audit.py` needs `O_DIRECTORY`,
+  `O_NOFOLLOW` and directory file descriptors; it now says so and exits instead of
+  failing on a missing constant. One `tools/repack` test runs compile command strings
+  through a POSIX shell and is skipped on Windows (those commands run in the Linux
+  container).
+- **Every host:** `tools/decomp/test_objdiff_config.py` failed in every *scaffolded*
+  project because it inherited the project's `strict = true`; a `.gitattributes` keeps
+  line endings LF on a Windows checkout.
+- **Windows, text encoding:** the smoke starts bundled tools with `PYTHONUTF8=1`. Many
+  copied tools open and print UTF-8 text without naming the encoding; on a Windows
+  console with a legacy code page that fails. **Set `PYTHONUTF8=1` on Windows** (Python
+  3.15 makes it the default). The library's own helpers are tested without it.
 
 ## Requirements on every host
 
 - Python 3.11 or newer (`tomllib`), `git` on PATH. No third-party Python package is
   needed by the library's own helpers (`tools/common`, `selfcheck.py`,
-  `new_project.py`, `install_skills.py`, `sync_sources.py`).
+  `new_project.py`, `install_skills.py`, `sync_sources.py`, `doctor.py`,
+  `build_index.py`). `python3 tools/doctor.py` reports what a machine has.
+- On Windows set `PYTHONUTF8=1` for the copied tools (see above).
 - Tool folders have their own needs, listed in each README: splat and its
   dependencies for the decomp pipeline, `pycdlib` for one ISO test, `zstandard` for
   emulator save states, `ffmpeg` for the video tools, a C compiler for native tests.
 
 ## What depends on the host
 
-| Area | macOS (tested) | Linux (expected) | Windows (expected) |
+| Area | macOS (used) | Linux | Windows |
 |---|---|---|---|
-| Docs, templates, skills | yes | yes | yes |
-| `tools/common`, `selfcheck.py`, `new_project.py`, `sync_sources.py` | yes | yes: pure Python, `pathlib` paths | yes: same |
-| `install_skills.py` | links | links | links need Developer Mode or an elevated shell; otherwise it copies and says so |
-| Period compilers (`tools/decomp`, `tools/match`, `tools/overlay`) | in a Linux container: arm64 image, x86 tools under qemu user mode + wibo | natively on x86-64 Linux with wibo, or the same container; an x86-64 image needs no qemu for the 32-bit tools **(never built that way)** | through WSL2 or Docker Desktop with the Linux setup; CodeWarrior is a Windows program and could run natively without wibo **(never tried; the build scripts assume the wibo runner)** |
+| Docs, templates, skills | yes | yes (CI: selfcheck) | yes (CI: selfcheck) |
+| `tools/common` (loader, `pin_target.py`), `selfcheck.py`, `new_project.py`, `sync_sources.py`, `doctor.py`, `build_index.py` | yes | **CI: pass** (unit tests and the scaffold smoke, Python 3.11 and current) | **CI: pass**, same |
+| `install_skills.py` | links | **CI: pass**, links | **CI: pass** on a runner allowed to create links; without Developer Mode or an elevated shell it copies and says so (that branch is not exercised by CI) |
+| Period compilers (`tools/decomp`, `tools/match`, `tools/overlay`): **untested off macOS** | in a Linux container: arm64 image, x86 tools under qemu user mode + wibo | natively on x86-64 Linux with wibo, or the same container; an x86-64 image needs no qemu for the 32-bit tools **(never built that way)** | through WSL2 or Docker Desktop with the Linux setup; CodeWarrior is a Windows program and could run natively without wibo **(never tried; the build scripts assume the wibo runner)** |
 | Container runtime | Apple `container` or Docker | Docker / Podman | Docker Desktop (WSL2) |
 | objdiff | native arm64 build | native build | native build |
-| `tools/agents/shared_lock.py` | `fcntl` | `fcntl` | `msvcrt` branch, written but never run |
-| `tools/testing/test_sweep.py` | yes | yes | no: takes its lock with `fcntl` directly; route it through `shared_lock.py` |
-| `tools/testing/reference_mode.py` parallel map | fork workers | fork workers | no `fork`: set `EM_TEST_JOBS=1` (serial) until a spawn-safe path is written |
-| `tools/agents/worktree_link.py` and tests that create symlinks | yes | yes | needs the symlink privilege |
+| `tools/agents/shared_lock.py` | `fcntl` | `fcntl` (untested: no CI test takes the lock) | `msvcrt` branch, written but never run |
+| `tools/testing/test_sweep.py` | yes | untested | no: takes its lock with `fcntl` directly; route it through `shared_lock.py` |
+| `tools/testing/reference_mode.py` parallel map | fork workers | fork workers (untested) | no `fork`: set `EM_TEST_JOBS=1` (serial) until a spawn-safe path is written |
+| `tools/agents/worktree_link.py` and tests that create symlinks | yes | untested | needs the symlink privilege (untested) |
+| `tools/decomp/build_audit.py` | yes | **CI: pass** (its 21 tests) | **no: POSIX-only** (directory file descriptors, `O_NOFOLLOW`); it exits with a message. Use WSL |
+| Bundled unit tests on synthetic data (`tools/decomp`, `tools/match`, `tools/assets`, `tools/repack`, `tools/testing/census`, `tools/oracle`, `tools/audio`, `tools/emulator` offline part, the leak guard's self-test) | yes | **CI: pass** | **CI: pass** with `PYTHONUTF8=1`; one shell-command test and three file-name cases skipped |
+| `runtime/eefloat` headers with a host C compiler (`tools/eefloat/test_vu_host_lanes.py`) | yes (clang, arm64) | **CI: pass** (the runner's `cc`, x86-64) | **CI: pass** (the runner's GNU-style C compiler, x86-64); MSVC untested |
 | Shell wrappers (`tools/match/permuter_wrappers/*.sh`, `templates/config/toolchain/*.sh`, `tools/testing/quiet_shell`) | yes | yes | run inside the container or WSL; they are POSIX shell |
 | Workflow templates (`*.js` under `tools/match/workflows`, `tools/agents`) | yes | yes | yes (they are agent workflow scripts, not Node programs) |
 | Emulator driver (`tools/emulator/pcsx2_session.py` and the recorders) | yes: the fork is an x86-64 build run under Rosetta, launched hidden. The drivers were adapted to the general fork's client and **not run against an emulator since** | **needs porting, less than before**: the hidden launch and the disc-image clone are the fork launcher's job, and it now has a Linux path (unverified, next row). Still macOS-only in our driver: the wait for other emulator processes matches the macOS app-bundle path, the legacy backend's launch, the recorders' show-the-window step (System Events) and their Metal renderer id | **needs porting**: the same points, plus memory reads over PINE (a Unix socket in our driver; the fork's docs say PINE listens on TCP on Windows) |
@@ -52,7 +101,11 @@ yet, and why. Nothing below has been run on Linux or Windows: treat every
   use: `-ffp-contract=off` for GCC/Clang, `/fp:precise` for MSVC
   ([knowledge/ps2/ee_float_model.md](knowledge/ps2/ee_float_model.md)).
 - When a tool is first run on Linux or Windows, record the result here: change
-  "expected" to what happened.
+  "expected" or "untested" to what happened. A new bundled test that needs no compiler,
+  disc or emulator goes into `tests/scaffold_smoke.py`, so CI keeps proving it.
+- Name the encoding (`encoding="utf-8"`) on every text read and write; build
+  tree-relative names with `as_posix()`; no backslash inside an f-string expression
+  (Python 3.11).
 
 ## Known host-specific pitfalls already paid for (macOS)
 

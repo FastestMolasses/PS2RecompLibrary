@@ -115,6 +115,28 @@ routines appear to need a later compiler (not confirmed: **unverified**). Treat 
   never switch the project default (a global switch regressed 41 of 1102 matched units
   in Ext.).
 
+## 6. When the compiler is not one this library knows
+
+The catalogues here cover CodeWarrior for PS2 2.3 to 3.0 (`mwccps2`) and ee-gcc
+2.9-991111 with the 2.9 and 2.96 assemblers. For anything else:
+
+- **Reading `.comment` for another family** (*toolchain fact; the counts are printed by
+  `tools/common/pin_target.py`*). Each object contributes one string, so the counts say
+  how many objects each compiler built. A `GCC: (GNU) <version>` string gives the GCC
+  version: ee-gcc releases followed GCC 2.9 (two snapshots), 2.95.x, 2.96 and 3.x over
+  the console's life, and the version usually tracks the SDK release the report's
+  library idents show. A CodeWarrior string with a core version above the ones in
+  [mwccps2_versions.md](mwccps2_versions.md) is a later product release. Any other
+  vendor string (for example SN Systems) is a third family. No `.comment` at all:
+  decide from section 2's tells, which separate CodeWarrior from GCC on any version
+  (width of the register saves, the move idiom, delay-slot filling, one text section
+  per function).
+- **A later ee-gcc is not ee-gcc 2.9 with new flags.** The tells in section 2 marked
+  2.9 and 2.96 were measured; for 2.95.x and 3.x they are **unverified**. Re-measure
+  them on twenty leaf functions before routing a region.
+- **What to do:** [../lessons/when_the_game_differs.md](../lessons/when_the_game_differs.md)
+  section 1 (what transfers, what to build, where the new catalogue goes).
+
 ## Sources
 
 - `docs/PS2_DECOMP_PLAYBOOK.md` §4, §6, §9; `docs/fanout/MATCHING_REFERENCE.md` §1, §2,

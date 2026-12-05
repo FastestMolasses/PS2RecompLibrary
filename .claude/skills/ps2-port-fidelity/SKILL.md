@@ -1,6 +1,6 @@
 ---
 name: ps2-port-fidelity
-description: Translate original PS2 game code into a native port and prove it matches — original-instruction oracle tests, capture comparisons, fail-stop bindings, the EE float model, exact GS, and how to debug a divergence. Use when writing or reviewing native port/recomp code for a PS2 game, when a port run drifts from the original, when someone claims a behaviour is "original" or "verified", or when deciding what counts as done.
+description: Translate original PlayStation 2 game code into a native port and prove it matches: original-instruction oracle tests, capture comparisons, fail-stop bindings, the EE float model, exact GS, and how to debug a divergence. Use when writing or reviewing native port/recomp code for a PS2 game, when a port run drifts from the original (a row, a pixel, a sound differs), when someone claims a behaviour is "original" or "verified", or when deciding what counts as done. Not for byte matching the decomp.
 ---
 
 # Translating to the native port, with proof

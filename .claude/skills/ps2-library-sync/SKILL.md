@@ -1,6 +1,6 @@
 ---
 name: ps2-library-sync
-description: Bring new commits from a source project (the Extermination decomp, its native port, the emulator fork's docs, or a later game) into the PS2 recomp library — find which library copies and docs a commit range touches, transfer what generalizes, record the sync. Use when the user gives commit hashes or a range and asks to update, sync or transfer knowledge to the PS2RecompLibrary, or says the decomp/recomp has new work (launcher, platforms, optimizations, fixes) the library should learn from.
+description: Bring new commits from a source project (the Extermination decomp, its native port, the emulator fork's docs, or a later game) into the PS2 recomp library: find which library copies and docs a commit range touches, transfer what generalizes, clear the project's inbox, record the sync. Use when the user gives commit hashes or a range and asks to update, sync or transfer knowledge to the PS2RecompLibrary, says a decomp/recomp has new work the library should learn from, or asks to absorb a project's docs/LIBRARY_INBOX.md.
 ---
 
 # Syncing the library from new commits
@@ -56,7 +56,8 @@ Library root: `~/Developer/PS2RecompLibrary` (or `$PS2LIB`). The full procedure 
      `tools/video/videocfg.py`.
    `UPDATING.md` has a table of where launcher, platform, performance and fix topics
    belong.
-4. Update `INDEX.md` and the folder READMEs for anything added. Flip statuses that the
+4. Update `INDEX.md` and the folder READMEs for anything added
+   (`python3 tools/build_index.py --fix` rewrites the line counts). Flip statuses that the
    new work changes (a platform that became real, a tool that ran on a second game).
 5. Verify and record:
    ```bash

@@ -1,6 +1,6 @@
 ---
 name: ps2-recomp-library
-description: Router into the PS2 recomp library (~/Developer/PS2RecompLibrary) — lessons, tools, runtime code and templates distilled from a finished PS2 matching decomp + native port. Use at the start of any work on a PlayStation 2 decompilation, byte matching, overlay, asset format, emulator capture, native port or recomp task, or whenever you are about to investigate a compiler "wall", a build mismatch, a port divergence or set up agents for such a project, so you check what is already known before spending time.
+description: Router into the PS2 recomp library (~/Developer/PS2RecompLibrary): lessons, tools, runtime code and templates from a finished PlayStation 2 matching decompilation and native port. Use only when the work is on a PlayStation 2 game's decompilation, byte matching, run-time overlays, asset formats, emulator captures, native port or recomp, and before investigating a compiler "wall", a non-identical build, a port divergence or agent lanes for such a project, so you check what is already known first. Not for other consoles or for unrelated code.
 ---
 
 # PS2 recomp library: look here before you investigate
@@ -22,6 +22,9 @@ different game (skill `ps2-library-contribute`).
 | You are about to... | Read |
 |---|---|
 | start a new game project | skill `ps2-new-project`, `START_HERE.md`, `knowledge/lessons/next_project_plan.md` |
+| check what this machine or a project is missing | `python3 tools/doctor.py [--project <repo>]` |
+| handle a game unlike the first one (other compiler, symbols, no overlays, IOP modules) | `knowledge/lessons/when_the_game_differs.md` |
+| record what a second game confirms or overturns | `knowledge/lessons/second_project_log.md` |
 | identify the compiler / set up the toolchain | `knowledge/compilers/identify_compiler.md`, `toolchain_setup.md` |
 | byte-match a function | skill `ps2-byte-matching`, `knowledge/compilers/matching_triage.md` |
 | call something a compiler wall | `knowledge/compilers/walls_and_overturned_walls.md` first |

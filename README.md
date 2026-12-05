@@ -35,6 +35,7 @@ The docs assume that location; anywhere else works if you set `PS2LIB` to it.
 | use it from a game project (setup, token cost, contributing back) | [USING.md](USING.md) |
 | bring in new commits from a source project | [UPDATING.md](UPDATING.md) |
 | use it on Linux or Windows | [PLATFORMS.md](PLATFORMS.md) |
+| see what a machine or a project still lacks | `python3 tools/doctor.py [--project <repo>]` |
 
 ```bash
 python3 tools/new_project.py --name "<Game>" --serial <SERIAL> --dest <folder>
@@ -50,7 +51,7 @@ python3 tools/selfcheck.py
 
 | Folder | Contents |
 |---|---|
-| `knowledge/` | 73 topic docs: compilers and byte matching, the build that proves it, PS2 hardware and SDK behaviour, the native port, the emulator as an instrument, asset formats and repacking, running the work with agents, and the retrospective |
+| `knowledge/` | 75 topic docs: compilers and byte matching, the build that proves it, PS2 hardware and SDK behaviour, the native port, the emulator as an instrument, asset formats and repacking, running the work with agents, and the retrospective |
 | `tools/` | our own scripts in 16 groups: decomp build/link/gate, overlays, matching waves, emulator driver and recorders, the original-instruction oracle, the float model, tests and censuses, GS, audio, IOP, services, repack, assets, video, agent helpers |
 | `runtime/` | clean-room port code: the exact software GS rasterizer and its GPU variant, the bit-exact EE float header, SPU2 DSP, audio backends, platform layers, frame loop and service patterns |
 | `templates/` | project instruction files, docs skeletons, config (splat, linker script, objdiff, toolchain image), the orchestrator skill, eight lane briefs |

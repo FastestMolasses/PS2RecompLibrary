@@ -70,6 +70,9 @@ this project copies from it, never from another game's repository.
   directly (skill `ps2-library-contribute`), under the library's `AUTHORING_RULES.md`.
 - A library tool marked `needs-config` has not run on a second game: when one fails here,
   fix this project's copy **and** queue the fix for the library.
+- **Second-project log.** The library was proven on one game. As we go, record which of
+  its rules held here, which did not, and which tools ran first time, in the library's
+  `knowledge/lessons/second_project_log.md` (one dated line each, with the evidence).
 
 ## Hard rules (non-negotiable — these protect the project legally)
 

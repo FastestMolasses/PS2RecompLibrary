@@ -21,7 +21,7 @@ Two different things move between them:
 | What | How it gets into a project | Why |
 |---|---|---|
 | Templates, tools, runtime code | **copied** by `new_project.py`, then owned and edited by the project | they must be adapted to the game; a project never imports from the library at run time |
-| Knowledge (the 73 docs) | **not copied**: read in place, on demand | one copy to keep current; copies would go stale in every project |
+| Knowledge (the 75 docs) | **not copied**: read in place, on demand | one copy to keep current; copies would go stale in every project |
 | Skills | **linked** into the project (or loaded from the library folder) | one copy; they are how an agent finds the knowledge |
 
 ## 2. Setting up a new game
@@ -34,7 +34,7 @@ Two different things move between them:
    ```bash
    python3 ~/Developer/PS2RecompLibrary/tools/new_project.py --kind port --name "<Game>" --serial <SERIAL> --dest ~/Developer/<game>-port --library-access
    ```
-   Each run creates the folder and writes about 290 files: `CLAUDE.md` (game name and
+   Each run creates the folder and writes about 300 files: `CLAUDE.md` (game name and
    serial filled in, the remaining `<PLACEHOLDERS>` for you), a strict `.gitignore`,
    `ps2project.toml`, docs skeletons including the hand-off, index and
    `docs/LIBRARY_INBOX.md`, lane briefs, the orchestrator skill, and the tool folders
@@ -80,22 +80,23 @@ project to `sync_state.toml` if it is a source the library should follow.
 ## 4. What it costs in tokens
 
 The library is large on disk and cheap in context, because almost none of it is ever
-loaded. Measured on 2026-12-05 (characters / 4):
+loaded. Measured on 2026-12-05 (characters / 4; `python3 tools/build_index.py --tokens`
+prints the current numbers):
 
 | Layer | When it is in context | Tokens |
 |---|---|---:|
-| The seven skill descriptions | always, in every session of a wired project | ~850 total |
-| The pointer paragraph in the project's `CLAUDE.md` | always | ~100 |
-| One skill body | when its trigger matches (it then stays for the session) | 550 to 900 each |
-| `INDEX.md` | when an agent needs to find a doc | ~4,400 |
+| The seven skill descriptions | always, in every session of a wired project | ~980 total |
+| The library section in the project's `CLAUDE.md` | always | ~370 in the decomp template, less in the port's |
+| One skill body | when its trigger matches (it then stays for the session) | 520 to 1,300 each |
+| `INDEX.md` | when an agent needs to find a doc | ~4,900 |
 | `knowledge/00_principles.md` | once per session, if at all | ~1,600 |
-| One knowledge doc | when the task needs it | median ~4,500; largest ~10,000 |
-| One tool-folder README | when using that folder | ~1,000 to 5,000 |
+| One knowledge doc | when the task needs it | median ~4,600; largest ~11,700 |
+| One tool-folder README | when using that folder | ~800 to 5,500 |
 | **Never loaded whole** | | |
-| all 73 knowledge docs together | | ~363,000 |
+| all 75 knowledge docs together | | ~385,000 |
 | all tool and runtime code | (the project has its own copies) | ~1,700,000 |
 
-So the standing cost of having the library wired is under 1,000 tokens per session. A
+So the standing cost of having the library wired is about 1,350 tokens per session. A
 typical question ("this function is stuck at 97%") costs one skill body, plus one or
 two docs: 6,000 to 12,000 tokens, once. Rules that keep it that way:
 

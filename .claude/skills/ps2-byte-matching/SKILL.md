@@ -1,6 +1,6 @@
 ---
 name: ps2-byte-matching
-description: Byte-match a PS2 function (Metrowerks mwccps2 or ee-gcc) against the original with objdiff — the loop, the residual triage, the idiom catalogue, and the guards that stop false matches. Use when decompiling or matching a function in a PS2 matching decomp, when a function is stuck at 9x%, when deciding whether to permute, park as NEARMISS or blame the compiler, or when briefing a matching agent.
+description: Byte-match a PlayStation 2 function against the original with objdiff (Metrowerks mwccps2 or ee-gcc; the method also applies to other PS2 compilers): the loop, residual triage, the idiom catalogue, and the guards that stop false matches. Use when decompiling or matching a function in a PS2 matching decomp, when a function is stuck below 100%, when deciding whether to permute, park as NEARMISS or blame the compiler, or when briefing a matching agent. Not for port (native) code.
 ---
 
 # Byte-matching a PS2 function
@@ -11,6 +11,9 @@ to it.
 ## Before the first attempt
 
 - Know which compiler built the function: `knowledge/compilers/identify_compiler.md`.
+  The catalogues cover CodeWarrior for PS2 2.3 to 3.0 and ee-gcc 2.9; for another
+  compiler the loop below holds and the levers are leads
+  (`knowledge/lessons/when_the_game_differs.md` section 1).
   SDK / libc / libgcc code in the low-memory region is usually ee-gcc and often stock
   newlib/libgcc source; game code is the licensee's compiler. Route per file.
 - Make sure the measurement is honest: the expected object is built by the project's

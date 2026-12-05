@@ -22,25 +22,92 @@ decisions the first project accumulated are catalogued in
 
 ## 1. Create the project (day 1)
 
-```bash
-python3 ~/Developer/PS2RecompLibrary/tools/new_project.py --name "<Game>" --serial <SLUS-12345> --dest ~/Developer/<game>-decomp --library-access
-```
+Steps marked **USER** need the project's owner: an agent cannot do them and must ask.
+Every command below was run on a scaffold with a made-up game; none needs a compiler or
+an emulator. Paths assume the library at `~/Developer/PS2RecompLibrary`.
 
-This copies the templates (project instructions, docs skeleton, strict `.gitignore`,
-`ps2project.toml`, toolchain container files, the orchestrator skill, lane briefs), the
-leak guard and the decomp tool folders into a new folder, and fills in the names. It
-copies; nothing links back to the library. Then:
+1. **See what the machine has** (installs nothing; every gap names its doc):
+   ```bash
+   python3 ~/Developer/PS2RecompLibrary/tools/doctor.py
+   ```
+2. **Scaffold both repositories** (they are created; nothing links back to the library):
+   ```bash
+   python3 ~/Developer/PS2RecompLibrary/tools/new_project.py --name "<Game>" --serial <SLUS-12345> --dest ~/Developer/<game>-decomp --library-access
+   ```
+   ```bash
+   python3 ~/Developer/PS2RecompLibrary/tools/new_project.py --kind port --name "<Game>" --serial <SLUS-12345> --dest ~/Developer/<game>-port --library-access
+   ```
+   This copies the templates (project instructions, docs skeleton, strict `.gitignore`,
+   `ps2project.toml`, toolchain container files, the orchestrator skill, lane briefs),
+   the leak guard and the tool folders, and fills in the names. `--library-access` links
+   the library's skills into the project and grants its sessions the library folder
+   ([USING.md](USING.md) has the other ways and the token cost). Then `git init` in
+   each. The scaffolded `.gitignore` already ignores the skill links and the local
+   settings file, which hold a path on this machine.
+3. **USER: the disc image.** The owner's own dump goes to `iso/game.iso` in the decomp
+   repository (`[paths] iso`; ignored by git). A `.bin/.cue` or compressed image is
+   converted to `.iso` first.
+4. **Characterize the target and pin it:**
+   ```bash
+   python3 tools/common/pin_target.py --iso iso/game.iso --extract config
+   ```
+   It prints the boot file name, hashes, size, load segments, entry, `$gp`, the section
+   list, the `.comment` compiler strings with counts, whether symbols or debug data
+   exist, the disc's IOP modules and further executables, and two paste-ready blocks.
+   Paste the `[target]` block into `ps2project.toml`, set `[paths] original_elf` to the
+   extracted file, and fill "Target identity" in `CLAUDE.md`. Check `$gp` against the
+   value the start-up code loads. The tool is new and was tested on synthetic images
+   only: compare one run with `readelf` and record the result
+   ([second_project_log.md](knowledge/lessons/second_project_log.md)).
+5. **Read what the report means for the plan.** Symbols or not, and which compilers,
+   set the whole matching budget:
+   - which compiler built which region:
+     [identify_compiler.md](knowledge/compilers/identify_compiler.md);
+   - **a compiler this library has no catalogue for, an ELF with symbols or debug data,
+     no run-time modules, custom IOP modules, another archive scheme, PAL:**
+     [when_the_game_differs.md](knowledge/lessons/when_the_game_differs.md) says what
+     transfers, what you must build and where it goes.
+6. **USER: compilers.** Which point releases of the game's compiler and of the SDK
+   compiler can be obtained is the owner's call (question 7 above); the container and
+   the wrappers are in [toolchain_setup.md](knowledge/compilers/toolchain_setup.md).
+7. **Replace the placeholders** in both `CLAUDE.md` files and `docs/` (every
+   `<PLACEHOLDER>` and every `DECIDE` comment maps to a day-one answer), then check
+   again, now with the project:
+   ```bash
+   python3 ~/Developer/PS2RecompLibrary/tools/doctor.py --project .
+   ```
+8. **Before the first commit:** nothing disc-derived is tracked (`git status` shows no
+   image, executable or extracted file), and the leak guard is part of every commit:
+   ```bash
+   python3 tools/agents/check_no_disassembly.py --staged
+   ```
+   ([knowledge/agents/legal_and_safety_rules.md](knowledge/agents/legal_and_safety_rules.md)).
+9. **Open the second-project log.** This library was proven on one game. From the first
+   day, note which of its rules held, which did not and which tools ran first time, in
+   [knowledge/lessons/second_project_log.md](knowledge/lessons/second_project_log.md)
+   (lanes without the library open use the project's `docs/LIBRARY_INBOX.md`).
 
-1. Put the user's own disc image where `ps2project.toml` says (`iso/`, ignored by git).
-2. Characterize the target and **pin it** in `CLAUDE.md` and `ps2project.toml`: serial,
-   boot ELF name, SHA1/SHA256, size, load address, entry, `gp`, sections, whether
-   `.symtab`/DWARF exist, the `.comment` compiler string, how run-time code is loaded
-   (overlays/modules). Guide: [knowledge/compilers/identify_compiler.md](knowledge/compilers/identify_compiler.md).
-   Symbols present or absent, and which compilers, set the whole matching budget.
-3. Wire the project to the library (skills and folder access): pass `--library-access`
-   to `new_project.py`, or see [USING.md](USING.md) for the other ways and the token cost.
-4. Confirm the leak guard runs before every commit and that nothing disc-derived is
-   tracked ([knowledge/agents/legal_and_safety_rules.md](knowledge/agents/legal_and_safety_rules.md)).
+### The emulator (lane B's first day)
+
+The debugging emulator is a separate program in its own repository
+(<https://github.com/FastestMolasses/pcsx2-agent>, branch `agent-debug`). The short path,
+with the section of each doc that carries the detail
+([debug_fork.md section 12](knowledge/emulator/debug_fork.md#12-where-the-fork-lives-and-getting-it-for-a-new-project)):
+
+| Step | Who | Where it is written |
+|---|---|---|
+| Clone next to the project; `git switch agent-debug` | agent | the fork's `agent/docs/BUILD.md` "Clone" |
+| Build (dependencies once, about half an hour; then minutes). A long build: ask first | agent, **USER** agrees | `BUILD.md` "Prerequisites" to "Check the build"; [debug_fork.md section 6](knowledge/emulator/debug_fork.md) |
+| The BIOS: the owner's own dump, in a folder outside every repository | **USER** | the fork's `agent/docs/SETUP.md` section 1 |
+| Python client, environment variables, one base ini, the MCP server | agent | `SETUP.md` sections 3 to 5 |
+| First-run check (boots the BIOS, no game) | agent, under the run lock | `SETUP.md` section 6 |
+| `[emulator]` in `ps2project.toml`: `fork_repo`, `bios_dir`, `ini`, `profile`, `run_lock` | agent | [debug_fork.md section 5](knowledge/emulator/debug_fork.md) |
+| The game's profile: tick PC, loop counter, pad word and latency, measured | agent | the fork's `agent/docs/PROFILES.md` "Finding the values for a new game" (steps 1 to 6) |
+| Record the fork commit with the first state; never change base mid-project | agent | [debug_fork.md section 12](knowledge/emulator/debug_fork.md) ("Pin the fork commit") |
+
+Only macOS (x86_64 under Rosetta 2) is verified for the fork; its Linux and Windows
+paths are unverified ([PLATFORMS.md](PLATFORMS.md)). The scaffolded profile holds
+placeholder addresses and the tools refuse to run on it until they are measured.
 
 ## 2. Week one: four lanes in parallel
 
@@ -85,6 +152,9 @@ game knowledge: `runtime/`, [knowledge/ps2/gs_exact.md](knowledge/ps2/gs_exact.m
 
 ## 5. When the project teaches you something general
 
-Write it back: skill `ps2-library-contribute`, or [CLAUDE.md](CLAUDE.md) "Contributing
-back". A second game confirming or overturning a rule here is the most valuable
+Write it back: one line in
+[knowledge/lessons/second_project_log.md](knowledge/lessons/second_project_log.md) as it
+happens (which rule held or broke, which tool ran first time), then the skill
+`ps2-library-contribute` or [CLAUDE.md](CLAUDE.md) "Contributing back" for the edit to
+the owning doc. A second game confirming or overturning a rule here is the most valuable
 contribution there is, because everything in this library was proven on one game.

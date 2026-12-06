@@ -215,6 +215,12 @@ standing decision changes — nothing may live only in chat history.
   one-frame steps, pad input (reaches `<PAD BLOCK ADDRESS>` <N> frames later), memory
   reads, snapshots. Owned sessions only, under the run lock `<LOCK PATH>`; never stop what
   you did not start. Save states: `<REFERENCE FOLDER>`.
+- **Recordings are boot-rooted.** What this project keeps as a recording is one chain
+  from power-on at `<CHAIN FOLDER>`, made with the fork's own recording (its
+  `agent/docs/RECIPES.md` section 15) under the reference configuration, every take
+  reachable from boot by recorded inputs; states along it are accelerators. The chain is
+  regenerated after every emulator update, before anything is cited from the new build.
+  `<LEGACY: none | which state-rooted takes exist and how they are proven>`.
 - **One run lock.** Everything that starts the fork uses `<LOCK PATH>`: the driver
   exports it as `PCSX2_AGENT_LOCK`; the fork's MCP server gets the same path in its
   registration's `env`. The fork's own default is a per-user lock elsewhere, and tools on

@@ -5,7 +5,7 @@
 # `aliases` are the repo names that appear in `Origin:` headers of copied files.
 
 [sources.decomp]
-last_synced = "1452ef8f"
+last_synced = "f21d5d8f"
 aliases     = ["Extermination", "decomp"]
 inbox       = "docs/LIBRARY_INBOX.md"   # lanes of both repos queue one-line lessons here
 
@@ -23,10 +23,10 @@ aliases     = ["extermination-port", "port"]
 # (knowledge/emulator/debug_fork.md "Getting the fork").
 url         = "https://github.com/FastestMolasses/pcsx2-agent"
 branch      = "agent-debug"             # the branch that carries the debugging additions
-# 86b653378 = branch agent-debug at version 0.10.0 (engine, client and MCP server share the
+# 484716df6 = branch agent-debug at version 0.11.0 (engine, client and MCP server share the
 # number), on the upstream v2.9.217 base. Branch base/v2.9.114 (049384aa2) is the layer on
 # the earlier upstream base.
-last_synced = "86b653378"
+last_synced = "484716df6"
 # "pcsx2-fork" and "fork" are the names existing `Origin:` and Sources lines use (the fork's
 # earlier, game-named checkout); they keep resolving to this source.
 aliases     = ["pcsx2-agent", "pcsx2-fork", "fork"]

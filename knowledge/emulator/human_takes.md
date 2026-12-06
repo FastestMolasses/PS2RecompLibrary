@@ -10,6 +10,19 @@ verify-exact), [session_safety.md](session_safety.md), [ai_guided_play.md](ai_gu
 Tool: `../../tools/emulator/record_original_play.py` (needs-config; untested on a
 second game); port side: `../../tools/emulator/port_side_reference/watch_takes.py`.
 
+**On a new project a person's take belongs to the boot-rooted chain** (**convention**;
+[determinism_and_replay.md](determinism_and_replay.md) section 0): resume the fork's
+recording at the chain's end state in a visible session (`pcsx2dbg.recording`,
+`Recorder.resume`; the fork's `RECIPES.md` section 15), let the person play, close the
+take, then regenerate the chain on the same build and keep the take only when the report
+says `identical`. **Unverified:** nobody has recorded host-played input into a
+boot-rooted recording, and host input is the one source the fork's replay rule was never
+tested with (section 2, step 3). If the regeneration is not identical, record that take
+with the recorder described below, started from a state on the chain: it measures its
+own offset and proves the take by its verify, but such a take is **state-rooted** (the
+first project's path) and must be proven again, or re-recorded, after an emulator
+update. Sections 2 to 6 describe that recorder and what the first project measured.
+
 ## 1. Why a person's play
 
 - **The original is the oracle**, so record on the original, not in the port.
@@ -22,7 +35,7 @@ second game); port side: `../../tools/emulator/port_side_reference/watch_takes.p
   takes as the primary route, with the agent's guided run as an independent second
   reference that takes nothing from them.
 
-## 2. Recording a take (project convention)
+## 2. Recording a take with the library's recorder (the first project's convention)
 
 1. **Start** from the named title state, or from the state an earlier take ended on
    (`--after`): takes chain, and a failed take costs only itself.
@@ -125,6 +138,6 @@ this way (17,212 of 17,212 and 170,833 of 170,833 ticks on the recording).
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` ("A person's play recorded on the original"), `docs/FULL_RUN_PLAN.md` sections 0, 8.1
-- fork (documentation only, at version 0.10.0): fork `agent/docs/EXACTNESS.md` (REPLAY-08, the reference configuration), fork `agent/docs/SETUP.md` ("The base ini"), fork `agent/docs/SAFETY.md` section 6, fork `agent/docs/FORMATS.md` ("Input records")
+- fork (documentation only, at version 0.11.0): fork `agent/docs/EXACTNESS.md` (REPLAY-08, the reference configuration), fork `agent/docs/RECIPES.md` (section 15), fork `agent/docs/SETUP.md` ("The base ini"), fork `agent/docs/SAFETY.md` section 6, fork `agent/docs/FORMATS.md` ("Input records")
 - `<decomp>/tools/record_original_play.py`, `tools/ps2_card.py`; `<port>/tools/watch_takes.py`, `tools/take_clock.py`
 - project memory: `human-play-recording`, `keep-all-recordings`, `continuous-runs`, `port-watch-from-take`

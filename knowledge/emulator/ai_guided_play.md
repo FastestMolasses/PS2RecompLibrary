@@ -15,6 +15,22 @@ Result in the source project (**measured**): 79 takes from the title to the end 
 credits and the clear save, 3 h 14 min 33 s of game time, 181 chapters, every take
 verify-exact, all optional collectibles; about 70 short agent lanes over a few days.
 
+**On a new project the kept run is a boot-rooted recording** (**convention**;
+[determinism_and_replay.md](determinism_and_replay.md) section 0): one chain from
+power-on made with the fork's `pcsx2dbg.recording` (the fork's `RECIPES.md` section 15),
+a take per kept stretch, a state per take as an accelerator, the reference
+configuration, regenerated after every emulator update. The source project's chain was
+**state-rooted** (this library's `record_guided_run.py`, section 10): it replays on the
+emulator base that made it and cannot be regenerated on a newer one. The method below
+(controllers, scouts, searches, floors, tries) does not depend on which recorder keeps
+the result. How tries fit a boot-rooted chain (each part is the fork's documented
+behaviour; **unverified** as one workflow): play tries in throwaway sessions from the
+chain's end state; when a stretch passes, run the same segment once more in a session
+that resumes the recording there (`Recorder.resume`) and close the take; a restored
+state followed by the same pad per tick equals the straight run (canonical blocks), so
+the kept take repeats the passed try. The cost is the chain's length: proving or
+regenerating it replays from power-on.
+
 ## 1. What "the agent plays" means (be honest about it)
 
 - The play is **scripted closed-loop controllers written by the agent**, not per-frame
@@ -238,7 +254,7 @@ Preconditions and limits:
 pattern; the last boss's phases became tracking controllers found by scouts, then
 replayed straight.
 
-## 10. The recorder loop
+## 10. The recorder loop (the first project's state-rooted recorder)
 
 One try: start from the last kept take's end state and card -> run the segment on the
 monitoring route -> `done` -> release pad, run to vsync -> end machine, exact save,
@@ -346,7 +362,9 @@ names or stay in the run's modules:
 Order of work:
 
 1. Session + Route + sampler; measure pad latency; title driver to New Game.
-2. Recorder with verify-exact on a 2-minute probe; hidden-vs-visible check.
+2. A boot-rooted recording of that title drive, regenerated `identical` on the same
+   build; hidden-vs-visible check. (State-rooted recorder: verify-exact on a 2-minute
+   probe.)
 3. Movement helpers and a first walk-and-interact beat; a first kept take.
 4. Timeline logging and the per-tick event table.
 5. Threat monitor before the first combat stretch; floors per stretch.
@@ -358,3 +376,4 @@ Order of work:
 - `<decomp>/docs/FULL_RUN_PLAN.md` (sections 0 to 3, 7 to 11, 38 and the per-lane "what failed and why" sections), `.claude/skills/orchestrator/SKILL.md` (sections 7, 8), `docs/PIPELINE_PERF.md` section 8
 - `<decomp>/tools/record_guided_run.py`, `tools/route_capture.py`, `tools/guided_run/{segments,scouts,threats,timeline,heightmap}.py`
 - project memory: `guided-run-rules`, `public-walkthrough`, `continuous-runs`, `youtube-commentary-video`
+- fork (documentation only, at version 0.11.0): fork `agent/docs/RECIPES.md` (section 15), fork `agent/docs/DETERMINISM.md` ("Recordings across emulator versions", restore-then-run)

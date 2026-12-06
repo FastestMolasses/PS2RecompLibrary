@@ -3,6 +3,100 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-05 — the fork at 0.11.0 (awkward moments, states across processes); boot-rooted recording as the default; the driver's first live run
+
+- **Ranges:** fork docs `86b653378..484716df6` (branch `agent-debug`, 5 commits: engine
+  0.11.0), decomp `1452ef8f..f21d5d8f` (1 commit, one paragraph of `docs/PCSX2_FORK.md`).
+- **Read in the fork:** `README.md`, `AGENTS.md`, `agent/README.md`, the diff of every
+  changed file under `agent/docs/` (`EXACTNESS.md`: the summary, "Awkward moments,
+  measured", the defects table and "Where the next audit continues"), `SETUP.md` and
+  `RECIPES.md` section 15 whole, and the MIT client for call signatures (`LaunchConfig`,
+  `inputs.replay`, the names in `recording.py`). No emulator source.
+- **Transferred, knowledge:**
+  - `exactness.md`: states are compared entry by entry and only when saved by 0.11.0 or
+    later (until then a state held three host addresses and differed between processes
+    with equal machines); rows for a second connection, `activity`, saves at awkward
+    moments restored in the same and in a fresh process, input on the vsync of a load;
+    what `activity` is for; the untested list as it stands (a card write, a second game,
+    two controllers read by a game); the fingerprint changes once when the game's
+    executable starts; three more overturned statements (the "second client", states
+    that cannot be compared, `exact` as the tick-PC check).
+  - `debug_fork.md`: version 0.11.0; `activity`, `step_ticks {pads}`, `renderer_warning`,
+    a second connection; section 5.3 says what a discover draft is worth without numbers
+    (the tick PC found on a real game, counters and pad word leads: check every value by
+    hand, the fork's `PROFILES.md` has the state) and adds the `path_may_run_through`
+    check; limits (the Null renderer, a load after a card write); section 12 with
+    `test_moments.py` and the proven table as of 0.11.0 (ledger: 111 claims). **Its
+    build notes (section 6) moved to `fork_history_lessons.md` section 5** (size rule:
+    610 lines before, 587 after).
+  - `determinism_and_replay.md` section 14 (the full cross-base test, 18/18 on engines
+    0.10.0 and 0.11.0; accelerator states may be saved at awkward moments),
+    `capture_recipes.md` (the gaps table: pads on several slots, discover, a load after
+    a card write, the Null renderer, a second thread; `renderer_warning`; `activity` for
+    named states), `session_safety.md` (the Null renderer row).
+  - `knowledge/lessons/what_paid_off.md` section 19: the audit's own blind spots and how
+    a second pass found them (vary the process, a control for the instrument);
+    `knowledge/agents/pitfalls.md`: the state-file row rewritten, two new rows (a "second
+    client" that is the first connection; a discover draft trusted unchecked);
+    `knowledge/lessons/open_questions.md` 1.8.
+- **Boot-rooted recording is now the first advice for a new project** (owner's brief):
+  `determinism_and_replay.md` section 0 (new), and near the top of the skill
+  `ps2-capture-original`, `capture_recipes.md`, `human_takes.md`, `ai_guided_play.md`,
+  `tools/emulator/README.md`; `START_HERE.md` (its own table row, lane B's gate), the
+  skill `ps2-new-project`, `USING.md`, `next_project_plan.md` (phase 2 and its gate),
+  `templates/briefs/capture_lane.md` and `guided_play_lane.md`, the scaffolded
+  `CLAUDE.md` and `ps2project.toml`, the orchestrator skill template, `new_project.py`'s
+  closing steps, `INDEX.md`. Each says: one chain from power-on with the fork's own
+  recording, the reference configuration and its fingerprint, every kept take reachable
+  from boot, regeneration after every emulator update, the cost (a replay from boot is as
+  long as the chain; states are accelerators), and that the library's recorders make
+  state-rooted takes: the first project's legacy path. Nothing wraps or copies the fork's
+  module. Two workflows are written as **unverified**: tries of a guided run around a
+  boot-rooted chain, and a person's host-played take inside one (with the state-rooted
+  recorder as the stated fallback).
+- **The driver's first live run** (fork `484716df6`, engine and client 0.11.0, macOS,
+  x86_64 under Rosetta 2, a BIOS boot, hidden, under the machine's shared run lock):
+  `tools/emulator/test_pcsx2_session_fork.py --bios`, 50/50 with the unit checks (22
+  live). It found that a BIOS boot could not start through the driver (an ISO, a tick PC
+  and the loop counter were demanded): `ForkSession(None, bios_only=True)` and
+  `run_vsyncs()` were added. Covered: `fork_environment`, the run lock and its owner
+  record, the keep root and `ForkSession.root`, the version rule, `hello` (BIOS, timing
+  model 3, the fingerprint and the reference bit equal to the engine's `config`),
+  `launch.log`, vsync runs, a PINE read, a pad through the driver, `read_input_log`,
+  `replay_input_log` from a checkpoint (equal cycle counts and region hashes), a clean
+  stop. Not covered: anything with a game (`step()`, the profile check against a disc,
+  `snapshot()`, `fork_states.py`, both recorders). The check is opt-in and prints
+  `SKIPPED` with the reason without the fork, a build or a BIOS folder; five unit checks
+  of those reasons run in CI.
+- **First-hour check, emulator part** (every command, file, tool name, variable and
+  profile key a new agent meets from `START_HERE.md` and the skill `ps2-new-project`,
+  against the fork at 0.11.0): every MCP tool name (of the fork's 59) and every `PCSX2_*`
+  variable the library cites exists in the fork's docs; the fork's 0.11.0 client loads the scaffolded
+  profile; the cited doc sections exist. Mismatches fixed: discover advice that read as
+  "draft, then trust" in several places; the scaffolded `CLAUDE.md` and `ps2project.toml`
+  said nothing about how to record; the draft's folder (`discover/` under the instance
+  root); `tools/emulator/README.md` gave the example pad latency as 2 (the example
+  config says 3); pointers to the moved build notes (`START_HERE.md`, `doctor.py`, the
+  skill).
+- **Contradictions resolved:** the library said never to compare state files (now: entry
+  by entry, states of 0.11.0 or later); "Null or software" for speed-only runs (the Null
+  renderer aborts on the current base); the v1 pad hold drives one slot (`step_ticks
+  {pads}` holds several); a draft profile checked "against its evidence" (by hand).
+- **Read and left out:** the fork's `IMPLEMENTATION.md` (engine files), the design note
+  for an exact stop inside a block (named, not restated), every test count but the
+  ledger's and the cross-base totals (the fork's `TESTS.md` "Reference results" is the
+  reference), the per-moment table of `EXACTNESS.md`, the discover scores (they will
+  change: a lane is improving the search).
+- **Decomp `f21d5d8f`:** read; already reflected (`exactness.md` section 4,
+  `determinism_and_replay.md` section 14); `exactness.md` now cites the doc.
+- **Open after this sync:** no library tool has run with a game since the adaptation;
+  the recorders are unrun; the two unverified workflows above; whether a person's take
+  needs the one-vsync offset on the current engine; `tools/video/port_compare.py` still
+  uses one display delay per take. The decomp's working tree showed one open inbox line
+  (uncommitted there, not read in this sync; the last sync absorbed a line it could not
+  clear) and one newer commit (`9fb9c76d`), both left for the next sync.
+- **`mark`:** fork `484716df6`, decomp `f21d5d8f`.
+
 ## 2026-12-05 — the fork at 0.10.0 (exactness audit, profile discover, boot-rooted recordings); the run video recorded from the port
 
 - **Ranges:** fork docs `23474dc19..86b653378` (branch `agent-debug`, 11 commits: engine

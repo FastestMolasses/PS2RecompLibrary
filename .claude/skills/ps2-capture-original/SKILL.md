@@ -7,6 +7,25 @@ description: Capture ground truth from the original PlayStation 2 game running i
 
 Library root: `~/Developer/PS2RecompLibrary` (or `$PS2LIB`). Paths are relative to it.
 
+## Recording: from power-on, with the fork's own recorder
+
+A new project records with the fork's **boot-rooted recording** from the first day
+(`pcsx2_launch {boot_recording: true}` and the `record_*` actions of `pcsx2_capture`, or
+`pcsx2dbg.recording`; the fork's `agent/docs/RECIPES.md` section 15):
+
+- one chain from power-on under the reference configuration, its fingerprint recorded;
+- every kept take reachable from boot by recorded inputs (states are accelerators);
+- the words the port compares named in the profile's `memory` (they become the
+  recording's per-tick table);
+- the whole chain regenerated (`regenerate`) after every emulator update.
+
+The cost: proving or regenerating a chain replays it from power-on (about 4.6 times
+real time at best); daily probes and searches start from a state on it. The
+recorders in `tools/emulator/` make **state-rooted** takes: the first project's legacy
+path, for reference and for projects that already have such takes; a state-rooted take
+cannot be regenerated on a newer emulator build.
+`knowledge/emulator/determinism_and_replay.md` sections 0 and 14.
+
 ## Safety first (these were learned from incidents)
 
 - One emulator user at a time: take the project's run lock, and never run while someone
@@ -34,40 +53,44 @@ Library root: `~/Developer/PS2RecompLibrary` (or `$PS2LIB`). Paths are relative 
 |---|---|
 | getting the fork for a new project (clone, build, the user's BIOS, first-run check) | `START_HERE.md` ("The emulator"), `knowledge/emulator/debug_fork.md` section 12 |
 | what the fork can do, its tools, its environment variables, the per-game profile and how to find each value for a new game | `knowledge/emulator/debug_fork.md` (section 5), then the fork's own `AGENTS.md` and `agent/docs/` |
-| a recipe (one-frame step, per-tick table, probe, GS frame, aligned audio, drive timing, random order) | `knowledge/emulator/capture_recipes.md` |
-| why a replay differs, take boundaries, chains from New Game, recordings that survive an emulator update | `knowledge/emulator/determinism_and_replay.md` |
+| a recipe (one-frame step, per-tick table, probe, GS frame, aligned audio, drive timing, random order, a boot-rooted recording) | `knowledge/emulator/capture_recipes.md` |
+| recording from power-on, why a replay differs, take boundaries, chains from New Game, regeneration after an emulator update | `knowledge/emulator/determinism_and_replay.md` |
 | before a capture is cited as ground truth: what a hash does and does not prove, which observations change the run, the reference configuration | `knowledge/emulator/exactness.md` |
 | an agent playing the game (routes, scouts, checkpoint searches) | `knowledge/emulator/ai_guided_play.md` |
 | recording the user's own play | `knowledge/emulator/human_takes.md` |
 | comparison and commentary videos | `knowledge/emulator/video_compare.md` |
 
 Driver scripts: `tools/emulator/` (adapted to the fork's client at version 0.8.0, plus
-the 0.10.0 configuration fingerprint; not run against an emulator since: prove each on
-first use). Game addresses (tick PC, loop
+the 0.10.0 configuration fingerprint). The session driver ran against the 0.11.0
+emulator on a BIOS boot (`tools/emulator/test_pcsx2_session_fork.py --bios`: run it
+first on a new machine); nothing ran with a game, and the recorders not at all: prove
+each on first use. Game addresses (tick PC, loop
 counter, pad word, input latency) come from the game's profile file (`[emulator] profile`
 in `ps2project.toml`, schema `pcsx2-agent-profile/1`), never from the scripts. The user's
 BIOS folder, the base ini, the keep root and the fork's checkout are named in
 `[emulator]` too.
 
-## Setting up (fork 0.10.0)
+## Setting up (fork 0.11.0)
 
 - After building, run the fork's own tests before the game: the emulator-free ones, the
   BIOS suite, then `agent/tests/test_game.py`, `test_step.py`, `test_restore.py`,
   `test_observer.py`, `test_discover.py`, `test_exactness.py` and `test_regen.py` with
-  no `--iso`. They run on the fork's generated test program and prove the install
-  without a game (a BIOS is still required). Then the same tests with the game and its
-  profile (the fork's `agent/docs/TESTS.md`).
+  no `--iso`, and `test_moments.py`. They run on the fork's generated test program (the
+  last on the BIOS) and prove the install without a game (a BIOS is still required).
+  Then the same tests with the game and its profile (the fork's `agent/docs/TESTS.md`).
 - No profile yet: bring the game to a menu or to gameplay and run the fork's
-  `pcsx2_profile {action: "discover"}`. It drafts the tick PC, counters, pad word and
-  latency with evidence and applies nothing; check the draft before trusting it
-  (`knowledge/emulator/debug_fork.md` section 5.3).
+  `pcsx2_profile {action: "discover"}`. It writes a draft with evidence and applies
+  nothing. **The draft needs checking by hand, value by value**: on a real game the
+  tick PC was found, the counters and the game's processed pad word were not reliably
+  (`knowledge/emulator/debug_fork.md` section 5.3; where the search stands: the fork's
+  `agent/docs/PROFILES.md`). Arming the tick PC must reply `path_may_run_through: false`.
 - The profile's `serial` and optional `crc` are compared with the running disc and a
   mismatch is refused: copy `game.serial` and `game.crc` from the first launch reply.
 - Ground truth is captured under the fork's reference configuration with the software
   renderer (`hello.emulator.reference_config`); store the configuration fingerprint
   with every capture and compare captures only within one fingerprint.
-- Root the first kept recording at power-on (`pcsx2_launch {boot_recording: true}`): an
-  emulator update then regenerates every state instead of stranding them.
+- Record boot-rooted from the first take (top of this skill): an emulator update then
+  regenerates every state instead of stranding them.
 - Timing model: a new project leaves the profile's `timing` and `[emulator] blocks` out
   (whole probe blocks, canonical blocks: arming the tick PC changes no timing). A
   recording replays exactly only under the model that made it; the fork records the
@@ -89,4 +112,10 @@ BIOS folder, the base ini, the keep root and the fork's checkout are named in
 - When two runs differ, use the divergence finder before reading logs, and compare
   their configurations before the game.
 - Equal hashes are not equal machines: compare both cycle counts too. No memory watch,
-  v1 breakpoint or hardware-renderer GS read inside a run you compare.
+  v1 breakpoint or hardware-renderer GS read inside a run you compare (a GS reply with
+  `renderer_warning` is such a read).
+- `pcsx2_state_info {activity: true}` says what a stop is in the middle of (a disc read,
+  a movie, a card access); a state saved there restores exactly (measured on one game
+  and the BIOS). Not measured: a load soon after a card write, which upstream refuses.
+- A second thread needs its own connection (`Instance.new_client()`): `Instance.client()`
+  is one shared connection and waits for the other thread's `run`.

@@ -112,8 +112,11 @@ program and 146 s of one game
 per tick by its own scripts, so they need one new boot-rooted take that reaches the
 first take's start (and a converter the fork has not built) before they can be
 regenerated; the owner decided (2026-12-05) to regenerate the recordings on the general
-fork and not to chase small timing differences until then. *Settle early*: root the
-first kept recording at power-on; keep states only as accelerators.
+fork and not to chase small timing differences until then. *Settle early*: record
+boot-rooted from the first day (one chain from power-on, regenerated after every
+emulator update); keep states only as accelerators. The source project's own route was
+since measured identical across the two bases too (decomp `docs/PCSX2_FORK.md`), and the
+fork repeated its full cross-base test on engines 0.10.0 and 0.11.0.
 
 ### 1.9 Whether the emulator's closed loop is fully repeatable
 
@@ -218,7 +221,7 @@ is not.
   2.4); `docs/fanout/NEARMISS_CENSUS.md`; `docs/PCSX2_FORK.md` (status table);
   `docs/FULL_RUN_PLAN.md` (section 0; 8.9 for the regeneration decision); `.claude/skills/orchestrator/SKILL.md` (sections 3, 8);
   `git log`; first-line directive counts under `src/`
-- fork (documentation only, at 0.10.0): fork `agent/docs/DETERMINISM.md` ("Recordings across emulator versions"), fork `agent/docs/EXACTNESS.md`, fork `agent/docs/ROADMAP.md` (section 3)
+- fork (documentation only, at 0.11.0): fork `agent/docs/DETERMINISM.md` ("Recordings across emulator versions"), fork `agent/docs/EXACTNESS.md`, fork `agent/docs/ROADMAP.md` (section 3)
 - port repo: `README.md`; `CLAUDE.md`; `docs/FINISH_LINE.md` (sections 2-7);
   `docs/PERFORMANCE.md` (section 1); `git log`
 - project memory: the index; walls-are-usually-our-bugs, asm-bodies-decision,

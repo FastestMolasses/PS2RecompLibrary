@@ -2,8 +2,9 @@
 
 Use this when you plan a debugging emulator or another agent-driven tool for a new game and
 want the order to build things in, when someone proposes driving a stock emulator build
-instead of the fork, when a tool is about to grow game-specific names or personal paths, or
-before the fork is moved to a newer upstream emulator.
+instead of the fork, when a tool is about to grow game-specific names or personal paths,
+before the fork is moved to a newer upstream emulator, or when its build fails on a new
+machine.
 What the fork is and how to set it up: [debug_fork.md](debug_fork.md).
 
 ## 1. History lesson: stock PCSX2 2.6.3 + PINE, and why it was retired
@@ -137,6 +138,60 @@ For the next tool, from the first commit (**convention**):
   patched lines are rewritten: diff old base against new base for the script first.
 - Keep the old build folder and a branch at the old base **before** updating.
 
+## 5. Build notes (macOS on Apple Silicon)
+
+The fork's `agent/docs/BUILD.md` is the procedure for a fresh machine (prerequisites,
+clone, dependencies, the configure line, signing, a platform table that lists only what
+somebody built and ran). What follows is what cost us time, with the current names.
+
+- **x86_64 only, under Rosetta 2** (**tool**): upstream has no arm64 EE/IOP/VU
+  recompilers and its interpreters check breakpoints only in debug builds; the fork's
+  probes, ticks and memwatches live in the x86 recompilers. An arm64 build would lose
+  them. Apple keeps Rosetta 2 fully through macOS 27; plan for its end (an interpreter
+  with hooks, or hooks in an arm64 JIT). ARM forks of PCSX2 were evaluated and rejected
+  for this use (no breakpoint support in their JIT; float/VU/software-GS differences).
+- Everything builds natively on the arm64 host, cross-compiling x86_64 objects.
+  Dependencies through upstream's own CI script, wrapped by the fork's
+  `agent/scripts/build_deps_macos_x64.sh`: about 21 min, 166 MiB of source downloads
+  (**measured**, source project). The emulator: about 3.5 min for a clean build with 4
+  jobs (fork `BUILD.md`, the release tree); the source project measured 2.2 min clean
+  and about 50 s after a server change. Build output: `build-x64/pcsx2-qt/PCSX2.app`,
+  which the launcher finds by itself; anywhere else, set `PCSX2_AGENT_APP`.
+- **Metal Toolchain pitfall**: recent Xcode ships the Metal shader compiler as a
+  separate download (`xcodebuild -downloadComponent MetalToolchain`, about 840 MB).
+  Without it every `.metal` file fails ("missing Metal Toolchain"). An Xcode update can
+  uninstall it; check with `xcodebuild -showComponent MetalToolchain`. The fork has a
+  configure switch to skip Metal shaders (`-DPCSX2_AGENT_SKIP_METAL_SHADERS=ON`:
+  presentation then goes through Vulkan/MoltenVK, the Metal renderer cannot start); the
+  software renderer's output does not depend on the presentation device.
+- **Dependency script pitfalls**: a broken tool earlier in `PATH` failed a dependency's
+  fetch step (use a clean PATH); a newer Xcode refused an old deployment target that
+  one dependency sets in its own project (override on that dependency's command line
+  only). Each cost a failed 4-minute attempt. The fork's wrapper script now applies
+  both workarounds and prints its diff against upstream's script.
+- **After an Xcode update** every precompiled-header user can fail ("PCH file built
+  from a different branch"): delete the `.pch` files under the build folder and build
+  again (fork `BUILD.md`).
+- **Signing**: the build signs the bundle ad hoc unless `PCSX2_AGENT_SIGN_IDENTITY`
+  names a certificate. An ad-hoc app gets a new identity on every rebuild, so macOS asks
+  again before it may open files under `~/Documents`, and a hidden app blocks on that
+  prompt. Fixes: keep scratch and inputs outside `~/Documents` (the launcher refuses
+  scratch there and clones a disc image, state file or ELF that lives there), and sign
+  with one stable self-signed local identity so one permission grant survives rebuilds.
+  Never re-sign or relink while an emulator from that bundle runs. Source-project
+  observation: the deploy step could leave the app unsigned when the repository sat in a
+  cloud-synced folder (extended attributes were re-added within seconds).
+- **Unknown command-line flags make the Qt host show a modal error box** (a hidden app
+  then hangs). Instance options travel as environment variables: an older binary
+  ignores an unknown variable.
+- The app's version string is fixed at configure time; identify a build by the
+  server's own version reply (`hello.server_version`, and `hello.server` =
+  `pcsx2-agentdebug`).
+- A registered bridge loads its tools in *new* agent sessions only.
+- **Linux and Windows**: nobody has *run* the emulator with this layer on either; CI
+  builds it on both and passes the emulator-free tests on all three systems ([debug_fork.md](debug_fork.md) section 12
+  has the table; [`../../PLATFORMS.md`](../../PLATFORMS.md)).
+
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md`, `docs/PCSX2_TESTING.md`, `docs/PIPELINE_PERF.md` (sections 1 to 3, 8)
@@ -144,4 +199,4 @@ For the next tool, from the first commit (**convention**):
 - `<port>/docs/PCSX2_2_8_LEARNINGS.md`
 - project memory: `pcsx2-fork-debug-tool`, `pcsx2-original-capture`
 - the coordinator's brief for the generalization (2026-12-05): the cost in section 3
-- fork (documentation only, at `86b653378`): fork `agent/docs/UPSTREAM_SYNC.md` ("Bases so far", "What survives an upstream update, measured")
+- fork (documentation only, at `484716df6`): fork `agent/docs/UPSTREAM_SYNC.md` ("Bases so far", "What survives an upstream update, measured"), fork `agent/docs/BUILD.md` (section 5)

@@ -5,7 +5,11 @@ Origin: <decomp>/tools/pcsx2_session.py @ edcd99d9
 Status: needs-config (untested on a second game); adapted to the general fork's client
         23474dc19 (version 0.8.0: keep root, instance root from the client, profile
         check, timing model, busy/gone) and, for the configuration fingerprint only,
-        to 86b653378 (version 0.10.0); not run against an emulator since
+        to 86b653378 (version 0.10.0).  Run against the emulator at 484716df6 (0.11.0)
+        BIOS-only (test_pcsx2_session_fork.py --bios: launch, run lock, keep root,
+        hello, fingerprint, vsync runs, PINE, an input log and its replay, close); not
+        run with a game since the adaptation (step(), snapshot(), the profile check
+        against a disc)
 Adapt:  fill [emulator] in ps2project.toml (the fork paths, bios_dir, profile; see
         README.md "Config keys") and write the game's profile file (the fork's
         agent/docs/PROFILES.md).  The debugging fork's own Python package `pcsx2dbg`
@@ -23,6 +27,8 @@ Two backends share one API (step, pad, read, write, snapshot, frames_stepped):
     the fork's `pcsx2dbg` launcher: hidden, on scratch data, under the run
     lock, with a lease.  A frame step is one `run {until: {ticks: 1}}` (or one
     `step_ticks` transaction) with the fork's "tick PC" at the main-loop top.
+    `ForkSession(None, bios_only=True)` boots the BIOS alone (no game, ISO or
+    profile needed; run_vsyncs() instead of step()): the smallest live check.
     Files (fork 0.7.0+): the emulator's data folder with the BIOS copies is
     disposable scratch, removed by the fork's launcher at shutdown; what the
     emulator writes on request lands in the instance's write root under the
@@ -1614,7 +1620,7 @@ class ForkSession(OriginalSession):
                  mtvu: bool | None = None, label: str | None = None, step_ticks: bool | None = None,
                  upstream_blocks: bool | None = None, keep_base: Path | None = None,
                  probe_blocks: str | None = None, allow_profile_mismatch: bool = False,
-                 **_ignored):
+                 bios_only: bool = False, **_ignored):
         """app / iso / renderer / lock: None (lock: FROM_CONFIG) = the project config's
         value ([emulator] fork_app, iso, run_lock; renderer 13 = software, or env
         PS2_PCSX2_FORK_RENDERER); lock=None = take no run lock (a lane whose parent
@@ -1631,6 +1637,10 @@ class ForkSession(OriginalSession):
         allow_profile_mismatch: keep an instance whose running game is not the profile's
         (another pressing of the same program whose addresses are known to be equal).
         state None = a cold boot of the disc (fixed RTC `rtc`, so boots repeat).
+        bios_only: boot the BIOS with no disc (state must be None).  Needs no game, no
+        ISO and no profile: no tick PC is set and nothing is aligned, so step() does not
+        apply; advance with run_vsyncs().  It is the smallest live check of an install
+        (test_pcsx2_session_fork.py --bios) and of the configuration a project runs under.
         A state load starts paused ([UI] StartPaused), so nothing runs between
         the load and the first request.  align False = stay exactly on the loaded
         state (no first step); True = one `run {ticks: 1}` to the main-loop top
@@ -1681,8 +1691,12 @@ class ForkSession(OriginalSession):
         self.state = Path(state).resolve() if state is not None else None
         if self.state is not None and not self.state.exists():
             raise FileNotFoundError(self.state)
+        self.bios_only = bool(bios_only)
+        if self.bios_only and self.state is not None:
+            raise ValueError("bios_only: a BIOS boot loads no state (state must be None)")
         self.rtc = rtc
-        self.app, self.iso = Path(app or CFG.FORK_APP), Path(iso or CFG.DEFAULT_ISO)
+        self.app = Path(app or CFG.FORK_APP)
+        self.iso = None if self.bios_only else Path(iso or CFG.DEFAULT_ISO)
         self.renderer = int(_env("FORK_RENDERER", "13")) if renderer is None else renderer
         lock = CFG.RUN_LOCK if lock is FROM_CONFIG else lock
         self.emulator = self.app / "Contents/MacOS/PCSX2"
@@ -1771,7 +1785,8 @@ class ForkSession(OriginalSession):
         # leaves the EE in the kernel: "Failed to read ELF"); a state load gets
         # -elf and starts paused, so nothing runs before the first request.
         cfg = LaunchConfig(app=self.app, bios_dir=CFG.BIOS_DIR, ini=CFG.FORK_INI,
-                           iso=self.iso, elf=CFG.ELF if self.state else None,
+                           iso=self.iso, bios_only=getattr(self, "bios_only", False),
+                           elf=CFG.ELF if self.state else None,
                            mtvu=getattr(self, "mtvu", None), upstream_blocks=self.upstream_blocks,
                            statefile=self.state, renderer=self.renderer, unlimited=True,
                            lease_s=self.lease_s, rtc=None if self.state else self.rtc,
@@ -1804,7 +1819,9 @@ class ForkSession(OriginalSession):
         self.load_state_info = c.call("state")
         c.call("halt")
         self.debug.call({"cmd": "pad_set", "clear": True})
-        c.call("set_tick_pc", pc=CFG.LOOP_TOP)
+        bios_only = getattr(self, "bios_only", False)
+        if not bios_only:                                   # a BIOS boot has no game loop to tick on
+            c.call("set_tick_pc", pc=CFG.LOOP_TOP)
         deadline = time.monotonic() + self.ready_timeout
         while True:
             try:
@@ -1822,7 +1839,7 @@ class ForkSession(OriginalSession):
              "game": self._game_id(), "versions": self.versions, "profile_check": self.profile_check,
              "root": str(self.root), "keep_dir": str(self.keep_dir)}, indent=1) + "\n", encoding="utf-8")
         self._ee_cycle = c.call("state").get("ee_cycle")
-        if self.align:
+        if self.align and not bios_only:
             self._run_tick()
         return self
 
@@ -1886,7 +1903,8 @@ class ForkSession(OriginalSession):
     def make_pine(self) -> Pine:
         """PINE for memory reads (60 s: a fork read under heavy host load took over 5 s once);
         with step_ticks the repeated reads are prefetched at each stop."""
-        cls = PrefetchPine if self.step_ticks else Pine
+        # the prefetch plan is built around the game's loop counter: a BIOS boot has none
+        cls = PrefetchPine if self.step_ticks and not getattr(self, "bios_only", False) else Pine
         return cls(self._inst.pine_socket, timeout=60.0)
 
     def _vm_mutated(self, cmd: str | None = None) -> None:
@@ -1952,6 +1970,19 @@ class ForkSession(OriginalSession):
         executed = stop.get("ee_cycle") != self._ee_cycle
         self._ee_cycle = stop.get("ee_cycle")
         stop["executed"] = executed
+        return stop
+
+    def run_vsyncs(self, vsyncs: int, timeout: float | None = None) -> dict:
+        """Run `vsyncs` vsyncs and return the stop ({reason, vsync, ee_cycle, iop_cycle,
+        ...}).  For stretches with no tick (a BIOS boot, a movie or a load that runs
+        inside one main-loop pass); frames of the game are step().  A stop for any other
+        reason than the vsync count is a host failure, never a game answer."""
+        timeout = timeout or max(self.boundary_timeout, 30.0)
+        r = self._client.call("run", until={"vsyncs": int(vsyncs)}, timeout_s=timeout, timeout=timeout + 60)
+        stop = r.get("stop", {})
+        if stop.get("reason") != "vsync":
+            raise TransportError(f"run of {vsyncs} vsyncs ended early: {stop}")
+        self._ee_cycle = stop.get("ee_cycle")
         return stop
 
     def _resume_to_boundary(self, timeout: float | None = None) -> None:

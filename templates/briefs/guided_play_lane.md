@@ -4,6 +4,7 @@ Use when: the agent's own run of the game is being recorded, stretch by stretch.
 Model tier: strong for scouting and new beats; mid for recording a stretch that is already scouted and registered (measured ~110k tokens vs 270k+).
 Fill every <PLACEHOLDER>, delete this comment, keep the whole brief under ~1,500 words.
 Get the user's run rules first (independence from their takes, completion goals, story scenes, where it ends, what is kept).
+A new project keeps the run as a boot-rooted recording (one chain from power-on, the fork's own recorder: knowledge/emulator/ai_guided_play.md, top); `<TAKE COMMAND>` and `<VERIFY>` stand for the project's recorder, and a state-rooted chain (the first project's) is named as such in "State".
 How to write briefs and why each part exists: knowledge/agents/lane_briefs.md.
 -->
 
@@ -18,8 +19,8 @@ verified exact, with its timeline entries.
 ## State
 - Decomp `<hash>`, port `<hash>` (main). Last verified: <reference counts / gate result>.
 - Other lanes running now: <NAME: what, which files>. Do not touch their files.
-- Kept chain: `build/guided_play/` through `<gNN>` (vitals at its end: <health, resources,
-  inventory>). The run lock is <free / held by ...>.
+- Kept chain: `<CHAIN FOLDER>` (<boot-rooted | state-rooted>) through `<gNN>` (vitals at
+  its end: <health, resources, inventory>). The run lock is <free / held by ...>.
 - Scouted already: <beats registered in the segments file; waits found; open blockers>.
 
 ## Read first

@@ -20,7 +20,7 @@ imitate it (the port), and measure progress against the whole game from the firs
 | NEARMISS mechanism, integrator, wave scripts | fully | `../decomp/`, `../../tools/match` | third-party tools (m2c, permuter, objdiff) are fetched, not copied |
 | Overlay / run-time module build | method; the container format is per game | `../../tools/overlay` | Extermination's overlay header is one studio's format |
 | Original-instruction oracle, EE interpreter, float model | fully | `../../tools/oracle`, `../../tools/eefloat`, `../ps2/` | hooks and captured-RAM layout are per game |
-| Debugging emulator fork, session tools, recording and replay | fully | `../emulator/`, `../../tools/emulator` | needs the game's profile file (main-loop top, loop counter, pad word and latency, RNG state: the fork's `profile discover` drafts it, then check each value), the user's BIOS folder, one emulator configuration (the fork's reference configuration unless the game needs otherwise; its fingerprint stored with every capture) and a durable keep root for recordings; prove the install first with the fork's own tests on its generated test program (no game needed); root the first kept recording at power-on so an emulator update can regenerate the states. Our drivers follow the fork's client at 0.8.0 (plus the 0.10.0 configuration fingerprint), still record state-rooted takes, and were not run against an emulator since that adaptation |
+| Debugging emulator fork, session tools, recording and replay | fully | `../emulator/`, `../../tools/emulator` | needs the game's profile file (main-loop top, loop counter, pad word and latency, RNG state: the fork's `profile discover` drafts it, then check every value by hand), the user's BIOS folder, one emulator configuration (the fork's reference configuration unless the game needs otherwise; its fingerprint stored with every capture) and a durable keep root for recordings; prove the install first with the fork's own tests on its generated test program (no game needed); record from power-on with the fork's own boot-rooted recording from the first day and regenerate the chain after every emulator update (a replay from boot is long; states along it are accelerators). Our session driver follows the fork's client at 0.8.0 (plus the 0.10.0 configuration fingerprint) and ran against the 0.11.0 emulator on a BIOS boot only; our recorders make state-rooted takes (the first project's legacy path) and were not run since that adaptation |
 | Exact GS rasterizer, conformance harness, backends, audio output | fully | `../../runtime`, `../../tools/gs` | exact speed work was only started on one machine class |
 | VU1 / VIF / GIF / SPU2 / IOP / card / pad behaviour notes | as hardware/SDK facts | `../ps2/` | which microcode programs and drivers a game ships is per game |
 | Port method (frame machine first, canonical storage, fail-stop, profiles) | fully | `../recomp/` | the code that binds a game's owners is per game |
@@ -113,15 +113,18 @@ percentage of compiled units.
 ### Phase 2. The original as a scriptable reference (week 1, parallel)
 
 - **Do.** Configure the debugging emulator for the game: draft the profile with the
-  fork's `profile discover` and check each value (the main-loop top, the frame counter,
-  the pad block, the RNG state); settle the emulator configuration captures run under;
-  make base save states at the loop top with a known field phase; start recording, the
-  first kept recording rooted at power-on. Get the user to record a continuous play of the
-  first hour as soon as the recorder replays exactly. Run coverage probes over every
+  fork's `profile discover` and check every value by hand (the main-loop top, the frame
+  counter, the pad block, the RNG state: the draft's counters and pad word are leads);
+  settle the emulator configuration captures run under; start the project's one
+  boot-rooted recording at power-on (the fork's recorder; states at the loop top with a
+  known field phase are saved along it as accelerators). Get the user to record a
+  continuous play of the first hour as soon as a take of that chain regenerates
+  identically. Run coverage probes over every
   take: the executed-function list is the matching priority list and the port's first
   census.
 - **Copy.** `../emulator/`, `../../tools/emulator`, the capture skill in `../../.claude/skills`.
-- **Exit gate.** A take of the first area replays exactly twice (also under host load);
+- **Exit gate.** The boot-rooted chain through the first area regenerates `identical`
+  twice (also under host load);
   each take carries inputs, RNG state, clock, card and I/O timing; a RAM snapshot set
   exists for the oracle; the per-frame call order of the main loop is measured.
 - **Why now.** Sink 4: this arrived on day 141 and everything before it was re-recorded.

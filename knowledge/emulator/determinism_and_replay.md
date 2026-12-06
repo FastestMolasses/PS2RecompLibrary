@@ -7,13 +7,51 @@ exactness is proven, and every way it broke.
 
 Related: [debug_fork.md](debug_fork.md) (the features), [exactness.md](exactness.md)
 (what a comparison can see, observer effects, the configuration), [capture_recipes.md](capture_recipes.md),
-[human_takes.md](human_takes.md), [ai_guided_play.md](ai_guided_play.md). Tools:
-`../../tools/emulator/record_original_play.py`, `record_guided_run.py`,
-`port_side_reference/`.
+[human_takes.md](human_takes.md), [ai_guided_play.md](ai_guided_play.md). Tools: the
+fork's `pcsx2dbg.recording` (new projects); `../../tools/emulator/record_original_play.py`,
+`record_guided_run.py`, `port_side_reference/` (the first project's state-rooted path).
 
 Claim kinds: **tool** = emulator behaviour (PCSX2 v2.9.x fork, x86 recompilers; the
-fork's docs at version 0.10.0), **measured** = from the source project's receipts or,
+fork's docs at version 0.11.0), **measured** = from the source project's receipts or,
 where it says so, from the fork's own tests, **convention** = our rule.
+
+## 0. A new project records from power-on (read this first)
+
+**Convention, from the first day.** A new project records with the fork's own
+**boot-rooted recording** (module `pcsx2dbg.recording`; MCP `pcsx2_launch
+{boot_recording: true}` and the `record_*` actions of `pcsx2_capture`; the fork's
+`RECIPES.md` section 15 is the procedure, `FORMATS.md` section 9 the format), not with
+this library's recorders:
+
+- **One chain from power-on.** The first take starts at power-on (fixed clock, the
+  instance created paused, memory cards given at launch); each later take starts where
+  the one before ended. Every kept take is then reachable from boot by recorded inputs
+  alone, and states along the chain are accelerators, never roots.
+- **The reference configuration, its fingerprint recorded** (the recording stores it at
+  power-on and at the end: [exactness.md](exactness.md) section 4), the profile's tick
+  PC armed from power-on, no memory written from outside.
+- **The words the port will compare go in the profile's `memory`** (position, RNG state,
+  clocks, area bytes): the recording's per-tick table holds exactly the profile's words.
+- **Regenerate the chain after every emulator update**, with the old build as the
+  control, before anything is cited from the new build (section 14).
+
+Why: a recording rooted at a save state dies with the emulator version that saved the
+state; chains rooted at power-on were measured identical across an upstream update
+(section 14).
+
+The cost, stated plainly: **a chain from boot is long to replay.** Regenerating or
+proving it replays everything before the stretch you care about (free running reaches
+about 4.6 times real time on light scenes, **measured**: a three-hour chain is most of
+an hour), and a difference early in the chain puts everything after it in question.
+Daily work does not pay that: probes, searches and the next take start from the nearest
+state on the build that saved it. Only an emulator update, or proof for a new build,
+pays the whole replay.
+
+**Sections 2 to 11 describe the first project's state-rooted takes** (this library's
+recorders): the legacy path, kept for reference and for a project that already has such
+takes. Their lessons hold for any recording (what a replay depends on, the shift,
+verify-exact, take boundaries, cards, one continuous chain, how a port consumes a
+recording); their file layout and tools are not what a new project starts with.
 
 ## 1. The model in one paragraph (tool)
 
@@ -26,9 +64,12 @@ nothing reading the host clock. Stops are exact at vsync boundaries and at block
 a stop probe makes its PC a block start, which at a branch target (a loop top, a
 function entry) changes nothing else since fork 0.8.0.
 
-## 2. What a take is
+## 2. What a take is (the first project's state-rooted format)
 
-A take is a folder holding one stretch of play and the proof that it replays:
+A take is a folder holding one stretch of play and the proof that it replays. A
+boot-rooted recording's take holds the same kinds of evidence under other names (the
+fork's `FORMATS.md` section 9: inputs of every slot, a per-tick table, per-vsync cycle
+counts and hashes, states as accelerators); this is the layout of the library's recorders:
 
 | File | Content |
 |---|---|
@@ -291,10 +332,12 @@ Port-side method: [../recomp/fidelity_method.md](../recomp/fidelity_method.md),
 - [ ] The fork's game tests pass on its test program, then on this game with this
       profile and a gameplay state, `test_exactness.py` among them
       ([debug_fork.md](debug_fork.md) section 12).
-- [ ] The first kept recording is **rooted at power-on** (section 14), so that an
-      emulator update can regenerate every later state.
+- [ ] Recording is **boot-rooted from the first take** (section 0): one chain from
+      power-on through the fork's `pcsx2dbg.recording`, every kept take reachable from
+      boot, regenerated once on the same build as the first proof (`identical`).
 - [ ] A durable keep root named (`[emulator] keep_root`).
-- [ ] Probe: 2 minutes of scripted pad from the title replays exact; shift recorded.
+- [ ] State-rooted recorders only: a probe (2 minutes of scripted pad from the title)
+      replays exact; shift recorded.
 - [ ] Hidden vs visible: byte-equal input logs and end hashes for one segment.
 - [ ] Row layout includes RNG state and clocks; movie flag per vsync.
 - [ ] Formatted card per chain; re-seat available.
@@ -430,25 +473,33 @@ the same model, the BIOS with two controllers (800 vsyncs), the fork's test prog
 (1,199 vsyncs) and one commercial game's first 146 s (8,749 vsyncs: cold boot, menus,
 3D play with stick and button input) were **identical** at every vsync and tick, and
 every state was saved again by the new build. Four save-version bumps and 134 upstream
-emulator commits lay between the two bases. It is evidence for those three programs in
+emulator commits lay between the two bases. The full test was repeated on engines 0.10.0
+and 0.11.0 (18/18 checks: the control on the old build, the vsync alignment and the tick
+alignment each `identical`; the game as two takes, 8,197 ticks; the control that must
+differ, another timing model, does). The source project measured the same on its own
+route. It is evidence for those three programs in
 those windows, not a proof for another game or a later part of that one. This refines
 the earlier statement that an input recording from a cold boot "is not guaranteed" to
 replay across an upstream update: still not guaranteed, but it can now be measured, and
 on this evidence it is likely.
 
-Rules for a project (**convention**):
+Rules for a project (**convention**; the short form is section 0):
 
-- **Root the first kept recording at power-on** and keep states only as accelerators.
+- **Record boot-rooted from the first day** and keep states only as accelerators.
   Give memory cards at launch so their images travel with the recording; record with a
   fixed set of stop probes (the profile's tick PC armed from power-on); write no memory
   from outside during a recording (the take is marked, and inputs alone do not
   reproduce it).
+- **A state saved in the middle of a load, a movie or a card access is as good as one
+  saved at a quiet stop** (**measured**, 0.11.0, one game and the BIOS:
+  [exactness.md](exactness.md) section 3), so accelerator states may be saved wherever
+  the route needs them. Not measured: a state within 300 vsyncs after a card **write**.
 - **Before an emulator update**, record reference recordings on the current base; after
   it, regenerate them with the old build as the control (the fork's `UPSTREAM_SYNC.md`
   steps 1 and 7). Controls that are not identical mean the set-up is at fault (another
   BIOS or NVRAM file, another ini), not the update.
 - **A project whose takes are state-rooted with pads sent per tick by its own scripts**
-  (the source project's chain, and the library's recorders as they stand) has no boot
+  (the source project's chain: what the library's recorders make) has no boot
   prefix and no input log from power-on. To carry it across an update: record one new
   boot-rooted take on the old build that reaches the first take's start and check it
   against that take's recorded words, then regenerate the chain on the new build; a
@@ -460,7 +511,7 @@ Rules for a project (**convention**):
 
 ## Sources
 
-- fork (general fork, branch `agent-debug`, at version 0.10.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/RECIPES.md` (sections 6 and 15), fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"), fork `agent/docs/EXACTNESS.md`
+- fork (general fork, branch `agent-debug`, at version 0.11.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/RECIPES.md` (sections 6 and 15), fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"), fork `agent/docs/EXACTNESS.md` ("Awkward moments, measured"), fork `agent/docs/PERFORMANCE.md`
 - `<decomp>/docs/PCSX2_FORK.md` (step_ticks, card re-seat, restore-then-run, a person's play), `docs/FULL_RUN_PLAN.md` sections 0, 7, 8, 9, 10, 38, `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8
 - `<port>/docs/IOP_STREAM.md` ("Guided takes"), `docs/RAND_ORDER.md`, `CLAUDE.md`
 - `<decomp>/tools/record_original_play.py`, `tools/record_guided_run.py`; `<port>/tools/watch_takes.py`, `tools/guided_chain.py`

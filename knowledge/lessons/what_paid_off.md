@@ -388,6 +388,18 @@ armed, stepped against stepped), compared a digest that could not see the differ
 had no failing control, and ran under one configuration. A green suite proved that runs
 agreed with each other, not that they agreed with the unobserved machine.
 
+**The audit had blind spots of its own, and a second pass found them** (the fork's
+0.11.0 follow-up; the ledger grew to 111 claims). Its whole-state comparison had only
+ever run inside one process, so it never saw that a state file held host addresses and
+differed between processes while the machines were equal; and its "second client" was
+the first client's connection, so one finding (a blocking run does not answer a second
+connection) was the test's own lock, and three rows claimed more than was run. Both fell
+to the same two steps applied to the audit itself: vary what the instrument held
+constant (the process), and give the instrument a control (the second connection must be
+shown to be one: its poll count during a blocking run must be above zero). The pass also
+measured the audit's first open items, saves at awkward moments, on a route from
+power-on: an "untested" row is a work list, not a caveat to live with.
+
 **For a port.** The same audit applies to "matches the original": inventory the claims
 in the fidelity list, name what each test compares and over which ticks, add a control
 that must fail (perturb the translation), compare whole state where a per-tick row
@@ -419,5 +431,5 @@ fidelity entry that said "picture: not compared".
   `.claude/skills/orchestrator/SKILL.md`
 - port repo: `git log` subjects and file-add dates; `docs/SCENE_COORDINATOR_DESIGN.md`
   (section 10); `docs/FINISH_LINE.md` (section 1); `docs/PERFORMANCE.md` (section 1)
-- fork `agent/docs/TESTS.md` ("The test program", "Reference results"), fork `agent/docs/DETERMINISM.md` ("Whole probe blocks"), fork `agent/docs/CHANGELOG.md` (0.7.0, 0.8.0, 0.10.0), fork `agent/docs/EXACTNESS.md` (the instruments, the defects, the inventory as found and its "Holes noticed"); this library's `PLATFORMS.md`
+- fork `agent/docs/TESTS.md` ("The test program", "Reference results"), fork `agent/docs/DETERMINISM.md` ("Whole probe blocks"), fork `agent/docs/CHANGELOG.md` (0.7.0, 0.8.0, 0.10.0, 0.11.0), fork `agent/docs/EXACTNESS.md` (the instruments, the defects of the audit and of the follow-up, the inventory as found and its "Holes noticed"); this library's `PLATFORMS.md`
 - project memory: the files named in the tags

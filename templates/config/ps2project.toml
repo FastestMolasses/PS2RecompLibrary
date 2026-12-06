@@ -72,7 +72,10 @@ image         = ""                  # REQUIRED: Linux image with qemu-user + wib
 # BIOS and disc are. What the fork must know about the GAME (the tick PC, the loop counter,
 # the pad word) lives in the game's PROFILE, a small JSON file the fork's own tools read
 # too: config/pcsx2-agent-profile.json, schema pcsx2-agent-profile/1. Measure its values
-# on day one (the fork's agent/docs/PROFILES.md; knowledge/emulator/capture_recipes.md).
+# on day one: draft them with the fork's `profile discover`, then check every value by
+# hand (the fork's agent/docs/PROFILES.md; knowledge/emulator/debug_fork.md section 5.3).
+# Record from power-on with the fork's boot-rooted recording from the first day
+# (knowledge/emulator/determinism_and_replay.md section 0).
 # The fork compares the profile's `serial` (and optional `crc`) with the running disc and
 # refuses a profile for another game; the profile's optional `timing.probe_blocks` pins the
 # timing model older recordings were made under (a new project leaves it out).

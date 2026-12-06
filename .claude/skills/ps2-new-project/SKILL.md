@@ -38,13 +38,22 @@ estimate is `knowledge/lessons/next_project_plan.md`.
    to clone and build (https://github.com/FastestMolasses/pcsx2-agent, branch
    `agent-debug`); the step table with exact pointers into the fork's own docs is in
    `START_HERE.md` ("The emulator"), the detail in `knowledge/emulator/debug_fork.md`
-   sections 5, 6 and 12. The BIOS dump and agreeing to a long build are the user's.
+   sections 5 and 12 (build pitfalls: `fork_history_lessons.md` section 5). The BIOS
+   dump and agreeing to a long build are the user's.
    After the build, the first thing to run is the fork's own test suite with no game:
    its game tests run on a test program the fork generates (a BIOS is still required)
-   and prove exact stepping, save/load and replay on this machine. Then fill the
-   profile's `serial` and `crc` from the first launch reply (the fork refuses a profile
-   for another disc) and leave `timing` and `[emulator] blocks` out (a new project has
-   no older recordings to stay compatible with).
+   and prove exact stepping, save/load and replay on this machine; then the library's
+   driver on a BIOS boot (`tools/emulator/test_pcsx2_session_fork.py --bios`). Draft the
+   profile with the fork's `profile discover` and **check every value by hand** (the
+   draft's tick PC is usually right; its counters and pad word are leads: the fork's
+   `agent/docs/PROFILES.md`). Fill the profile's `serial` and `crc` from the first launch
+   reply (the fork refuses a profile for another disc) and leave `timing` and
+   `[emulator] blocks` out (a new project has no older recordings to stay compatible
+   with). **Record from power-on from the first day** with the fork's boot-rooted
+   recording (one chain, the reference configuration, every kept take reachable from
+   boot, regenerated after every emulator update); the library's own recorders make
+   state-rooted takes and are the first project's legacy path
+   (`knowledge/emulator/determinism_and_replay.md` section 0).
 3. **Pin the target** from the user's own disc (the user puts their image at
    `iso/game.iso`; you cannot do that step). In the decomp repository:
    ```bash
@@ -62,7 +71,7 @@ estimate is `knowledge/lessons/next_project_plan.md`.
    pre-commit scan, nothing disc-derived tracked. `knowledge/agents/legal_and_safety_rules.md`.
 5. **Week one, four lanes in parallel** (table in `START_HERE.md` section 2): the
    pipeline to a byte-identical clean build plus its audit; the original as a scriptable
-   reference with a first continuous recording; the oracle; the first asset container
+   reference with a first continuous recording rooted at power-on; the oracle; the first asset container
    with its inverse. The port's platform shell and exact GS model may start; game
    behaviour in the port waits for the first three gates.
 6. **Then** matching in executed order with near-misses from the first wave, the port

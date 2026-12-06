@@ -12,6 +12,13 @@ How to write briefs and why each part exists: knowledge/agents/lane_briefs.md.
 **Goal:** <ONE LINE: record <WHAT> on the original so that <WHICH QUESTION / PORT ROWS>
 can be decided>.
 **The user's instruction:** "<QUOTE>"
+**How this project records:** everything kept as a recording is a take of the project's
+boot-rooted chain `<CHAIN FOLDER>`: made with the fork's own recording from power-on
+(the fork's `agent/docs/RECIPES.md` section 15), under the reference configuration with
+its fingerprint recorded, reachable from boot by recorded inputs alone, and regenerated
+after every emulator update. A capture (table, probe, picture, sound) starts from a state
+on that chain. <LEGACY, only if the project has them: its state-rooted takes, where they
+are, and how each is proven after an emulator update>.
 
 ## State
 - Decomp `<hash>`, port `<hash>` (main). Last verified: <reference counts / gate result>.
@@ -51,8 +58,10 @@ can be decided>.
 - Setting changes are scoped to this job and restored byte for byte (hash the config
   before and after): pixels need the software renderer; audio capture needs <SETTING>.
 - Scripted sessions run with the pad unbound from the host's keyboard/controller.
-- Record the emulator version and timing model with every recording (the drivers write
-  `timing` into the take's metadata) and replay under the model that made it.
+- Every recording carries the emulator version, the timing model and the configuration
+  fingerprint (a boot-rooted recording stores them itself) and is replayed under the
+  model that made it. A state alone, with no recorded inputs leading to it from
+  power-on, is not something to keep.
 - You may read the fork's `agent/` folder (docs and the Python client). You do not read
   the emulator's source in this lane (firewall).
 - The fork compares the profile's `serial` and `crc` with the running disc and refuses
@@ -65,7 +74,9 @@ can be decided>.
 2. Record: <per-tick table / frame fields / sound exchange / route beats>. Prefer played
    input over constructed state; a constructed start is labelled as constructed with
    every changed byte cited.
-3. Verify the recording replays exactly (`<VERIFY COMMAND>`), on the same renderer.
+3. Verify the recording replays exactly (`<VERIFY COMMAND>`; for a take of the
+   boot-rooted chain: `regenerate` on the same build reports `identical`), on the same
+   renderer.
 4. Compare with the port where a port tool exists (`<COMPARE COMMAND>`) and report the
    first difference; do not fix the port in this lane.
 

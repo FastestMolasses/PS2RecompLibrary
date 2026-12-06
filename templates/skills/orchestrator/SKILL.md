@@ -115,10 +115,11 @@ git worktree remove --force <ABSOLUTE PATH> && git branch -d <lane>
   recordings under the keep root (`[emulator] keep_root`), which no tool deletes: never
   `rm` under its scratch or keep folders by hand (the fork's `sessions clean`), take an
   instance's write root from the client, and read a *busy* or *gone* emulator as a host
-  condition, never as the game's answer. Every take records its timing model and is
-  replayed under it. Firewall: an agent that reads the emulator fork's source
-  never writes port code or decomp src/ (its `agent/` folder, docs and client, is MIT
-  and may be read).
+  condition, never as the game's answer. Recordings are boot-rooted (one chain from
+  power-on with the fork's own recording, regenerated after every emulator update);
+  every take records its timing model and is replayed under it. Firewall: an agent that
+  reads the emulator fork's source never writes port code or decomp src/ (its `agent/`
+  folder, docs and client, is MIT and may be read).
 - Never delete recordings: <RECORDING FOLDERS, BOTH REPOS>. Deletions: absolute literal
   paths only, never wildcards or unguarded variables (use `tools/agents/safe_remove.py`).
   Scratch in build/<task>/.

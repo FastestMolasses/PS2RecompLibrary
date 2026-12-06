@@ -108,7 +108,7 @@ def check_machine(r: Report) -> None:
         ok = subprocess.run(["arch", "-x86_64", "/usr/bin/true"], capture_output=True).returncode == 0
         r.add("ok" if ok else "miss", "Rosetta 2", "B",
               "x86_64 programs run" if ok else "not installed: the emulator fork is an x86_64 build",
-              "knowledge/emulator/debug_fork.md section 6")
+              "knowledge/emulator/fork_history_lessons.md section 5")
 
 
 def load_project(folder: Path) -> tuple[Path, dict] | None:
@@ -122,7 +122,9 @@ def load_project(folder: Path) -> tuple[Path, dict] | None:
 
 def check_emulator(r: Report, root: Path | None, emu: dict) -> None:
     raw = os.environ.get("PS2_PCSX2_FORK_REPO") or emu.get("fork_repo") or ""
-    doc = "knowledge/emulator/debug_fork.md sections 6 and 12; the fork's agent/docs/BUILD.md"
+    doc = ("knowledge/emulator/debug_fork.md section 12, knowledge/emulator/fork_history_lessons.md "
+           "section 5; "
+           "the fork's agent/docs/BUILD.md")
     if not raw:
         r.add("miss", "emulator fork checkout", "B",
               "not configured: clone the fork (URL in the library's sync_state.toml, branch "
@@ -201,7 +203,7 @@ def check_project(r: Report, folder: Path) -> None:
             draft = False
         if not filled:
             detail = (f"{tidy(profile)} still holds <PLACEHOLDER> addresses: draft them with the fork's "
-                      "`profile discover`, then check each one")
+                      "`profile discover`, then check every value by hand (its counters and pad word are leads)")
         elif draft:
             detail = (f"{tidy(profile)} is still a draft from the fork's `profile discover`: check the tick PC in "
                       "every mode, the counters, the pad word and its latency against the evidence file, then "
@@ -209,7 +211,7 @@ def check_project(r: Report, folder: Path) -> None:
         else:
             detail = tidy(profile)
         r.add("ok" if filled and not draft else "miss", "emulator profile", "B", detail,
-              "knowledge/emulator/debug_fork.md section 5; the fork's agent/docs/PROFILES.md")
+              "knowledge/emulator/debug_fork.md section 5.3; the fork's agent/docs/PROFILES.md")
     keep = os.environ.get("PCSX2_AGENT_KEEP") or emu.get("keep_root") or ""
     r.add("ok" if keep else "warn", "emulator keep root", "B",
           tidy(Path(os.path.expanduser(keep))) if keep else "not set: recordings, states and input logs go under the temp folder, which the "

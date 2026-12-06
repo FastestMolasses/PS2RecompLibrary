@@ -4,7 +4,7 @@ Use this when any script or agent starts the original game in the emulator, espe
 when several agents share one machine with the user. These rules exist because each was
 broken once. They are encoded in `../../tools/emulator/pcsx2_session.py` and in the
 fork's launcher; paste the short block of section 10 into every brief that touches the
-emulator. Facts marked **tool** are the fork's behaviour at version 0.10.0.
+emulator. Facts marked **tool** are the fork's behaviour at version 0.11.0.
 
 All rules here are **project conventions** unless marked **tool** (PCSX2 / fork
 behaviour) or **macOS**.
@@ -200,7 +200,7 @@ but only by luck.
 | Pixel captures, fields, GS memory, states that must contain pixels | **Software** | Only it keeps rendered pixels in GS local memory (**tool**). States saved under a hardware or Null renderer hold fill values where the picture should be |
 | Verify-exact replays of a person's takes | Software, uncapped | Fast and enough: play was Metal + window + sound, the replay software and hidden, and all region hashes and the EE cycle were equal |
 | Live guided takes and their replays | The **same** renderer for take and replay (the source project settled on Metal for both) | From one late area on, a software-renderer replay of a Metal take differed in EE RAM (a buffer list's order) and IOP timestamps, with nothing shown differing. Earlier takes replayed exact on either |
-| Speed only, no pixels | Null or software with presentation off | |
+| Speed only, no pixels | Software with presentation off | The Null renderer aborts on the fork's current base at the first primitive that asks for coverage alpha (**tool**, 0.11.0: an upstream assertion); the source project used it on the earlier base |
 
 Rules:
 
@@ -210,8 +210,9 @@ Rules:
   game): with a hardware renderer the per-vsync cycle counts and memory hashes equalled
   the software run's, but a GS field or VRAM read **changed the GS's state** for what
   followed, and a game that reads pixels back can differ. The fork's reference
-  configuration for ground truth is the software renderer, and the renderer is one of
-  the keys in a recording's configuration fingerprint ([exactness.md](exactness.md)
+  configuration for ground truth is the software renderer, the renderer is one of
+  the keys in a recording's configuration fingerprint, and since 0.11.0 a GS read under
+  any other renderer carries `renderer_warning` ([exactness.md](exactness.md)
   sections 3 and 4).
 - Pixel references: VU1 on the EE thread (MTVU off). With VU1 on its own thread, two
   runs with identical EE state and identical displayed field differed in 221,348 bytes
@@ -357,6 +358,6 @@ A request that gets no reply is a **host condition, never the game's answer**. S
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` ("Rules that come with it", "Never stop what you did not start", VU1 thread, pixel references), `CLAUDE.md` ("Verification toolkit", "Temporary artifacts and cleanup"), `docs/CAPTURES_AUDIO.md`, `docs/CAPTURES_C7.md` (common rules), `.claude/skills/orchestrator/SKILL.md` (sections 5, 8)
-- fork (general fork, branch `agent-debug`, at version 0.10.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout): fork `agent/docs/SAFETY.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/API.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/AGENT_GUIDE.md`, fork `agent/docs/EXACTNESS.md` (the renderer rows)
+- fork (general fork, branch `agent-debug`, at version 0.11.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout): fork `agent/docs/SAFETY.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/API.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/AGENT_GUIDE.md`, fork `agent/docs/EXACTNESS.md` (the renderer rows)
 - `<decomp>/tools/pcsx2_session.py`, `tools/record_original_play.py`, `tools/record_guided_run.py`, `tools/ps2_card.py`
 - project memory: `stop-only-own-emulator`, `no-fullscreen-takeover`, `pcsx2-software-renderer-for-captures`, `pcsx2-audio-recording-for-comparisons`, `keep-all-recordings`

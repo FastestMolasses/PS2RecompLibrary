@@ -54,8 +54,8 @@ configuration; `None` on an engine before 0.10.0), and a verify records the repl
 against the take's (`../../knowledge/emulator/exactness.md` section 4; compare
 fingerprints taken in the same phase: the one of a cold boot is read while the BIOS
 runs and differs from the game's by the game fixes). Not taken up, because the fork's
-own tools do them: `profile discover` (run it once per game, through the fork, and check
-the draft by hand), the `pcsx2dbg.provenance` comparisons, `activity`, `step_ticks
+own tools do them: `profile discover` and `profile verify` (draft once per game through the
+fork, verify the finished profile, again after each emulator update), the `pcsx2dbg.provenance` comparisons, `activity`, `step_ticks
 {pads}` for several slots, and boot-rooted recordings (above).
 
 **What has run against an emulator** (fork `484716df6`, engine and client 0.11.0, macOS,

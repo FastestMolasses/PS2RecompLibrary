@@ -55,7 +55,7 @@ project sets for it, all in `ps2project.toml` `[emulator]` and the profile file 
 |---|---|
 | `fork_repo`, `bios_dir`, `ini`, `run_lock` | where the build, the user's BIOS dump and one base ini are; one run lock for everything that starts an emulator |
 | `keep_root` | where recordings are written and kept (exported as `PCSX2_AGENT_KEEP`): a durable folder outside every repository. The emulator's scratch is disposable and removed at shutdown; the default keep root is in the temp folder |
-| the profile's values | drafted by the fork's `profile discover` (a draft with evidence: check every value by hand, its counters and pad word are leads), then kept in the project |
+| the profile's values | drafted by the fork's `profile discover` (a draft with evidence: run the fork's `profile verify`, then check by hand what it cannot decide), then kept in the project |
 | the profile's `serial` and `crc` | compared with the running disc; a profile for another game is refused |
 | the emulator configuration | ground truth is captured under the fork's reference configuration with the software renderer; the configuration fingerprint is stored with every capture ([knowledge/emulator/exactness.md](knowledge/emulator/exactness.md)) |
 | the profile's `timing`, `[emulator] blocks` | left out by a new project (whole probe blocks, canonical blocks). Only a project that keeps recordings made by older fork engines pins them ([knowledge/emulator/determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md)) |

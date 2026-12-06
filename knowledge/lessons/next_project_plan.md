@@ -113,8 +113,8 @@ percentage of compiled units.
 ### Phase 2. The original as a scriptable reference (week 1, parallel)
 
 - **Do.** Configure the debugging emulator for the game: draft the profile with the
-  fork's `profile discover` and check every value by hand (the main-loop top, the frame
-  counter, the pad block, the RNG state: the draft's counters and pad word are leads);
+  fork's `profile discover`, then its `profile verify`, then by hand what verify cannot
+  decide (the main-loop top, the frame counter, the pad block, the RNG state);
   settle the emulator configuration captures run under; start the project's one
   boot-rooted recording at power-on (the fork's recorder; states at the loop top with a
   known field phase are saved along it as accelerators). Get the user to record a

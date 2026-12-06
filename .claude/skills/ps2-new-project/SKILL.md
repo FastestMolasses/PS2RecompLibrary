@@ -44,9 +44,9 @@ estimate is `knowledge/lessons/next_project_plan.md`.
    its game tests run on a test program the fork generates (a BIOS is still required)
    and prove exact stepping, save/load and replay on this machine; then the library's
    driver on a BIOS boot (`tools/emulator/test_pcsx2_session_fork.py --bios`). Draft the
-   profile with the fork's `profile discover` and **check every value by hand** (the
-   draft's tick PC is usually right; its counters and pad word are leads: the fork's
-   `agent/docs/PROFILES.md`). Fill the profile's `serial` and `crc` from the first launch
+   profile with the fork's `profile discover`, run its `profile verify`, and **check by
+   hand what verify cannot decide** (which of several true counters the project means:
+   the fork's `agent/docs/PROFILES.md`). Fill the profile's `serial` and `crc` from the first launch
    reply (the fork refuses a profile for another disc) and leave `timing` and
    `[emulator] blocks` out (a new project has no older recordings to stay compatible
    with). **Record from power-on from the first day** with the fork's boot-rooted

@@ -102,7 +102,7 @@ Why a fork instead of stock PCSX2 (**measured / tool**):
 | **Symbols** | Load names from the project's own symbol lists (nocash `.sym`, CSV, `name = 0xADDR;` lists; conditional sets for code loaded at run time); resolve addresses; names accepted as addresses | Readable logs (`pc_symbol`) |
 | **Launcher** | Hidden launch, fresh scratch data, lease, write root, per-instance ports, parallel instances, fixed RTC, owner records. Since 0.7.0 two trees: disposable scratch (removed at shutdown) and a **keep root** that no tool deletes; `sessions clean` removes leftovers safely. A launch refuses an engine the client cannot drive | See [session_safety.md](session_safety.md) |
 | **Per-game profile** | One JSON file with the tick PC, named memory ranges, the pad and symbol sets; `reads: "profile"` and `spans: "profile"` use its names. Since 0.6.0 its `serial` / `crc` are **compared with the running game** and a profile for another game is refused | Game knowledge in one file instead of in every tool; a wrong profile can no longer apply silently (section 5) |
-| **`profile discover`** (0.9.0) | With the game in a menu or in gameplay, proposes the tick PC, loop and vsync counters, the pad word with its latency and a linear congruential RNG, each with evidence and a confidence; writes a draft profile and an evidence file, applies nothing and puts the machine back | A new game's first profile in about a minute instead of a day of manual search (section 5.3) |
+| **`profile discover`** (0.9.0) | With the game in a menu or in gameplay, proposes the tick PC, loop and vsync counters, the pad word with its latency and a linear congruential RNG, each with evidence and a confidence; writes a draft profile and an evidence file, applies nothing and puts the machine back | A new game's first profile in about a minute instead of a day of manual search; `profile verify` then checks a finished profile field by field (section 5.3) |
 | **Configuration provenance** (0.10.0) | `config`: the effective emulation settings after the game database was applied, as flat keys with one fingerprint; carried by every frame store, saved state and input log; replays and loads name the keys that differ. A reference configuration (`reference-1`) and a launcher `preset` | Two captures are comparable only on the same machine, and now a recording says which one made it ([exactness.md](exactness.md) section 4) |
 | **Boot-rooted recordings** (client, 0.10.0) | A recording rooted at power-on with inputs, per-tick words and per-vsync hashes; `regenerate` replays it on another build, re-saves its states and reports the first differing vsync and tick | Recordings and states survive an emulator update ([determinism_and_replay.md](determinism_and_replay.md) section 14) |
 | **`hello` says what runs** (0.6.0) | `game` {kind, serial, crc, title ...}, the build's real save-state version, the PCSX2 version and upstream base, one version number shared by engine, client and MCP server | A client can tell before applying a profile or loading a state whether they belong to this program and build |
@@ -319,21 +319,33 @@ Check before trusting a draft (**tool**, the fork's own list):
   the fork's own instructions on this).
 - **The counters.** Many words count frames; the evidence lists up to 64 per kind. Pick
   the one the project means. Words below the game's load address are the BIOS kernel's.
-- **The pad word.** The proposal is the first held, active-high word; raw controller
-  words show a button a tick earlier. Measure the latency in gameplay and after a state
+- **The pad word.** The proposal is the game's own word, the first active-high link of
+  the chain; raw controller words show a button a tick earlier and have their own latency. Measure the latency in gameplay and after a state
   load, not only in a menu ([capture_recipes.md](capture_recipes.md) section 3).
 - **The generator.** A fit proves a linear congruential step, not that the game's
   randomness comes from that word; other kinds of generator are not found.
 
 How far to trust it (**measured**, the fork's `PROFILES.md` "The automated way: profile
 discover", which carries the current numbers): on the fork's test program every proposal
-is right. On the one commercial game it was scored against a hand-made profile, the tick
-PC was found; the loop and vsync counters and the game's processed pad word were **not
-reliably** the ones the project means (candidates to choose from, and a raw word's
-latency instead of the processed word's). So a draft gives the tick PC and leads for the
-rest: **check every value by hand** before a tool relies on it. The fork is improving the
-counter and pad search; read its `PROFILES.md` for where it stands. **Untested** on a
-30 fps game, a threaded game and a game whose loop differs per mode.
+is right. On the one commercial game it is scored against a hand-made profile, the first
+version found the tick PC only; since the fork's discovery follow-up (after 0.11.0) it
+finds the tick PC, both counters and the game's own pad word with its latency in three
+states (a menu and two gameplay states). What changed is general: a counter must be exact
+on every tick (words that count on most frames are common decoys), the scratchpad is
+searched, the writer's stack decides loop counter or vsync counter, and the pad is
+reported as a chain of links with a latency each (raw controller word, the game's word,
+edge copies), of which the profile names the game's word. One game is still one game: a
+draft stays a draft. **Untested** on a 30 fps game, a threaded game and a game whose loop
+differs per mode.
+
+**Then run `profile verify`** (`pcsx2_profile {action: "verify"}`, or
+`python3 -m pcsx2dbg.discover --verify profile.json`) on the edited profile, and again
+after every emulator update: pass or fail per field from independent experiments (the
+tick PC stops once per pass, the counters are exact on every tick and over a free run,
+the pad word shows each of two buttons after `pad.latency_ticks` and lets go). It applies
+nothing. What it cannot decide stays a check by hand: which of several true counters the
+project means; the kind of a counter written by another thread while no state lags (give
+a lagging state such as a loading screen); counters that are not an aligned 32-bit word.
 
 By hand (the check of every draft, and the fallback; the fork's `PROFILES.md` "By hand",
 with a worked example on the test program): the tick PC is the target of the main loop's
@@ -520,7 +532,7 @@ base v2.9.217, generated minimal ini):
 |---|---|
 | Emulator-free tests, the BIOS suite, the MCP suite, the v1 smoke | pass |
 | `test_game`, `test_step`, `test_restore`, `test_observer`, `test_discover`, `test_regen` on the test program | pass |
-| `test_game`, `test_step`, `test_restore`, `test_observer` with one commercial game (1,200 inline probes; a gameplay state) | pass; `test_discover` there scores the draft against the hand-made profile and does not pass in full (section 5.3) |
+| `test_game`, `test_step`, `test_restore`, `test_observer` with one commercial game (1,200 inline probes; a gameplay state) | pass; `test_discover` there scores the draft against the hand-made profile: in full in three states since the discovery follow-up (section 5.3) |
 | `test_exactness` (every feature against the run without it, in cycles and whole-machine state) | 82/82 on the test program and on one commercial game. 0.11.0 moved no timing: recordings of the previous base replay identically, and a 0.10.0 build gives equal records at every vsync from one state |
 | `test_moments` (0.11.0): states saved in the middle of a disc read, a movie, a memory-card access and with voices sounding, restored in the same process and in a fresh one; thousands of vsyncs after a restore; input replay with sticks and two pad slots | all equal to the run that never restored: the BIOS, and one commercial game over 8,750 vsyncs from power-on ([exactness.md](exactness.md) section 3) |
 | Boot-rooted recordings made on base v2.9.114, regenerated on v2.9.217 (the full test, 18/18, run on engines 0.10.0 and 0.11.0) | identical by vsync and by tick: BIOS, test program, 8,749 vsyncs of one game ([determinism_and_replay.md](determinism_and_replay.md) section 14) |
@@ -546,8 +558,7 @@ CI and no BIOS or game is used there**):
 
 Still open in the fork (its `ROADMAP.md`): running the emulator on Linux, Windows and
 Intel hosts; an engine path without the x86-64 recompilers; per-version state
-migrations; a test program that reads the pad; a `profile discover` that finds a game's
-counters and pad word; a second game and a route that writes a memory card under
+migrations; a test program that reads the pad; `profile discover` on a second game; a second game and a route that writes a memory card under
 `test_moments`; an emulator test in CI.
 
 **What an upstream update taught** (a conflict-free rebase that did not compile, four

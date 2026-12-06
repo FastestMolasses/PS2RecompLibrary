@@ -203,7 +203,7 @@ def check_project(r: Report, folder: Path) -> None:
             draft = False
         if not filled:
             detail = (f"{tidy(profile)} still holds <PLACEHOLDER> addresses: draft them with the fork's "
-                      "`profile discover`, then check every value by hand (its counters and pad word are leads)")
+                      "`profile discover`, run its `profile verify`, then check by hand what that cannot decide")
         elif draft:
             detail = (f"{tidy(profile)} is still a draft from the fork's `profile discover`: check the tick PC in "
                       "every mode, the counters, the pad word and its latency against the evidence file, then "

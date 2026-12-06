@@ -229,8 +229,8 @@ next:
      --library-access --force, or see the library's USING.md for the other ways.
   6. A decomp's config/pcsx2-agent-profile.json holds placeholder addresses. Once the
      emulator fork runs the game, draft the real ones with its `profile discover`
-     and check every value by hand: the draft's tick PC is usually right, its counters
-     and pad word are leads (library START_HERE.md, "The emulator").
+     run its `profile verify`, and check by hand what that cannot decide
+     (library START_HERE.md, "The emulator").
   7. Record the original from power-on from the first day, with the fork's own
      boot-rooted recording; the recorders under tools/emulator make state-rooted takes
      (the first project's legacy path).""")

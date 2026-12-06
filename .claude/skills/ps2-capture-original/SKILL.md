@@ -80,10 +80,10 @@ BIOS folder, the base ini, the keep root and the fork's checkout are named in
   Then the same tests with the game and its profile (the fork's `agent/docs/TESTS.md`).
 - No profile yet: bring the game to a menu or to gameplay and run the fork's
   `pcsx2_profile {action: "discover"}`. It writes a draft with evidence and applies
-  nothing. **The draft needs checking by hand, value by value**: on a real game the
-  tick PC was found, the counters and the game's processed pad word were not reliably
-  (`knowledge/emulator/debug_fork.md` section 5.3; where the search stands: the fork's
-  `agent/docs/PROFILES.md`). Arming the tick PC must reply `path_may_run_through: false`.
+  nothing. **Then run `pcsx2_profile {action: "verify"}` on the edited profile** (pass or
+  fail per field; again after every emulator update) and check by hand what it cannot
+  decide (`knowledge/emulator/debug_fork.md` section 5.3; where the search stands: the
+  fork's `agent/docs/PROFILES.md`). Arming the tick PC must reply `path_may_run_through: false`.
 - The profile's `serial` and optional `crc` are compared with the running disc and a
   mismatch is refused: copy `game.serial` and `game.crc` from the first launch reply.
 - Ground truth is captured under the fork's reference configuration with the software

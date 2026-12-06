@@ -3,6 +3,28 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-05 — the fork's discovery follow-up: `profile discover` right on a real game, `profile verify`
+
+- **Ranges:** fork docs `484716df6..96a0c4fbd` (branch `agent-debug`, 3 commits, Python
+  and docs only, engine still 0.11.0), decomp `f21d5d8f..9fb9c76d` (1 commit, one
+  sentence of `docs/PCSX2_FORK.md` already covered by `knowledge/emulator/exactness.md`).
+- **Read in the fork:** the lane's hand-back report and the changed parts of
+  `agent/docs/PROFILES.md` (command names). No emulator source.
+- **Transferred:** `knowledge/emulator/debug_fork.md` section 5.3 (what changed in
+  discovery and the general fact behind each change: counters exact on every tick, the
+  scratchpad searched, the writer's stack decides the kind, the pad as a chain of links;
+  `profile verify` on the edited profile and after every emulator update; what verify
+  cannot decide), its feature and test rows and open list; the matching rows in
+  `knowledge/agents/pitfalls.md` and `knowledge/emulator/capture_recipes.md`; the
+  one-line advice in `START_HERE.md`, `USING.md`, `tools/doctor.py`, `tools/new_project.py`,
+  `tools/emulator/README.md`, `knowledge/lessons/next_project_plan.md`, both templates
+  under `templates/config/`, and the skills `ps2-new-project` and `ps2-capture-original`:
+  "draft, verify, then by hand what verify cannot decide" replaces "check every value by
+  hand".
+- **Not transferred:** ranks and counts (the fork's `PROFILES.md` carries them).
+- **Open:** discovery and verify are measured on one game; the decomp's one inbox line is
+  still another session's uncommitted edit (absorbed two entries below, not cleared).
+
 ## 2026-12-05 — the fork at 0.11.0 (awkward moments, states across processes); boot-rooted recording as the default; the driver's first live run
 
 - **Ranges:** fork docs `86b653378..484716df6` (branch `agent-debug`, 5 commits: engine

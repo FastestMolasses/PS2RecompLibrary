@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/check_spu2_observer_reconstruction.py @ aaa50ba1
+# Origin: extermination-port/tools/check_spu2_observer_reconstruction.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): the emrec import, the port's build/ layout. Method: prove an offline reconstruction equals the native WAV bit for bit using a counter-derived clock origin, never a fitted shift.
 """Validate reconstructed native voices against the captured native WAV.

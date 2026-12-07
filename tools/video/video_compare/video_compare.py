@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <decomp>/tools/video_compare/video_compare.py @ 61be81f3
+"""Origin: <decomp>/tools/video_compare/video_compare.py @ 59061b1e
 Status: needs-config
 Adapt: set [tool.video_compare] (out_dir, port_dir, labels) in ps2project.toml; replace the
 DEMO input script (an Extermination example) with one whose segment lengths fit your game.

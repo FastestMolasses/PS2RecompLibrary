@@ -240,6 +240,11 @@ In-memory checkpoints inside one session:
 - Fresh emulator cards looked unformatted and the game's Format failed on them: give
   every chain a formatted card from the start (`ps2_card.py`). Takes recorded on
   unformatted cards make a port answer "fresh card" until the first formatted take.
+  **Refined (measured, 2026-12-06):** the failing Format was the older upstream base's
+  (PCSX2 v2.9.114: pending 133 game ticks, result -2); v2.9.217 completes it (72 ticks,
+  result 0). A take that formats a fresh card therefore belongs to one emulator base:
+  its inputs meet another game state on the other ([emulator_base_move.md](emulator_base_move.md)). Record on a
+  pre-formatted card, and treat any card-format path as base-specific.
 
 Game side: [../ps2/memory_card_and_saves.md](../ps2/memory_card_and_saves.md).
 
@@ -384,6 +389,13 @@ What an instance runs: `hello.emulator.timing_model` and `probe_blocks` (`whole`
   asked.
 - A new project needs none of this: leave `blocks` and `timing` out and every recording
   is model 3. The switches exist so that a fork update never strands recordings.
+- **Moving a recording to another model, measured on a whole game** (source project,
+  2026-12-06, engine 0.11.0 on v2.9.217): 34 takes recorded under model 2 replayed
+  **identically, cycle counts included, under model 3** (the game's tick PC is a loop
+  top every path reaches by a branch, the first row of the contract below); model-1
+  takes did not move (one timing-only from its second tick, one game-visible after
+  14,271 ticks). The project still replays every recording under its own model: it
+  costs nothing. Other stop probes at run-through PCs were not measured.
 
 **The lesson: "no observer effect" must be measured in cycles, per kind of probe**
 (**measured**, the fork's `test_observer.py`, 0.8.0).
@@ -498,21 +510,28 @@ Rules for a project (**convention**; the short form is section 0):
   it, regenerate them with the old build as the control (the fork's `UPSTREAM_SYNC.md`
   steps 1 and 7). Controls that are not identical mean the set-up is at fault (another
   BIOS or NVRAM file, another ini), not the update.
-- **A project whose takes are state-rooted with pads sent per tick by its own scripts**
-  (the source project's chain: what the library's recorders make) has no boot
-  prefix and no input log from power-on. To carry it across an update: record one new
-  boot-rooted take on the old build that reaches the first take's start and check it
-  against that take's recorded words, then regenerate the chain on the new build; a
-  converter from per-tick pad scripts to takes of such a recording is open work in the
-  fork. Old states with no inputs leading to them load only in the old build.
+- **A project whose takes are state-rooted** (the source project's chain: what the
+  library's recorders make) can still be carried across an update **when its root
+  state is itself reproducible from power-on**: remake the root on the new build, then
+  replay each take in a fresh process from the state the new build saved for the take
+  before it. This was done on a whole game ([emulator_base_move.md](emulator_base_move.md)) and overturns the earlier
+  advice here (record a new boot-rooted take first; a converter as open work), which
+  holds only when the root state has no input path from power-on. Old states with no
+  inputs leading to them load only in the old build.
 - Not carried by a recording: the BIOS and the disc themselves, host-side settings of a
   full base ini (named by hash), the card images at the end of a take recorded in
   another process.
 
+## 15. Carrying recordings to another emulator base
+
+Moved to its own doc: [emulator_base_move.md](emulator_base_move.md) (a whole game's
+recordings carried from PCSX2 v2.9.114 to v2.9.217: the procedure, the controls, what
+did not come out and why, and the one-copy end state).
+
 ## Sources
 
-- fork (general fork, branch `agent-debug`, at version 0.11.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/RECIPES.md` (sections 6 and 15), fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"), fork `agent/docs/EXACTNESS.md` ("Awkward moments, measured"), fork `agent/docs/PERFORMANCE.md`
-- `<decomp>/docs/PCSX2_FORK.md` (step_ticks, card re-seat, restore-then-run, a person's play), `docs/FULL_RUN_PLAN.md` sections 0, 7, 8, 9, 10, 38, `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8
+- fork (general fork, branch `agent-debug`, at version 0.11.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/RECIPES.md` (sections 6 and 15), fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"; "A whole game, v2.9.114 to v2.9.217"), fork `agent/docs/EXACTNESS.md` ("Awkward moments, measured"), fork `agent/docs/PERFORMANCE.md`
+- `<decomp>/docs/PCSX2_FORK.md` (step_ticks, card re-seat, restore-then-run, a person's play; "The move to pcsx2-agent": "What was regenerated", "The card Format", "Timing models", "One copy"), decomp `docs/LIBRARY_INBOX.md` (the 2026-12-06 migration lines), decomp `tools/regen_chain.py`, `tools/regen_routes.py`, `tools/adopt_regenerated.py`, `docs/FULL_RUN_PLAN.md` sections 0, 7, 8, 9, 10, 38, `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8
 - `<port>/docs/IOP_STREAM.md` ("Guided takes"), `docs/RAND_ORDER.md`, `CLAUDE.md`
 - `<decomp>/tools/record_original_play.py`, `tools/record_guided_run.py`; `<port>/tools/watch_takes.py`, `tools/guided_chain.py`
 - project memory: `continuous-runs`, `human-play-recording`, `keep-all-recordings`

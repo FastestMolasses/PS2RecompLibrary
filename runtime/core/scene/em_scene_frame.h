@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_scene_frame.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_scene_frame.h @ 6f123884
  * Status: reference
  * Adapt:  One game's in-game frame machine and its two world-frame variants as cores over the canonical
  *         state and the worker table (the task chain em_scene_task.* and the bindings em_scene_bindings.*

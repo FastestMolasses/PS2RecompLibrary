@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/compare_gs_frame.py @ aaa50ba1
+"""Origin: <port>/tools/compare_gs_frame.py @ 6f123884
 Status: needs-config (untested on a second game)
 Adapt:  [tool.compare_gs_frame] (folders, field size, the game's field buffers, which stop holds the frame); PSMCT32 frames only.
 

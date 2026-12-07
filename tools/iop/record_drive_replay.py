@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: extermination-port/tools/record_drive_replay.py @ aaa50ba1
+"""Origin: extermination-port/tools/record_drive_replay.py @ 6f123884
 Status: reference
 Adapt:  the method is general (re-drive a recorded beat on the emulator, sample the game's own
         read sequencer once per field, count the fields a read stays in flight, refuse a re-drive

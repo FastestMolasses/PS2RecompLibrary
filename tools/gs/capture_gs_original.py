@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/capture_gs_original.py @ aaa50ba1
+"""Origin: <port>/tools/capture_gs_original.py @ 6f123884
 Status: reference (tied to Extermination; kept as a worked example)
 Fork:   adapted to the general fork's client 23474dc19 (version 0.8.0): files are taken from ForkSession.root (the client's write root) and the replay launches under the take's timing model; not run against an emulator
 Adapt:  needs the emulator session and the recorded-take replay of the source project; addresses (frame counter, frame index, field, player position) are Extermination's. Keep the technique: replay a recorded take exactly, stop at loop tops R+1..R+3, keep GS memory + display registers, check every stop against the take's own trace.

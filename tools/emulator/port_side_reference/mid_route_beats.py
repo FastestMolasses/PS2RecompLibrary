@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/mid_route_beats.py @ aaa50ba1
+"""Origin: <port>/tools/mid_route_beats.py @ 036a5fb9
 Status: reference
 Technique: ANY BEAT FROM A START CARD (discovery runs). A beat far into the game is run alone:
 the port loads a start card built from the beat's source state (build_start_saves.py),

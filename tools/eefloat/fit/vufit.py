@@ -1,4 +1,4 @@
-# Origin: Extermination/tools/ee_float/fit/vufit.py @ edcd99d9
+# Origin: Extermination/tools/ee_float/fit/vufit.py @ 59061b1e
 # Status: reference (session scripts that chose the model's VU clamp flags; they predate the model's final helper names and were not re-run for this library)
 # Adapt: a starting point for fitting a new op: enumerate clamp / order variants and count mismatches.
 import sys, itertools

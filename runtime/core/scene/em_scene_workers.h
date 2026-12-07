@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_scene_workers.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_scene_workers.h @ 6f123884
  * Status: reference
  * Adapt:  The worker-table pattern for a translated core: one typed function pointer per original callee,
  *         named by original address with the callee's own parameter list; readers for data the core does

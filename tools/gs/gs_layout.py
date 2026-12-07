@@ -1,6 +1,6 @@
 """gs_layout.py - GS local-memory addressing helpers shared by the tools in this folder.
 
-Origin: <decomp>/tools/c7cap_partb.py @ 61be81f3 (gs_word_map)
+Origin: <decomp>/tools/c7cap_partb.py @ a7f535e9 (gs_word_map)
 Origin: <decomp>/tools/extract_textures.py @ 61be81f3 (PAGE32 / COL32 / COL8, psmct32_word, psmt8_byte)
 Origin: <decomp>/tools/clut.py @ 61be81f3 (CSM1 index swap, PNG writer)
         Only these small helpers were lifted; the three source tools themselves are

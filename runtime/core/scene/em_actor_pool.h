@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_actor_pool.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_actor_pool.h @ 6f123884
  * Status: reference
  * Adapt:  One engine's actor pool (fixed arena, free list, walk with modes) as native structs that keep
  *         the original record offsets for the fields the pool functions touch, with deliberate fail-stops

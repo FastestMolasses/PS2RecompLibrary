@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/ee_float_model.py @ aaa50ba1
+# Origin: extermination-port/tools/ee_float_model.py @ 6f123884
 # Status: generic (the rules) + reference data (VU_FORMS / VU_DIV_FORMS list only the forms Extermination executes; untested on a second game)
 # Adapt: record your own game's forms with measure/vusig.py and extend VU_FORMS; a form outside the table raises UnmeasuredCase (fail-stop).
 # Measured against PCSX2 (default EE/VU round + clamp modes), not against PS2 hardware.

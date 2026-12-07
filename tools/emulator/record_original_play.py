@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """record_original_play.py - record a person playing the ORIGINAL game.
 
-Origin: <decomp>/tools/record_original_play.py @ 61be81f3
+Origin: <decomp>/tools/record_original_play.py @ c27c1cd5
 Status: needs-config (untested on a second game) for play / verify / list;
         write_rec() and `trace` (the take as an EMREC recording for the port) are a
         reference part, tied to Extermination's row fields, off unless
@@ -9,7 +9,12 @@ Status: needs-config (untested on a second game) for play / verify / list;
         client 23474dc19 (version 0.8.0: the instance root comes from the client, the
         keep root from [emulator] keep_root, every pad slot's input log is kept and
         replayed, a take records its timing model and is replayed under it, busy is
-        told apart from gone); not run against an emulator
+        told apart from gone); from the origin's move to another emulator base
+        (2026-12-06): a take starts from the state this build can load (its identical
+        regenerated twin: pcsx2_session.state_for_build), a state the build cannot load
+        is refused before the launch, start.json / end.json / verify.json carry the
+        instance's identity (pcsx2_session.fork_identity), a take's recorded start state
+        is found through pcsx2_session.recorded_path; not run against an emulator
 Adapt:  [tool.record_original_play] title_state (where a first take starts), spans (what
         to tabulate per game tick), out; see README.md "Config keys".  Needs the fork's
         `pcsx2dbg` package ([emulator] fork_python) and, for the reference part, numpy
@@ -318,7 +323,14 @@ def replay_config(state, blocks='upstream', probe_blocks=None):
 def replay_config_for(start):
     """The replay launch for a take's start.json: its state, its block mode and the
     probe-block shape it was recorded under (no `timing` in it = before 0.8.0 = split)."""
-    return replay_config(Path(start['state']), blocks_of(start), session.probe_blocks_for(start))
+    return replay_config(start_state(start), blocks_of(start), session.probe_blocks_for(start))
+
+
+def start_state(start):
+    """The state file a take's replay loads: its start.json `state` (found after the repository
+    moved: recorded_path), or that state's identical regenerated twin when this build cannot
+    load the original (state_for_build)."""
+    return session.state_for_build(session.recorded_path(start['state']))
 
 
 def records(take):
@@ -460,6 +472,8 @@ def play(args):
     state = out_dir() / args.after / 'end.p2s' if args.after else beat_state(args.beat) if args.beat else title_state()
     if not state.exists():
         sys.exit(f'{state} is missing')
+    state = session.state_for_build(state)      # another base's state: its identical regenerated twin
+    session.check_state_loads(state)            # a state this build cannot load: refused before the launch
     take.mkdir(parents=True)
     before = out_dir() / args.after / 'card_end.ps2' if args.after else None
     if before and before.exists():
@@ -482,10 +496,12 @@ def play(args):
         arm(c)
         start = machine(c)
         hello = c.call('hello')
-        # timing: the model this take is recorded under; a replay must run under the same one
+        session.check_state_loads(state, hello=hello)
+        # timing (the model this take is recorded under; a replay must run under the same one),
+        # config, engine, save version and build: session.fork_identity
+        identity = session.fork_identity(hello)
         (take / 'start.json').write_text(json.dumps(dict(start, blocks='canonical', server_version=hello.get('server_version'),
-                                                         timing=session.fork_timing(hello),
-                                                         config=session.fork_config(hello),
+                                                         **identity,
                                                          state=str(state), after=args.after,
                                                          beat=args.beat, card='card_start.ps2'), indent=1) + '\n',
                                          encoding='utf-8')
@@ -521,6 +537,7 @@ def play(args):
         shutil.copyfile(cards / 'Mcd001.ps2', take / 'card_end.ps2')
     drop_card(cards)
     end['seconds'] = round(time.time() - t0, 1)
+    end.update(identity)
     (take / 'end.json').write_text(json.dumps(end, indent=1) + '\n')
     n = end['vsync'] - start['vsync']
     print(f'Take {args.take}: {n} vsyncs, {n / CFG.VSYNC_HZ / 60:.1f} minutes of game time.', flush=True)
@@ -544,6 +561,7 @@ def replay(take, name):
     """The take's pad from its start state, hidden; its last vsync's machine
     against the take's. Returns 0 when exact."""
     start, end = (json.loads((take / f).read_text()) for f in ('start.json', 'end.json'))
+    session.check_state_loads(start_state(start))
     with open_session() as s:
         cfg = replay_config_for(start)        # the take's block mode and probe-block shape
         cards = use_card(s, take, cfg)
@@ -553,6 +571,7 @@ def replay(take, name):
         arm(c)
         hello = c.call('hello')
         timing, config = session.fork_timing(hello), session.fork_config(hello)
+        identity = session.fork_identity(hello)
         got = machine(c)
         if {k: got[k] for k in ('vsync', 'hashes')} != {k: start[k] for k in ('vsync', 'hashes')}:
             print('the replay does not start from the take\'s machine', got, start)
@@ -572,7 +591,8 @@ def replay(take, name):
     report = dict(exact=same, blocks=blocks_of(start), timing=timing, take_timing=start.get('timing'),
                   config=config, take_config=start.get('config'),
                   config_differs=session.config_differs(start, config),
-                  seconds=round(seconds, 1), take=end, replay=got, first_difference=first)
+                  seconds=round(seconds, 1), take=end, replay=got, first_difference=first,
+                  engine=identity.get('engine'), build_save_version=identity.get('build_save_version'))
     (take / 'verify.json').write_text(json.dumps(report, indent=1) + '\n')
     print(f'{name}: replay {"EXACT" if same else "DIFFERS"} at vsync {got["vsync"]} ({blocks_of(start)} blocks, replay took {seconds:.0f} s)')
     if first:

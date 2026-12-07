@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: <decomp>/tools/build_audit.py @ 61be81f3
+# Origin: <decomp>/tools/build_audit.py @ 59061b1e
 # Status: needs-config
 # Adapt: audited roots and protected paths come from [tool.build_audit] (roots, default
 #        <project>/build; protected, default none). Citations are read from CLAUDE.md,

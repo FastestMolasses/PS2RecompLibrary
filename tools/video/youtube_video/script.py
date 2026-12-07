@@ -1,4 +1,4 @@
-"""Origin: <decomp>/tools/youtube_video/script.py @ 61be81f3
+"""Origin: <decomp>/tools/youtube_video/script.py @ bfc66380
 Status: reference
 Adapt: the caption file format `yt-captions/2` and the drafting method carry over (objectives
 from the take timeline's beats, locations and ticker events from its events, every entry with

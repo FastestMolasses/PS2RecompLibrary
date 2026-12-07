@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/compare_sound_ticks.py @ aaa50ba1
+# Origin: extermination-port/tools/compare_sound_ticks.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): SND_SPANS, VOICE_FIELDS, the key list, the fork python path. Method: pair port and original by the game's own tick counter and compare the sound state and every exchange after normalising history (voice numbers, serials, sample addresses).
 """The port's EE sound state and RPC 0x64 exchanges against the original's, tick by tick.

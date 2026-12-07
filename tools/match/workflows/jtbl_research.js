@@ -8,7 +8,7 @@ export const meta = {
 }
 // jtbl_research.js: research workflow: N parallel hypotheses on one wall, then adversarial verification of any claimed crack
 //
-// Origin: <decomp>/tools/match/jtbl_research.js @ edcd99d9
+// Origin: <decomp>/tools/match/jtbl_research.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

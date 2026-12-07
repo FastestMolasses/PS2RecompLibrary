@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Re-symbolize jump tables so m2c can decompile jump-table dispatcher functions.
 
-Origin: <decomp>/tools/match/jtbl_prep.py @ 61be81f3
+Origin: <decomp>/tools/match/jtbl_prep.py @ 694f77d1
 Status: needs-config ([paths] asm_code; code range from [tool.match] code_range or
         [target] load_vaddr/load_filesz; [tool.match] jtbl_prefix)
 Adapt:  the three regexes if your splat version formats its per-line address comment

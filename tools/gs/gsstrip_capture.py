@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/gsstrip_capture.py @ aaa50ba1
+"""Origin: <port>/tools/gsstrip_capture.py @ 6f123884
 Status: reference (tied to Extermination; kept as a worked example)
 Fork:   adapted to the general fork's client 23474dc19 (version 0.8.0): files are taken from ForkSession.root (the client's write root); not run against an emulator
 Adapt:  needs the source project's save-card and LOAD GAME drivers; keep the technique: start the original from a constructed save, play a pad script with the measured input latency, keep GS memory at three loop tops per wanted frame.

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_scene_classify.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_scene_classify.h @ 6f123884
  * Status: reference
  * Adapt:  The smallest complete example of a core: a pure function over the canonical state, translated
  *         from a byte-matched original function, checked by executing the original instructions over the

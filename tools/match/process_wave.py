@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Process one fan-out workflow output: integrate verified matches end-to-end.
 
-Origin: <decomp>/tools/match/process_wave.py @ edcd99d9
+Origin: <decomp>/tools/match/process_wave.py @ 694f77d1
 Status: reference; RETIRED (running it exits with a pointer to integrate_nearmiss.py;
         the source project retired it in 0183ab84). Its expected objects come from
         integrate.py's ensure_expected() (raw splat .s behind an only-if-missing guard,

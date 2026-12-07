@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Permute driver: m2c base.c -> decomp-permuter, one function at a time.
 
-Origin: <decomp>/tools/match/permute.py @ 61be81f3
+Origin: <decomp>/tools/match/permute.py @ 694f77d1
 Status: needs-config ([tool.match] permuter_dir, m2c, m2c_prelude; container image)
 Adapt:  permuter_wrappers/run_func.sh must be installed in your permuter checkout
         (see permuter_wrappers/README.md).

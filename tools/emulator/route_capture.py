@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """route_capture.py - drive the ORIGINAL game one main-loop tick per step and record a row per tick.
 
-Origin: <decomp>/tools/route_capture.py @ edcd99d9
+Origin: <decomp>/tools/route_capture.py @ bfc66380
 Status: reference
 Fork:   the fork is reached only through pcsx2_session.py, which was adapted to the general
         fork's client 23474dc19 (version 0.8.0).  Here: a start that finds the emulator gone
@@ -458,14 +458,12 @@ def pcsx2_session_lane() -> int | None:
 def wait_for_free_emulator(timeout: float = 600.0) -> None:
     """The Pine socket and DebugServer port are global: never start a second
     emulator while another session (any lane) is running one."""
-    import subprocess
+    import pcsx2_session
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        # Anchored to the start of the command line: a shell whose command
-        # text merely mentions the emulator path (another lane waiting for the
-        # lock, a pgrep in a script) is not an emulator.
-        if subprocess.run(["pgrep", "-f", "^[^ ]*PCSX2.app/Contents/MacOS/PCSX2"],
-                          capture_output=True).returncode != 0:
+        # By process name (pgrep -x, [emulator] process_name): a shell whose command
+        # text merely mentions the emulator (another lane waiting for the lock) is not one.
+        if not pcsx2_session.emulator_running():
             return
         time.sleep(2)
     raise RuntimeError("another PCSX2 session is still running")

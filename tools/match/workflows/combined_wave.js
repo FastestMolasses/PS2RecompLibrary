@@ -5,7 +5,7 @@ export const meta = {
 }
 // combined_wave.js: one wave, two lanes (CodeWarrior game code + ee-gcc SDK code) so only one workflow talks to the container service
 //
-// Origin: <decomp>/tools/match/combined_wave.js @ edcd99d9
+// Origin: <decomp>/tools/match/combined_wave.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

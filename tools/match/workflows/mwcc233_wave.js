@@ -5,7 +5,7 @@ export const meta = {
 }
 // mwcc233_wave.js: dual-compile wave: default build vs one later point release, for the delay-slot family the default build cannot reproduce
 //
-// Origin: <decomp>/tools/match/mwcc233_wave.js @ edcd99d9
+// Origin: <decomp>/tools/match/mwcc233_wave.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: <decomp>/tools/gen_sfx_registry.py @ 61be81f3
+# Origin: <decomp>/tools/gen_sfx_registry.py @ 59061b1e
 # Status: reference
 # Adapt: sound-id -> WAV registry generator; the per-scene id lists were removed (fill your own)
 """gen_sfx_registry.py — emit the native port's SFX registry (sfx.txt).

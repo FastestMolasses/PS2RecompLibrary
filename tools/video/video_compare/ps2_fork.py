@@ -1,4 +1,4 @@
-"""Origin: <decomp>/tools/video_compare/ps2_fork.py @ 61be81f3
+"""Origin: <decomp>/tools/video_compare/ps2_fork.py @ bfc66380
 Status: reference; the launch was adapted to the general fork's client 23474dc19 (version
 0.8.0: BIOS folder, base ini, run lock and keep root from the project config; scratch under a
 pcsx2-agent* name and removed by the launcher itself; the emulator's log and the tap files

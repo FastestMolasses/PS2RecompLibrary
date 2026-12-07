@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/probe_spu2_initialization.py @ aaa50ba1
+# Origin: extermination-port/tools/probe_spu2_initialization.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): DECOMP, src/func_001FB210.c, OS_BOUNDARIES (the import ordinals this driver reaches), --iso/--iop defaults. Method: execute the original driver's init in an IOP interpreter with separate MMIO storage and record the register words it writes.
 """Observe original SNDN2DRV/LIBSD initialization in the existing IOP oracle.

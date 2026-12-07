@@ -1,4 +1,4 @@
-"""Origin: <decomp>/tools/video_compare/native.py @ 61be81f3
+"""Origin: <decomp>/tools/video_compare/native.py @ 59061b1e
 Status: reference
 Adapt: this is the port-side half and it speaks one port's protocol: the EM_* environment
 switches (input play / record, capture FIFO, offline audio), the BMP + .gsfield + .present

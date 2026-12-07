@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/record_beat_rands.py @ aaa50ba1
+"""Origin: <port>/tools/record_beat_rands.py @ 6f123884
 Status: reference
 Technique: PER-ROW RAND TABLE. Where one anchor is not enough (a run that starts from a save
 card and steers along a recorded path does not make the recording's draws), the beat is

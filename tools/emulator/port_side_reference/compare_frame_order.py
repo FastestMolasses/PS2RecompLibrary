@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/compare_frame_order.py @ aaa50ba1
+"""Origin: <port>/tools/compare_frame_order.py @ 6f123884
 Status: reference
 Technique: PER-FRAME CALL ORDER. The original's frame is traced on the emulator as an ordered
 list of events (calls made by the few "coordinator" functions that run a frame, and each

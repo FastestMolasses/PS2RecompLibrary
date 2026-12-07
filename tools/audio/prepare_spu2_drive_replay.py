@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/prepare_spu2_drive_replay.py @ aaa50ba1
+# Origin: extermination-port/tools/prepare_spu2_drive_replay.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): the emrec import and the port's drive-replay file format. Method: anchor the original's measured disc reads to replay segments so load timing is equal on both sides.
 """Anchor measured original reads to the private A2 input-playback segments.

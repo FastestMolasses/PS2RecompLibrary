@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/capture_spu2_native.py @ aaa50ba1
+# Origin: extermination-port/tools/capture_spu2_native.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): the EM_* environment (port switches), ROOT.parent/'Extermination'. Method: headless native replay to a WAV on the game's own field clock, with a receipt of hashes and replay coverage.
 """Capture a headless, aligned native audio comparison on macOS arm64.

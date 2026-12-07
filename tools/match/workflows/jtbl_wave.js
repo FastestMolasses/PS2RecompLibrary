@@ -5,7 +5,7 @@ export const meta = {
 }
 // jtbl_wave.js: first jump-table dispatcher wave (decode via jtbl_prep + m2c)
 //
-// Origin: <decomp>/tools/match/jtbl_wave.js @ edcd99d9
+// Origin: <decomp>/tools/match/jtbl_wave.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

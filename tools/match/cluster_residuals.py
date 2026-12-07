@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cluster every // NEARMISS by its RESIDUAL SIGNATURE to find matchable families.
 
-Origin: <decomp>/tools/match/cluster_residuals.py @ 61be81f3
+Origin: <decomp>/tools/match/cluster_residuals.py @ 694f77d1
 Status: needs-config (paths; needs the project's build module: is_asm_stub,
         normalize_asm, compile_cmd, container)
 Adapt:  the register-name regex if you target another ABI naming.

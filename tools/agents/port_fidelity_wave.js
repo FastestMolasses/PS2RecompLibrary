@@ -1,7 +1,7 @@
 // Port-fidelity wave: one agent per port file replaces guessed behaviour with what
 // the decomp's recovered C says.
 //
-// Origin: <port>/tools/port_fidelity_wave.js @ aaa50ba1
+// Origin: <port>/tools/port_fidelity_wave.js @ 6f123884
 // Status: needs-config (a prompt template; untested on a second game)
 // Adapt:  set GAME / PORT / DECOMP below (or pass them in args); build the candidate
 //         list with xref_decomp.py --json (port files whose flagged references have

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/export_pad_tables.py @ aaa50ba1
+# Origin: extermination-port/tools/export_pad_tables.py @ 6f123884
 # Status: reference
 # Adapt: the pattern "export a small ELF data window to a local, git-ignored asset with a magic, a version, the
 #        base address and the size, after checking the ELF's pinned hash". The address span, the ELF path, the

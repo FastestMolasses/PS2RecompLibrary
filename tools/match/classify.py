@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Classify each baseline candidate's instruction-level delta vs target.
 
-Origin: <decomp>/tools/match/classify.py @ 61be81f3
+Origin: <decomp>/tools/match/classify.py @ 694f77d1
 Status: needs-config (paths from ps2project.toml); the buckets are a first triage only
 Adapt:  the bucket heuristics name MIPS/EE registers and mwcc-era patterns; extend them
         for your compiler. For near-misses already in src/, cluster_residuals.py is

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/record_rand_replay.py @ aaa50ba1
+"""Origin: <port>/tools/record_rand_replay.py @ 6f123884
 Status: reference
 Technique: RAND REPLAY anchors. The game has one rand() and one state word, so the ORDER of
 calls decides every random value; a port whose loads are shorter (or whose own driver walked

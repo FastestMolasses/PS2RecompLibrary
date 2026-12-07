@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <decomp>/tools/fork_pixel_refs.py @ 61be81f3
+"""Origin: <decomp>/tools/fork_pixel_refs.py @ bfc66380
 Status: reference (tied to Extermination; kept as a worked example)
 Adapt:  needs the source project's capture drivers; keep the technique: re-record every pixel reference set on a new emulator build into a parallel tree, compare set by set, write a manifest with the phase, the build and the cause of every difference.
 
@@ -98,8 +98,19 @@ ROW_SKIP = {"counter", "f", "vs", "fi", "fld", "k", "vsync", "hw", "inside_step"
 
 
 def fork_build() -> dict:
-    head = subprocess.run(["git", "-C", str(FORK_REPO), "rev-parse", "HEAD"], capture_output=True, text=True)
-    return {"repo": str(FORK_REPO), "repo_head": head.stdout.strip() or None}
+    """The fork checkout and build every receipt names.  The origin (decomp bfc66380) takes
+    both from its session hub's settings, so a move of the fork is one setting; here the
+    library's pcsx2_session (tools/emulator: [emulator] fork_repo / fork_app) is used when
+    it can be imported, else the sibling checkout above."""
+    repo, app = FORK_REPO, None
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emulator"))
+        import pcsx2_session as ps   # noqa: PLC0415
+        repo, app = ps.CFG.FORK_REPO, ps.CFG.FORK_APP
+    except Exception:  # noqa: BLE001  (no project config: the sibling checkout)
+        pass
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return {"repo": str(repo), "repo_head": head.stdout.strip() or None, "app": str(app) if app else None}
 
 
 def write_json(path: Path, doc) -> None:

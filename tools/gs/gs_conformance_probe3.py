@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <decomp>/tools/gs_conformance_probe3.py @ 61be81f3
+"""Origin: <decomp>/tools/gs_conformance_probe3.py @ 59061b1e
 Status: reference (a worked follow-up probe: exact-gradient designs; runs on any game through the needs-config harness)
 Adapt:  design your own follow-up batches this way; the level_* tests reproduce Extermination's level render state.
 

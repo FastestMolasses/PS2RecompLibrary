@@ -5,7 +5,7 @@ export const meta = {
 }
 // permuter_seeded_wave.js: seeded permuter wave: one agent per function, given the exact prior residual
 //
-// Origin: <decomp>/tools/match/permuter_seeded_wave.js @ 61be81f3
+// Origin: <decomp>/tools/match/permuter_seeded_wave.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

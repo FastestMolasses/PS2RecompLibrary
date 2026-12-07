@@ -5,7 +5,7 @@ export const meta = {
 }
 // redecode_wave.js: re-decode wave: last-1% idiom levers on parked >=99% near-misses whose 'wall' note may be wrong
 //
-// Origin: <decomp>/tools/match/redecode_wave.js @ edcd99d9
+// Origin: <decomp>/tools/match/redecode_wave.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

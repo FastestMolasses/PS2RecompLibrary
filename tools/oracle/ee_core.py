@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/test_player_slide_reference.py @ c0bbc187 (class EE, helpers, record_writes)
+# Origin: extermination-port/tools/test_player_slide_reference.py @ 6f123884 (class EE, helpers, record_writes)
 # Origin: extermination-port/tools/test_coll_move_reference.py @ c0bbc187 (FloatEE.macro, invoke, watch_writes)
 # Origin: extermination-port/tools/test_player_recovery_reference.py @ c0bbc187 (ModelEE.run: closed world, coverage)
 #         (one Origin line per source file: tools/sync_sources.py reads them line by line)

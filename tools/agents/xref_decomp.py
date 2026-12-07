@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cross-reference a port's source against the sibling decomp's recovered C.
 
-Origin: <port>/tools/xref_decomp.py @ aaa50ba1
+Origin: <port>/tools/xref_decomp.py @ 6f123884
 Status: needs-config (untested on a second game)
 Adapt:  where the two repositories are: --port / --decomp, or PS2_PORT_ROOT /
         PS2_DECOMP_ROOT, or the keys tools/testing/audit_claims.py already uses

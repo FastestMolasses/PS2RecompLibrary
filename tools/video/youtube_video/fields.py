@@ -1,4 +1,4 @@
-"""Origin: <decomp>/tools/youtube_video/fields.py @ edcd99d9
+"""Origin: <decomp>/tools/youtube_video/fields.py @ bfc66380
 Status: needs-config
 Adapt: [tool.youtube_video].field_size (else [tool.video_compare].field_size) and
 [tool.video_compare].tick_hz. The half-line rule (a draw environment's XYOFFSET OFY ending in

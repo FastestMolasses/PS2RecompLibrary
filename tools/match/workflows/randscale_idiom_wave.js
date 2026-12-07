@@ -8,7 +8,7 @@ export const meta = {
 }
 // randscale_idiom_wave.js: family crack: several independent lenses on one exemplar, then roll the winning recipe out to the family
 //
-// Origin: <decomp>/tools/match/randscale_idiom_wave.js @ 61be81f3
+// Origin: <decomp>/tools/match/randscale_idiom_wave.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

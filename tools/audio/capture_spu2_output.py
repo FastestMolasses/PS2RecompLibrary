@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/capture_spu2_output.py @ aaa50ba1
+# Origin: extermination-port/tools/capture_spu2_output.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): --decomp default, 0x27CCC0 voice records (48 x 0x6A), the decomp's emrec / ps2_fork / pcsx2_session modules. Method: tap the emulator's SPU2 mix in emulated time while replaying a recorded input file.
 """Capture the original's mixed SPU2 output through the decomp's hidden session.

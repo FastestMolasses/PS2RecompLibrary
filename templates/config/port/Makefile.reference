@@ -1,7 +1,7 @@
 # ============================================================================
 # Makefile.reference - the Extermination native port's Makefile, kept whole
 #
-# Origin: extermination-port/Makefile @ aaa50ba1
+# Origin: extermination-port/Makefile @ 6f123884
 # Status: reference
 # Adapt:  Keep the patterns listed below; replace the source list (COMMON) and
 #         every test target with your game's. Nothing was stripped; lines that

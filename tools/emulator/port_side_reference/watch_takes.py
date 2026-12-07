@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/watch_takes.py @ aaa50ba1
+"""Origin: <port>/tools/watch_takes.py @ 6f123884
 Status: reference
 Technique: PLAY A TAKE CHAIN IN THE PORT AND COMPARE EVERY TICK. The takes of one continuous
 play (each starting where the previous ended) are stitched into ONE input recording: a
@@ -525,7 +525,8 @@ def drive_replay_env(names, out, bank=True):
     transfers ("B" lines; without them with bank=False, --no-bank-replay) come with
     it. Never game behaviour: LAUNCHER_OPTIONS.md "Not launcher options"."""
     import drive_replay
-    table_dir = drive_replay.GUIDED_DIR if TAKES != USER_TAKES else drive_replay.TAKES_DIR
+    table_dir = drive_replay.table_dir_for(TAKES)      # the take folder's own table tree (origin 82154a56)
+    print(f'drive replay: tables from {table_dir}', flush=True)
     info = drive_replay.guided_table(names, out / 'drive_replay.txt', table_dir, bank=bank)
     if not info['entries']:
         print('drive replay: no recorded tables for this chain (the drive model)', flush=True)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: Extermination/tools/ee_float/audit.py @ 61be81f3
+# Origin: Extermination/tools/ee_float/audit.py @ 59061b1e
 # Status: reference (compiles two of the Extermination port's helper headers; the formula classes are the generic part)
 # Adapt: keep the Python formula classes (they are the wrong formulas people write first); replace the C shim with your own port's float helpers.
 """Differential audit: the port's float formulas vs tools/ee_float_model.py.

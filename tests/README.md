@@ -20,6 +20,7 @@ python3 tests/scaffold_smoke.py
 | `test_pin_target.py` | `tools/common/pin_target.py` on a synthetic ELF and a synthetic ISO9660 image built in the test |
 | `test_doctor.py` | `tools/doctor.py`: runs on any machine, names blank keys and docs, cites only docs that exist |
 | `test_build_index.py` | `tools/build_index.py`: counts, missing docs, `--fix` |
+| `test_adopt_regenerated.py` | `tools/emulator/adopt_regenerated.py` on synthetic stored-entry states: `report` changes nothing, `apply` needs `--yes`, a proven pair replaces the old file under every name (SPU2 host-pointer bytes allowed), a pair differing in IOP memory is left |
 | `scaffold_smoke.py` | scaffolds a decomp and a port project into a temp folder, runs every bundled unit test that needs no compiler, disc or emulator inside them, and installs, copies and removes the skills (`--list` prints the commands) |
 | `_util.py` | helpers: import a tool by path, run one as a user would, git in a throwaway repository |
 

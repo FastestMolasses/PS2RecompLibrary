@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/em_math.h @ aaa50ba1
+ * Origin: extermination-port/src/em_math.h @ 6f123884
  * Status: reference
  * Adapt:  The column-major 4x4 helpers are generic. em_mat4_perspective_gs is ONE engine's world
  *         projection (its zoom scalar and GS screen constants), derived from that game's projection

@@ -2,7 +2,7 @@
 """Hardened wave integrator (matches only): integrate claimed matches, verify each at
 canonical objdiff 100% AND .text size, keep only true matches.
 
-Origin: <decomp>/tools/match/integrate_wave.py @ edcd99d9
+Origin: <decomp>/tools/match/integrate_wave.py @ 694f77d1
 Status: needs-config; SUPERSEDED by integrate_nearmiss.py (which also keeps near-misses
         and builds the target through the build's normalization). Kept because it is
         the smallest complete example of the two guards every integrator needs.

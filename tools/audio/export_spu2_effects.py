@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/export_spu2_effects.py @ aaa50ba1
+# Origin: extermination-port/tools/export_spu2_effects.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): DECOMP, src/func_001FB210.c, --iso/--iop defaults, the EMRV format. Method: obtain reverb presets by executing the game's own driver and library setters, never by embedding a preset.
 """Export private SPU2 effect settings by executing the user's original driver.

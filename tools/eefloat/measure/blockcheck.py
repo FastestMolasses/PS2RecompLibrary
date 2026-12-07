@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: Extermination/tools/ee_float/blockcheck.py @ 61be81f3
+# Origin: Extermination/tools/ee_float/blockcheck.py @ 59061b1e
 # Status: reference (the method is generic; the routine addresses, register use and scratch RAM addresses are Extermination's)
 # Adapt: pick a matrix * vector leaf of your SDK build and one straight COP1 block; set the addresses below.
 """Block-execution check: run original code free (compiled as whole blocks,

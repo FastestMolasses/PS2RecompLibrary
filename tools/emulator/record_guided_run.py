@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """record_guided_run.py - an AI agent's own scripted run of the ORIGINAL game, recorded.
 
-Origin: <decomp>/tools/record_guided_run.py @ 61be81f3
+Origin: <decomp>/tools/record_guided_run.py @ 59061b1e
 Status: reference (the framework is game-agnostic: GuidedSession, the take chain, tries,
         the exact-replay check, show, fork, scout, the path guard; the checkpoint reader
         player() and everything under guided_run_reference/ are Extermination's).
@@ -10,7 +10,14 @@ Status: reference (the framework is game-agnostic: GuidedSession, the take chain
         are moved out of the root, start.json records the timing model and every replay
         launches under the take's, a transport failure says busy or gone; start.json
         and verify.json also record the configuration fingerprint of fork 0.10.0,
-        pcsx2_session.fork_config); not run against an emulator
+        pcsx2_session.fork_config); from the origin's move to another emulator base
+        (2026-12-06): the configuration is the session's `emu_config` (a `config`
+        attribute hid GuidedSession.config(): "NoneType is not callable" at the first
+        launch), the session's launch goes through ForkSession._after_hello, a state
+        this build cannot load is refused before the launch, start.json and end.json
+        carry the instance's identity (pcsx2_session.fork_identity), a recorded
+        start state is found through pcsx2_session.recorded_path, end states are moved
+        out of the write root; not run against an emulator
 Adapt:  write your own guided_run_reference/segments.py (SEGMENTS, PLAN, OBJECTIVES; a
         segment has name, stretch, src, run(route, info), done(route, session), floor
         (checkpoint)), replace player() with your game's checkpoint fields, and set
@@ -331,6 +338,7 @@ class GuidedSession(session.ForkSession):
             self._cards = None
 
     def _start(self):
+        self._check_state_version()        # a state this build cannot load: refused before the launch
         self._take_lock()
         self._wait_no_emulator()
         self.scratch_base.mkdir(parents=True, exist_ok=True)
@@ -352,19 +360,15 @@ class GuidedSession(session.ForkSession):
         self._client = c = self.make_client()
         # before anything can raise (close() clears the pad through self.debug), as ForkSession._start does
         self.debug = session.ForkV1Debug(self._inst.port, c, on_mutate=self._vm_mutated)
-        c.wait_vm(self.ready_timeout)
+        self._wait_vm(c)
         h = c.call('hello')
-        self.versions = session.check_fork_server(h)
-        self.hello, self.server_version = h.get('emulator', {}), h.get('server_version')
-        self.timing, self.game = session.fork_timing(h), h.get('game')     # as ForkSession._start sets them
-        self.config = session.fork_config(h)                               # fork 0.10.0+: the configuration fingerprint
+        # as ForkSession._start: server check, timing model, emu_config, identity, the build's save
+        # version against the state's, the probe-block shape, the profile against the running game
+        self._after_hello(h)
+        self.server_version = h.get('server_version')
         if 'canonical_blocks' in self.hello and bool(self.hello['canonical_blocks']) != (self.blocks == 'canonical'):
             raise RuntimeError(f'asked for {self.blocks} blocks, the server reports '
                                f'canonical_blocks={self.hello["canonical_blocks"]}')
-        if getattr(self, 'probe_blocks', None) in ('split', 'whole') and self.timing['probe_blocks'] != self.probe_blocks:
-            raise RuntimeError(f'asked for {self.probe_blocks} probe blocks, the instance runs '
-                               f'{self.timing["probe_blocks"]} (engine {self.timing["engine"]})')
-        self.profile_check = self._check_profile(h)      # a profile for another game ends the session here
         c.call('halt')
         deadline = time.monotonic() + self.ready_timeout
         while True:
@@ -467,14 +471,14 @@ def replay(take: Path, shift: int = SHIFT) -> dict:
     rows = rop.records(take)
     card = take / 'card_start.ps2'
     # GUIDED_REPLAY_EVENTS=1 arms the ev table as a take does (an experiment: docs/PIPELINE_PERF.md section 8)
-    with GuidedSession(Path(start['state_abs']), take, card if card.exists() else None, 'replay',
+    with GuidedSession(session.recorded_path(start['state_abs']), take, card if card.exists() else None, 'replay',
                        events=os.environ.get('GUIDED_REPLAY_EVENTS') == '1', blocks=blocks_of(start),
                        probe_blocks=session.probe_blocks_for(start)) as s:
         c = s._client
         # timing: what the replay ran under; take_timing: what the take recorded (None = before 0.8.0)
         mode_used = dict(blocks=s.blocks, server_version=s.server_version, timing=s.timing,
-                         take_timing=start.get('timing'), config=s.config, take_config=start.get('config'),
-                         config_differs=session.config_differs(start, s.config))
+                         take_timing=start.get('timing'), config=s.emu_config, take_config=start.get('config'),
+                         config_differs=session.config_differs(start, s.emu_config))
         got0 = s.start_machine
         if {k: got0[k] for k in ('vsync', 'hashes')} != {k: start[k] for k in ('vsync', 'hashes')}:
             # a replay that does not start from the take's machine proves nothing: a hard failure
@@ -579,8 +583,8 @@ def record_try(name: str, seg, after: str | None, mode: str, folder: Path, chain
               flush=True)
     t_launch = time.time()
     with GuidedSession(state, folder, folder / 'card_start.ps2', mode, events=True, blocks=blocks) as s:
-        start = dict(s.start_machine, blocks=s.blocks, server_version=s.server_version, timing=s.timing,
-                     config=s.config,
+        start = dict(s.start_machine, blocks=s.blocks, server_version=s.server_version,
+                     **s.identity,          # timing model, configuration, engine, save version, build
                      state=os.path.relpath(state, P.ROOT), state_abs=str(state), after=after,
                      card='card_start.ps2', segment=seg.name, stretch=seg.stretch, src=seg.src, mode=mode,
                      guided=True)
@@ -643,7 +647,8 @@ def record_try(name: str, seg, after: str | None, mode: str, folder: Path, chain
         times = s.tick_times
         xport = dict(step_ticks=s.step_ticks, pad_unconfirmed=s.pad_unconfirmed, pad_interference=s.pad_interference[:20],
                      pine_hits=getattr(s.pine, 'hits', None), pine_misses=getattr(s.pine, 'misses', None))
-    end.update(seconds=round(time.time() - t_launch, 1), checkpoint=p, ok=result['ok'], reason=result['reason'])
+    end.update(seconds=round(time.time() - t_launch, 1), checkpoint=p, ok=result['ok'], reason=result['reason'],
+               **s.identity)
     ticks = len(times)
     end['transport'] = xport
     if ticks > 2:
@@ -834,7 +839,7 @@ def replay_events(take: Path) -> Path:
     out.mkdir(parents=True)
     start, end = (json.loads((take / f).read_text()) for f in ('start.json', 'end.json'))
     card = take / 'card_start.ps2'
-    with GuidedSession(Path(start['state_abs']), out, card if card.exists() else None, 'replay', events=True,
+    with GuidedSession(session.recorded_path(start['state_abs']), out, card if card.exists() else None, 'replay', events=True,
                        blocks=blocks_of(start), probe_blocks=session.probe_blocks_for(start)) as s:
         c = s._client
         c.call('input_timeline', entries=timeline(rop.records(take), start['vsync']), index='vsync', mode='replace')
@@ -968,12 +973,12 @@ def show(args) -> int:
                     s = None
             if s is None:
                 # the session folder is scratch (its logs land there); the kept take is only read
-                s = GuidedSession(Path(start['state_abs']), scratch, card, mode, limiter=limiter, blocks=blocks,
+                s = GuidedSession(session.recorded_path(start['state_abs']), scratch, card, mode, limiter=limiter, blocks=blocks,
                                   probe_blocks=shape)
                 s.__enter__()
                 got0 = s.start_machine
             else:
-                s._client.call('state_load', path=str(start['state_abs']))
+                s._client.call('state_load', path=str(session.recorded_path(start['state_abs'])))
                 got0 = rop.machine(s._client)
             c = s._client
             if not _same_machine(got0, start):
@@ -1120,7 +1125,7 @@ def scout(args) -> int:
             # A beat boundary (GUIDED-33, FULL_RUN_PLAN 38): saved at the tick stop, no run to the vsync, and
             # the pad hold and the monitor carried, so a scout from it continues exactly like the straight run.
             s._client.call('state_save', path='end.p2s', exact=True, timeout=300)
-            shutil.copyfile(s.root / 'end.p2s', out / 'end.p2s')
+            rop.collect(s.root, 'end.p2s', out / 'end.p2s')
             m = r.monitor
             mon = dict(tick=m.tick, last=m.last, near=m.near, cool=m.cool, events=m.events, stats=m.stats,
                        min_hp=m.min_hp)
@@ -1131,7 +1136,7 @@ def scout(args) -> int:
             # than in a run that goes straight on (GUIDED-33): never use it for a mid-segment state.
             s.to_vsync()
             s._client.call('state_save', path='end.p2s', exact=True, timeout=300)
-            shutil.copyfile(s.root / 'end.p2s', out / 'end.p2s')
+            rop.collect(s.root, 'end.p2s', out / 'end.p2s')
         if card is not None:
             shutil.copyfile(s.card_path(), out / 'card_end.ps2')
     (out / 'result.json').write_text(json.dumps(res, indent=1) + '\n')

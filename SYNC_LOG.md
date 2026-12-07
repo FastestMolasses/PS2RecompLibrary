@@ -3,6 +3,76 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-06 — the move onto pcsx2-agent: regenerated states, one copy under the old names, the hub's settings
+
+- **Ranges:** decomp `9fb9c76d..59061b1e` (24 commits: the move of both repositories'
+  tools onto the general fork, the regeneration of the title state, take chains and route
+  sets on the new base, the one-copy step, 18 inbox lines; `59061b1e` path-only), port
+  `8817249c..6f123884` (7 commits: tools reach the fork through the decomp's hub, recorded
+  paths and twin trees through `reference_root`, drive tables of regenerated takes;
+  `6f123884` path-only), fork docs `96a0c4fbd..a05039b29` (2 commits: `UPSTREAM_SYNC.md`
+  "a whole game across v2.9.114 to v2.9.217", the bounded `pcsx2_sessions` list).
+- **Read in the fork:** `AGENTS.md`, `agent/README.md`, the diff of `agent/docs/`
+  (`UPSTREAM_SYNC.md`, `CHANGELOG.md`, `MCP_TOOLS.md`); `agent/docs/API.md` for the
+  `pcsx2dbg.states.state_info` signature. No emulator source, no client source.
+- **Transferred, knowledge:**
+  - new `knowledge/emulator/emulator_base_move.md`: what carries across a base and what
+    does not (measured results), the ten-step procedure (remake the root from power-on,
+    replay take by take in fresh processes, the old-base build of the same layer as the
+    control, count tick stops, re-run a differing host-timed item, regenerate closed-loop
+    routes open loop from what reached the emulator, judge every memory image, end with one
+    copy under the old names), and the tools' side of a move (one hub module exporting the
+    settings, derived paths, recorded paths, the save-version check, the process name,
+    optional imports, keep-root moves with the side file, an inventory first).
+  - `determinism_and_replay.md`: section 8 (the card Format is base-specific), section 13
+    (split and whole probe blocks are one machine at a loop-top tick PC), section 14 (a
+    state-rooted chain regenerates when its root is reproducible from power-on), section 15
+    (pointer to the new doc).
+  - `session_safety.md` (polled lock starvation, process-name detection, move-not-copy with
+    the side file), `debug_fork.md` (the bounded session list; the whole-game row of the
+    proven table), `knowledge/agents/pitfalls.md` (eight rows: SPU2 host pointers, tick
+    stops, IOP memory, digest and `regen.json`, polled lock, an attribute hiding a
+    subclass method, optional imports, `pgrep -f` matching a shell), `INDEX.md`.
+- **Transferred, tools:**
+  - `tools/emulator/pcsx2_session.py` @ 59061b1e: `fork_identity`, `emulator_running`
+    (`[emulator] process_name`), the build's save-version memo and `check_state_loads`,
+    `recorded_path`, `regenerated_twin` / `recorded_state` / `state_for_build`
+    (`[emulator] regenerated_trees`, `PS2_PREFER_REGENERATED`); `ForkSession.config`
+    renamed `emu_config` (it hid `GuidedSession.config()` in the library copy too: a live
+    bug, fixed); identity in `launch.log` and `snapshot.json`; snapshots move the
+    screenshot and the state's side file.
+  - new `tools/emulator/adopt_regenerated.py` (needs-config, `[tool.adopt_regenerated]`)
+    and `tests/test_adopt_regenerated.py` (synthetic states).
+  - `record_guided_run.py`, `record_original_play.py`, `test_pcsx2_session_fork.py`
+    (40/40), `parse_pcsx2_state.py` (twin lookup; stored and deflated entries),
+    `tools/gs/gs_conformance.py`, `tools/gs/fork_pixel_refs.py`,
+    `tools/emulator/route_capture.py`, `tools/testing/reference_root.py`,
+    `tools/iop/drive_replay.py`, `port_side_reference/watch_takes.py`,
+    `tools/iop/record_drive_replay_guided.py` (note on what is not ported);
+    `templates/config/ps2project.toml`; `tools/emulator/README.md`, `tests/README.md`.
+  - Origin lines bumped on 102 copies after checking the diffs: path-only (`59061b1e`,
+    `6f123884`), the derived repo path (`694f77d1`, already config-driven here), the
+    hub's settings (`bfc66380`), recorded paths (`a7f535e9`, `036a5fb9`).
+- **Contradictions resolved:** `determinism_and_replay.md` section 14 said a state-rooted
+  chain cannot be carried to a new base (record a new boot-rooted take): overturned for a
+  chain whose root is reproducible from power-on, and the boot-rooted advice for a new
+  project kept. Section 8's card Format failure is now stated as one base's (v2.9.114),
+  not the fork's. The library's `ForkSession.config` collided with a subclass method: renamed.
+- **Not transferred (game-specific or project-bound):** `regen_chain.py`, `regen_routes.py`,
+  `register_pcsx2_agent_mcp.sh` and the port's `compare_drive_tables.py` (bound to the
+  project's trees; technique distilled into the new doc); per-area and route docs; the
+  result counts of named sets; which takes and runs were retired; the decision about the
+  old fork checkout.
+- **Inbox:** the 19 open lines of the decomp's `docs/LIBRARY_INBOX.md` removed (18
+  EMU-MIGRATE lines absorbed here; the PORT-VIDEO line was absorbed by an earlier sync).
+  The removal is uncommitted in the decomp for the owner to commit.
+- **Open / unverified:** no new code ran against an emulator from the library;
+  `adopt_regenerated.py` is tested on synthetic states only; the SPU2 allowance is known
+  for bases v2.9.114 and v2.9.217 only; whether the fork's lock still lets a polled waiter
+  starve after 0.11.0 is not checked.
+- **Marked:** decomp `59061b1e`, port `6f123884`, fork `a05039b29`. `sync_state.toml`
+  also carries the new aliases `extermination-decomp` and `extermination-recomp`.
+
 ## 2026-12-05 — the fork's discovery follow-up: `profile discover` right on a real game, `profile verify`
 
 - **Ranges:** fork docs `484716df6..96a0c4fbd` (branch `agent-debug`, 3 commits, Python

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: <port>/tools/asset_freshness.py @ aaa50ba1
+# Origin: <port>/tools/asset_freshness.py @ 6f123884
 # Status: needs-config
 # Adapt: set [tool.asset_freshness] in ps2project.toml (map, stamps, assets dir, inputs, module roots); untested on a second game
 """Asset freshness: which installed assets were made by an older exporter.

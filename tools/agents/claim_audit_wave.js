@@ -1,7 +1,7 @@
 // Claim-audit wave: one agent per subsystem verifies or refutes every DECODED /
 // VERIFIED claim in the port against the decomp's recovered C, and fixes the code.
 //
-// Origin: <port>/tools/claim_audit_wave.js @ aaa50ba1
+// Origin: <port>/tools/claim_audit_wave.js @ 6f123884
 // Status: needs-config (a prompt template; untested on a second game)
 // Adapt:  set GAME / PORT / DECOMP below (or pass them in args), keep or adjust the
 //         authority rules to your decomp's markers, and build the candidate list with

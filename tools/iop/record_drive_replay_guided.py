@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: extermination-port/tools/record_drive_replay_guided.py @ aaa50ba1
+"""Origin: extermination-port/tools/record_drive_replay_guided.py @ 6f123884
 Status: reference
 Adapt:  the three recordings are the reusable idea: (1) a watch table at the main-loop top for
         the stream reads, (2) inline log probes at the loader's read call and at its poll's return
@@ -11,6 +11,14 @@ Library changes: the absolute path of the decomp checkout was replaced by tools/
         (it finds the checkouts through environment variables instead).
 Fork:   adapted to the general fork's client 23474dc19 (version 0.8.0: the write root comes from
         the client, replays launch under the take's timing model); not run against an emulator.
+Not ported from the origin's later commits (82154a56, 435ab24c; 2026-12-06, the move to another
+        emulator base): options for the take tree, the table tree written, the user-take trees,
+        the scratch folder and the lock wait; --one-pass (the stream table, the loader reads and
+        the sound-bank answers sampled in ONE replay, so a regenerated chain is replayed once);
+        a provenance.json per take (the replaying emulator's identity:
+        pcsx2_session.fork_identity).  A start state stored under an old absolute path is found
+        by the library's ForkSession itself (pcsx2_session.recorded_path).  The method is in
+        knowledge/emulator/emulator_base_move.md.
 
 Record the comparison-only drive replay of Claude's kept guided takes.
 

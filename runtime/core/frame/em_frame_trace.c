@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_frame_trace.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_frame_trace.c @ 6f123884
  * Status: reference
  * Adapt:  See em_frame_trace.h. libc only.
  * (PS2RecompLibrary copy: not compiled or tested here. #include paths are the port's

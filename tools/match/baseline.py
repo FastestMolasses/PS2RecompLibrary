@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """m2c -> compile -> objdiff baseline harness: how close is raw m2c output?
 
-Origin: <decomp>/tools/match/baseline.py @ 61be81f3
+Origin: <decomp>/tools/match/baseline.py @ 694f77d1
 Status: needs-config (paths, container image and compiler come from ps2project.toml)
 Adapt:  [tool.match] m2c, m2c_target, m2c_prelude, default_compiler, baseline_flags.
 

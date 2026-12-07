@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <decomp>/tools/gs_conformance.py @ 61be81f3
+"""Origin: <decomp>/tools/gs_conformance.py @ bfc66380
 Status: needs-config (untested on a second game)
 Adapt:  [tool.gs_conformance] in ps2project.toml (kick point PCs, free EE RAM, source state); gs_emu.py for the session.
 
@@ -483,8 +483,16 @@ def require_software_renderer() -> None:
 
 
 def no_emulator_left() -> bool:
-    return subprocess.run(["pgrep", "-f", _TOOL.get("emulator_process_pattern", "PCSX2.app/Contents/MacOS/PCSX2")],
-                          capture_output=True).returncode != 0
+    """No emulator process exists, asked by process NAME ([emulator] process_name, default
+    "PCSX2"; `pgrep -x`): a command-line pattern also matched a shell whose command text
+    merely mentions the emulator's path (the origin's fix, decomp bfc66380).  A project
+    that sets [tool.gs_conformance] emulator_process_pattern keeps the older `pgrep -f`."""
+    pattern = _TOOL.get("emulator_process_pattern")
+    if pattern:
+        cmd = ["pgrep", "-f", pattern]
+    else:
+        cmd = ["pgrep", "-x", str((_PROJECT.emulator if _PROJECT else {}).get("process_name", "PCSX2"))]
+    return subprocess.run(cmd, capture_output=True).returncode != 0
 
 
 def free_slot() -> int | None:

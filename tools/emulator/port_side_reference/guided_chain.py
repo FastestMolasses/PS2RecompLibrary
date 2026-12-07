@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/guided_chain.py @ aaa50ba1
+"""Origin: <port>/tools/guided_chain.py @ 036a5fb9
 Status: reference
 Technique: A CHAIN OF TAKES FROM ONE START CARD, FRAME BY FRAME. Loading a save is not the
 continuous play a take recorded (scripts rerun, unsaved objects respawn), so a mid-game

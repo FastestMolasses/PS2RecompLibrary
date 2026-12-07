@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/test_gs_raster_reference.py @ aaa50ba1
+"""Origin: <port>/tools/test_gs_raster_reference.py @ 6f123884
 Status: needs-config (untested on a second game; not run in the library)
 Adapt:  GSCAP_ROOT / GS_RUNTIME_ROOT environment; the OPEN table and the batch lists follow your captures and rasterizer.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Emit the next N fan-out candidates as JSON, and append them to attempted.txt.
 
-Origin: <decomp>/tools/match/next_wave.py @ 61be81f3
+Origin: <decomp>/tools/match/next_wave.py @ 694f77d1
 Status: needs-config (paths from ps2project.toml; the pool list files are yours to build)
 Adapt:  produce the pool lists below from your own inventory; the "still needs work"
         test knows this project family's stub / asm-body markers.

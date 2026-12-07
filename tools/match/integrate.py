@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Integrate fan-out matches into the canonical build, verifying each at true objdiff 100%.
 
-Origin: <decomp>/tools/match/integrate.py @ edcd99d9
+Origin: <decomp>/tools/match/integrate.py @ 694f77d1
 Status: reference; RETIRED (running it exits with a pointer to integrate_nearmiss.py;
         the source project retired it in 0183ab84). Kept because it shows the minimal
         accept/restore loop and its two defects, listed below.

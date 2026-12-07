@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/gs_dump_prims.py @ aaa50ba1
+"""Origin: <port>/tools/gs_dump_prims.py @ 6f123884
 Status: generic
 Adapt:  --field-pixels if your field is not 512x224 (only the --big filter uses it).
 

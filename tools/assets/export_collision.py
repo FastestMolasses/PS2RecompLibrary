@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: <decomp>/tools/export_collision.py @ 61be81f3
+# Origin: <decomp>/tools/export_collision.py @ 59061b1e
 # Status: reference
 # Adapt: bakes Extermination's collision sections into a port-side container (EMCL)
 """export_collision.py - bake an id 0x44 level COLLISION WORLD into EMCL,

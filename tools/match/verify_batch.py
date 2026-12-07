@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify a list of funcs at once: objdiff each obj vs expected, print match%.
 
-Origin: <decomp>/tools/match/verify_batch.py @ 61be81f3
+Origin: <decomp>/tools/match/verify_batch.py @ 694f77d1
 Status: needs-config (paths from ps2project.toml)
 Adapt:  nothing else.
 

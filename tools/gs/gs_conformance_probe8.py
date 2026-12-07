@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <decomp>/tools/gs_conformance_probe8.py @ 61be81f3
+"""Origin: <decomp>/tools/gs_conformance_probe8.py @ 59061b1e
 Status: reference (a follow-up probe of the Extermination rasterizer work; designed packets, nothing game-derived; runs through the needs-config harness; untested on a second game)
 Adapt:  runs through the harness; `discriminate` compiles runtime/gs/em_gs_raster.c (GS_RUNTIME_ROOT) with two model-only marker registers, so it follows that file's function names.
 

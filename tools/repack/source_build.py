@@ -1,4 +1,4 @@
-# Origin: <decomp>/tools/repack/source_build.py @ 61be81f3
+# Origin: <decomp>/tools/repack/source_build.py @ 59061b1e
 # Status: reference
 # Adapt: drives the Extermination decomp's build.py/link in an isolated workspace; adapt to your build driver
 """Build fresh boot/overlay executables in an isolated, ignored workspace.

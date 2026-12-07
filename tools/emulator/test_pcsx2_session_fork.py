@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ForkSession frame steps: a tick stop that executed nothing is not a frame.
 
-Origin: <decomp>/tools/test_pcsx2_session_fork.py @ edcd99d9
+Origin: <decomp>/tools/test_pcsx2_session_fork.py @ 8a8e383a
 Status: generic (the unit checks: no emulator, no config, < 1 s; --bios: a BIOS-only
         live check that needs no game); --live is needs-config
 Adapt:  --live needs ps2project.toml and a fork state saved at the main-loop top; name
@@ -10,13 +10,18 @@ Adapt:  --live needs ps2project.toml and a fork state saved at the main-loop top
         BIOS folder ($PCSX2_AGENT_BIOS_DIR); it prints SKIPPED with the reason otherwise.
 Fork:   the driver under test was adapted to the general fork's client 23474dc19
         (version 0.8.0) and, for the configuration fingerprint, to 86b653378 (0.10.0).
-        The unit checks pass with and without the fork's client on the path (28/28).
+        The unit checks pass with and without the fork's client on the path (28/28
+        before the migration checks; 40/40 with them, 2026-12-06, without the client).
         --bios was RUN against the fork's emulator at 484716df6 (engine and client
         0.11.0, macOS, x86_64 under Rosetta 2): 50/50 with the unit checks (22 live).
         --live (a game state) was not run from this library.
         The checks added for 0.8.0 and 0.10.0 (timing model, busy/gone mapping, keep root,
         the configuration fingerprint) are this library's own; they use a stand-in for the fork's client module, so they need
         neither the fork nor a config.
+        migration_checks() (2026-12-06, this library's own, after the origin's move to
+        another emulator base): the save-version rule, recorded paths after a
+        repository move, regenerated twins, emulator detection by process name, and
+        that ForkSession has no `config` attribute to hide a subclass's config().
 History: the origin's unit checks had gone stale against the driver (the fake session
         lacked `step_ticks`, and a non-tick stop is now a TransportError, not a
         TimeoutError). Both were fixed here first and ported back to the origin in
@@ -373,23 +378,23 @@ def bios_live(fork: Path, scratch: Path, vsyncs: int = 5) -> list[tuple[str, boo
             out.append(("hello.game says a BIOS boot", isinstance(s.game, dict) and s.game.get("kind") == "bios"))
             out.append(("the timing model is 3 with whole probe blocks (a new project's default)",
                         s.timing.get("timing_model") == 3 and s.timing.get("probe_blocks") == "whole"))
-            out.append(("ForkSession.config holds a fingerprint and the reference bit",
-                        isinstance(s.config, dict) and str(s.config.get("fingerprint", "")).startswith("0x")
-                        and isinstance(s.config.get("reference"), bool)))
+            out.append(("ForkSession.emu_config holds a fingerprint and the reference bit",
+                        isinstance(s.emu_config, dict) and str(s.emu_config.get("fingerprint", "")).startswith("0x")
+                        and isinstance(s.emu_config.get("reference"), bool)))
             cfg = c.call("config").get("config") or {}
             ref = cfg.get("reference") or {}
             out.append(("the engine's `config` names the same fingerprint, with its keys",
-                        bool(s.config) and str(cfg.get("fingerprint")).lower() == s.config["fingerprint"].lower()
+                        bool(s.emu_config) and str(cfg.get("fingerprint")).lower() == s.emu_config["fingerprint"].lower()
                         and len(cfg.get("keys") or {}) > 10))
             out.append(("the generated ini with the software renderer is the reference configuration",
-                        bool(s.config) and s.config.get("reference") is True and ref.get("conforms") is True
+                        bool(s.emu_config) and s.emu_config.get("reference") is True and ref.get("conforms") is True
                         and not ref.get("deviations")))
             if ref.get("deviations"):
                 print(f"    deviations: {[d.get('key') for d in ref['deviations']]}")
             log = json.loads((scratch / "logs" / "launch.log").read_text(encoding="utf-8"))
             instance_log = Path(str((log.get("instance") or {}).get("log") or "never-written"))
             out.append(("launch.log records the configuration, the timing model and the write root",
-                        log.get("config") == s.config and log.get("timing") == s.timing
+                        log.get("config") == s.emu_config and log.get("timing") == s.timing
                         and log.get("root") == str(s.root)))
             out.append(("config_differs: the recorded launch against the live instance does not differ",
                         ps.config_differs(log, ps.fork_config(c.call("hello"))) is False))
@@ -415,7 +420,7 @@ def bios_live(fork: Path, scratch: Path, vsyncs: int = 5) -> list[tuple[str, boo
             word = s.read(0x00100000, 4)
             out.append(("a PINE read of four aligned bytes answers", isinstance(word, bytes) and len(word) == 4))
             out.append(("the fingerprint is the same after the run",
-                        ps.fork_config(c.call("hello")) == s.config))
+                        ps.fork_config(c.call("hello")) == s.emu_config))
             written = s.root / "smoke" / "input.log"
             rel = written.resolve().relative_to(keep_real)
             out.append(("a file the emulator is asked for lands under ForkSession.root, with its every-slot sidecar",
@@ -464,6 +469,65 @@ def bios_live(fork: Path, scratch: Path, vsyncs: int = 5) -> list[tuple[str, boo
     return out
 
 
+def migration_checks() -> list[tuple[str, bool]]:
+    """What the move to another emulator base added to the driver (no emulator, no config)."""
+    out = []
+    saved_cfg = dict(ps.CFG.__dict__)
+    saved_env = dict(os.environ)
+    try:
+        app = Path("/nonexistent/PCSX2.app")
+        out.append(("an equal save version loads (any case)",
+                    ps.state_version_error(Path("s.p2s"), "0x9A5D0000", "0x9a5d0000", app) is None))
+        why = ps.state_version_error(Path("s.p2s"), "0x9a590000", "0x9a5d0000", app) or ""
+        out.append(("another save version is refused, naming both versions",
+                    "0x9a590000" in why and "0x9a5d0000" in why))
+        out.append(("an unknown version on either side is no verdict",
+                    ps.state_version_error(Path("s.p2s"), None, "0x9a5d0000", app) is None
+                    and ps.state_version_error(Path("s.p2s"), "0x9a590000", None, app) is None))
+        hub = Path(ps.__file__).read_text(encoding="utf-8")
+        out.append(("ForkSession sets no `config` attribute to hide a subclass's config() (it is emu_config)",
+                    "self.config =" not in hub and "self.emu_config =" in hub))
+        out.append(("emulator_running: no process has this name",
+                    ps.emulator_running("no-such-emulator-process-name") is False))
+        with tempfile.TemporaryDirectory(prefix="fork-session-paths-") as tmp:
+            tmp = Path(tmp).resolve()
+            root = tmp / "project"
+            build = root / "build"
+            (build / "takes/t01").mkdir(parents=True)
+            (build / "takes/t01/end.p2s").write_bytes(b"old")
+            ps.CFG.ROOT, ps.CFG.BUILD = root, build
+            ps.CFG.REGENERATED_TREES = [(build / "takes", build / "takes_regen")]
+            os.environ.pop("PS2_PREFER_REGENERATED", None)
+            moved = tmp / "old-home/project/build/takes/t01/end.p2s"     # where a recording said it was
+            out.append(("recorded_path: an absolute path from before a move is found under build/",
+                        ps.recorded_path(moved) == build / "takes/t01/end.p2s"))
+            out.append(("recorded_path: a relative path is under the project root",
+                        ps.recorded_path("build/takes/t01/end.p2s") == root / "build/takes/t01/end.p2s"))
+            twin = build / "takes_regen/t01/end.p2s"
+            twin.parent.mkdir(parents=True)
+            twin.write_bytes(b"new")
+            out.append(("regenerated_twin: none without a regen.json that says identical",
+                        ps.regenerated_twin(build / "takes/t01/end.p2s") is None))
+            (twin.parent / "regen.json").write_text('{"identical": true}\n', encoding="utf-8")
+            out.append(("regenerated_twin: found when regen.json says identical",
+                        ps.regenerated_twin(build / "takes/t01/end.p2s") == twin))
+            out.append(("recorded_state: the file itself while it exists",
+                        ps.recorded_state(build / "takes/t01/end.p2s") == build / "takes/t01/end.p2s"))
+            os.environ["PS2_PREFER_REGENERATED"] = "1"
+            out.append(("recorded_state: the twin with PS2_PREFER_REGENERATED=1",
+                        ps.recorded_state(build / "takes/t01/end.p2s") == twin))
+            os.environ.pop("PS2_PREFER_REGENERATED")
+            (build / "takes/t01/end.p2s").unlink()
+            out.append(("recorded_state: the twin once the old file is gone",
+                        ps.recorded_state(build / "takes/t01/end.p2s") == twin))
+    finally:
+        ps.CFG.__dict__.clear()
+        ps.CFG.__dict__.update(saved_cfg)
+        os.environ.clear()
+        os.environ.update(saved_env)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--live", action="store_true", help="also step the original on the agent-debug fork")
@@ -478,7 +542,7 @@ def main() -> int:
                     help="--bios: a folder that does not exist yet, for the throwaway project, the logs and "
                          "the keep root; it is left in place (default: a temp folder, removed after a pass)")
     a = ap.parse_args()
-    results = (unit() + timing_checks() + config_checks() + error_checks() + skip_checks()
+    results = (unit() + timing_checks() + config_checks() + error_checks() + migration_checks() + skip_checks()
                + (live(a.state) if a.live else []))
     if a.bios:
         fork = a.fork or (Path(os.environ["PS2_PCSX2_FORK_REPO"]) if os.environ.get("PS2_PCSX2_FORK_REPO") else None)

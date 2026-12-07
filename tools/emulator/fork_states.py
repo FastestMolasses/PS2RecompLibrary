@@ -2,7 +2,7 @@
 """fork_states.py - regenerate a project's save states under the agent-debug PCSX2 fork,
 from a cold boot, and keep them in a manifest.
 
-Origin: <decomp>/tools/fork_states.py @ edcd99d9
+Origin: <decomp>/tools/fork_states.py @ bfc66380
 Status: reference (the method is general; the spans, the title driver, the save-point
         chains and the "legacy slot" targets are Extermination's, kept as the worked
         example.  Paths and the frame/phase addresses come from ps2project.toml through

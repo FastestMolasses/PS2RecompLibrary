@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/capture_sound_original.py @ aaa50ba1
+# Origin: extermination-port/tools/capture_sound_original.py @ 6f123884
 # Status: reference
 # Fork: adapted to the general fork's client 23474dc19 (version 0.8.0): files are taken from ForkSession.root (the client's write root) and the replay launches under the take's timing model; not run against an emulator
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): DECOMP/GP/OUT, EXCHANGE_PC, SND_SPANS/XCHG_SPANS, IRX_BASE and the driver offsets. Method: inline watch tables at every loop top and at the sound RPC call; --iop-ticks adds driver-wake, RPC and vsync tables.

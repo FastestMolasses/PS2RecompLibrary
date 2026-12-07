@@ -3,7 +3,7 @@
 component memory blobs (EE RAM, VU0/VU1 instr+data, IOP RAM, scratchpad,
 hardware-register dumps).
 
-Origin: <decomp>/tools/parse_pcsx2_state.py @ edcd99d9
+Origin: <decomp>/tools/parse_pcsx2_state.py @ 82b32604
 Status: generic (the extraction: extract_zstd_entry, extract_all); the bone-matrix
         scan below it is a reference technique (see "Adapt")
 Adapt:  nothing for extraction.  find_bone_matrix_runs() is a game-agnostic heuristic
@@ -75,10 +75,34 @@ SHORT_NAMES = {
 }
 
 
+def _recorded_state(p2s_path: Path) -> Path:
+    """A recorded state path whose file was removed after an emulator move, or any state
+    path under PS2_PREFER_REGENERATED=1, is read from its identical regenerated twin
+    (pcsx2_session.recorded_state, [emulator] regenerated_trees).  Without a project config
+    (this module used on its own) the path is returned unchanged."""
+    p = Path(p2s_path)
+    if p.exists() and os.environ.get("PS2_PREFER_REGENERATED") != "1":
+        return p
+    try:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.append(here)
+        from pcsx2_session import recorded_state  # noqa: PLC0415  (the session module imports this one)
+        return recorded_state(p)
+    except Exception:  # noqa: BLE001  (no ps2project.toml, no twin table: the path as given)
+        return p
+
+
 def extract_zstd_entry(p2s_path: Path, name: str) -> bytes:
-    """Read one zstd-compressed entry out of a PCSX2 save-state ZIP."""
+    """Read one entry out of a PCSX2 save-state ZIP: zstd-compressed (PCSX2's default),
+    or stored / deflated (the fork's `state_save {compression: "store" | "deflate"}`).
+    A recorded state that was replaced by its regenerated twin is read from the twin
+    (_recorded_state)."""
+    p2s_path = _recorded_state(p2s_path)
     with zipfile.ZipFile(p2s_path) as z:
         info = z.getinfo(name)
+        if info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            return z.read(name)
     with open(p2s_path, "rb") as f:
         f.seek(info.header_offset)
         lfh = f.read(30)

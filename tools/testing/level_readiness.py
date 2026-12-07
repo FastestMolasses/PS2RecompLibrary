@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/level_readiness.py @ aaa50ba1
+# Origin: extermination-port/tools/level_readiness.py @ 6f123884
 # Status: reference (the level grouping, census file names, ledger column layout, area list and alias table are Extermination's)
 # Adapt: keep the evidence rules (definitions only; a hook, a label or a size table grants nothing; a receipt counts only while its source fingerprint is current) and rebuild the tables for your route.
 """Inventory locally retained route evidence, without exporting game data.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/test_ee_float_header.py @ aaa50ba1
+# Origin: extermination-port/tools/test_ee_float_header.py @ 6f123884
 # Status: needs-config
 # Adapt: point EEFLOAT_RUNTIME / [tool.eefloat] runtime_dir at your copy of em_ee_float.h; record vectors for the full proof (EEFLOAT_NO_RECORDINGS=1 runs only header == Python model).
 """Check the native header em_ee_float.h against the recorded

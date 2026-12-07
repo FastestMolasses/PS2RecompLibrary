@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Harvest body-correct near-miss C from agent scratch folders into // NEARMISS files.
 
-Origin: <decomp>/tools/match/harvest_nearmiss.py @ 61be81f3
+Origin: <decomp>/tools/match/harvest_nearmiss.py @ 694f77d1
 Status: needs-config (paths, container, compilers; the scratch layout is a parameter)
 Adapt:  [tool.match] harvest_glob (where your agents left their variants) and
         harvest_compiler (the lane's compiler directive; the origin harvested an

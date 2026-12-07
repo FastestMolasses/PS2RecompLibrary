@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pcsx2_session.py - drive the ORIGINAL game in a debugging PCSX2 build, frame by frame.
 
-Origin: <decomp>/tools/pcsx2_session.py @ edcd99d9
+Origin: <decomp>/tools/pcsx2_session.py @ 59061b1e
 Status: needs-config (untested on a second game); adapted to the general fork's client
         23474dc19 (version 0.8.0: keep root, instance root from the client, profile
         check, timing model, busy/gone) and, for the configuration fingerprint only,
@@ -9,7 +9,12 @@ Status: needs-config (untested on a second game); adapted to the general fork's 
         BIOS-only (test_pcsx2_session_fork.py --bios: launch, run lock, keep root,
         hello, fingerprint, vsync runs, PINE, an input log and its replay, close); not
         run with a game since the adaptation (step(), snapshot(), the profile check
-        against a disc)
+        against a disc).  Ported by hand from the origin's move to another emulator
+        base (2026-12-06; not run here): the configuration is `emu_config` (it was
+        `config`, which hid GuidedSession.config()), fork_identity, the save-version
+        check before and after the launch, recorded_path, regenerated twins
+        ([emulator] regenerated_trees), emulator_running() by process name, snapshot
+        moves its files and the state's side file out of the write root
 Adapt:  fill [emulator] in ps2project.toml (the fork paths, bios_dir, profile; see
         README.md "Config keys") and write the game's profile file (the fork's
         agent/docs/PROFILES.md).  The debugging fork's own Python package `pcsx2dbg`
@@ -105,7 +110,7 @@ runs (fork_timing); a recording replays exactly only under the model that
 made it, so every take's own metadata records it and probe_blocks_for() says
 what to launch a replay with.
 
-Configuration (fork 0.10.0): `ForkSession.config` is the emulation-affecting
+Configuration (fork 0.10.0): `ForkSession.emu_config` is the emulation-affecting
 configuration's fingerprint and whether it is the fork's reference configuration
 (fork_config); speed hacks, clamp and round modes, game fixes and the BIOS are
 part of "the same machine", so everything recorded on the instance stores it and
@@ -332,6 +337,7 @@ class _Config:
         # were made before 0.4.0 or on upstream block shapes).
         v = (_env("BLOCKS") or self._emu("blocks") or "canonical").strip().lower()
         if v not in ("canonical", "upstream"):
+            from ps2project import ConfigError
             raise ConfigError(f'[emulator] blocks / PS2_PCSX2_BLOCKS: "canonical" or "upstream", not {v!r}')
         return v
 
@@ -349,6 +355,23 @@ class _Config:
     @cached_property
     def FORK_MANIFEST(self) -> Path:
         return self.FORK_STATES / "manifest.json"
+
+    @cached_property
+    def PROCESS_NAME(self) -> str:          # [emulator] process_name: the emulator's process name (pgrep -x)
+        return str(self._emu("process_name", "PCSX2"))
+
+    @cached_property
+    def REGENERATED_TREES(self) -> list:    # [emulator] regenerated_trees: [[old, twin], ...] (optional)
+        # After a move to another emulator base: each recorded tree whose save states were
+        # regenerated into a twin tree beside it (paths relative to the project root).
+        # recorded_state() / state_for_build() read a state's identical twin through it.
+        out = []
+        for pair in self._emu("regenerated_trees", []) or []:
+            if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+                from ps2project import ConfigError
+                raise ConfigError("[emulator] regenerated_trees: a list of [old, twin] path pairs")
+            out.append((self._path(pair[0]), self._path(pair[1])))
+        return out
 
     # -- the legacy backend (a stock PCSX2 with PINE + a v1 DebugServer) -------------
     @cached_property
@@ -598,6 +621,207 @@ def config_differs(meta: dict | None, now: dict | None) -> bool | None:
     return str(a).lower() != str(b).lower()
 
 
+def fork_identity(hello: dict, app: Path | None = None) -> dict:
+    """What everything recorded on an instance stores about it: {"timing", "config",
+    "engine", "build_save_version", "app"} (fork_timing, fork_config, the engine version,
+    the build's save-state version, the emulator build).  A replay selects its timing
+    model, renderer, MTVU and card from the recording's own metadata, never from a
+    default (../../knowledge/emulator/emulator_base_move.md), and the save
+    version says which builds can continue from the recording's states."""
+    emu = hello.get("emulator") or {}
+    return {"timing": fork_timing(hello), "config": fork_config(hello),
+            "engine": hello.get("server_version"), "build_save_version": emu.get("save_version"),
+            "app": str(app or CFG.FORK_APP)}
+
+
+def emulator_running(name: str | None = None) -> bool:
+    """Whether any emulator process exists, by process NAME ([emulator] process_name,
+    default "PCSX2"; `pgrep -x`).  Not by command line: a shell whose command text merely
+    mentions the emulator's path (another lane waiting for the lock, a pgrep in a script)
+    matched `pgrep -f` and read as a running emulator.  POSIX only: without pgrep (Windows)
+    this answers False and the run lock is the only guard."""
+    try:
+        r = subprocess.run(["pgrep", "-x", name or CFG.PROCESS_NAME], capture_output=True)
+    except FileNotFoundError:
+        return False
+    return r.returncode == 0
+
+
+# -- save versions: a state loads only in a build of the emulator base that saved it -------
+# The save version each emulator build reported when this project last launched it, so a
+# state that cannot load is refused BEFORE a launch:
+# {"<binary>|<size>|<mtime_ns>": "0x9a5d0000"}, in <[paths] build>/pcsx2_build_save_versions.json.
+
+def _build_versions_file() -> Path:
+    return CFG.BUILD / "pcsx2_build_save_versions.json"
+
+
+def _build_key(app: Path) -> str | None:
+    app = Path(app)
+    binary = app / "Contents/MacOS/PCSX2" if app.suffix == ".app" else app
+    try:
+        st = binary.stat()
+    except OSError:
+        return None
+    return f"{binary.resolve()}|{st.st_size}|{st.st_mtime_ns}"
+
+
+def build_save_version(app: Path) -> str | None:
+    """The save version the build `app` reported when this project last launched it, or None."""
+    key = _build_key(app)
+    try:
+        return json.loads(_build_versions_file().read_text(encoding="utf-8")).get(key) if key else None
+    except (OSError, ValueError):
+        return None
+
+
+def remember_build_save_version(app: Path, version: str | None) -> None:
+    key = _build_key(app)
+    if not key or not isinstance(version, str):
+        return
+    path = _build_versions_file()
+    try:
+        known = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        known = {}
+    if known.get(key) != version:
+        known[key] = version
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(known, indent=1) + "\n", encoding="utf-8")
+
+
+def state_info_version(state: Path) -> str | None:
+    """The save version of exactly this file ("0x9a590000"), read with the fork's client
+    (`pcsx2dbg.states.state_info`, the fork's API.md "Versions"); None when the client
+    cannot say.  No twin lookup."""
+    fork_python()
+    try:
+        from pcsx2dbg.states import state_info   # the fork's MIT client
+        return state_info(Path(state)).get("save_version")
+    except (ImportError, OSError, ValueError, KeyError):
+        return None
+
+
+def state_save_version(state: Path) -> str | None:
+    """The save version of the file a recorded state path stands for (recorded_state)."""
+    return state_info_version(recorded_state(state))
+
+
+def state_version_error(state: Path, state_ver: str | None, build_ver: str | None, app: Path) -> str | None:
+    """None when `state` loads in the build (or either version is unknown), else the message."""
+    if not state_ver or not build_ver or int(state_ver, 16) == int(build_ver, 16):
+        return None
+    return (f"{state} has save version {state_ver}; the emulator {app} loads only {build_ver}. "
+            "A save state loads only in a build of the emulator base that saved it: run a build "
+            "of that base ([emulator] fork_app / PCSX2_AGENT_APP), or regenerate the state on this "
+            "build by replay (knowledge/emulator/emulator_base_move.md of the library)")
+
+
+def check_state_loads(state: Path, app: Path | None = None, hello: dict | None = None) -> str | None:
+    """Raise RuntimeError when `state` cannot load in the build `app` ([emulator] fork_app):
+    judged by the build's own `hello` when given (and remembered), else by the version this
+    project saw the same build report before (unknown: let it launch; the session checks
+    again after `hello`).  Returns the state's save version."""
+    app = Path(app or CFG.FORK_APP)
+    ver = state_save_version(Path(state))
+    if hello is not None:
+        build = (hello.get("emulator") or {}).get("save_version")
+        remember_build_save_version(app, build)
+    else:
+        build = build_save_version(app)
+    why = state_version_error(Path(state), ver, build if isinstance(build, str) else None, app)
+    if why:
+        raise RuntimeError(why)
+    return ver
+
+
+# -- recorded paths and regenerated twins (an emulator move, a repository move) ------------
+
+def recorded_path(value: str | Path) -> Path:
+    """A path a recording stored (a take's start state, a trace's source state): relative =
+    under the project root; absolute = as it is when it exists, else the same path under
+    this project's build folder ([paths] build), found by that folder's name in the stored
+    path.  Recordings made before the repository moved name the old location and are never
+    rewritten.  A path inside a twin tree that was folded back into its old tree
+    ([emulator] regenerated_trees, adopt_regenerated.py) resolves to the old tree."""
+    p = Path(value)
+    if not p.is_absolute():
+        return CFG.ROOT / p
+    if p.exists():
+        return p
+    build = CFG.BUILD
+    if build.name not in p.parts:
+        return p
+    here = build.joinpath(*p.parts[p.parts.index(build.name) + 1:])
+    if here.exists():
+        return here
+    for old, twin in CFG.REGENERATED_TREES:
+        try:
+            rel = here.relative_to(twin)
+        except ValueError:
+            continue
+        if (old / rel).exists():
+            return old / rel
+    return p
+
+
+def regenerated_twin(state: Path) -> Path | None:
+    """The state another emulator base regenerated for `state` (the same relative path under
+    the twin tree of [emulator] regenerated_trees), when it exists and the `regen.json`
+    beside it says the regenerated machine is identical; else None."""
+    state = Path(state).resolve()
+    for old, twin_tree in CFG.REGENERATED_TREES:
+        old = old.resolve()
+        if old in state.parents:
+            twin = twin_tree / state.relative_to(old)
+            try:
+                ok = json.loads((twin.parent / "regen.json").read_text(encoding="utf-8")).get("identical") is True
+            except (OSError, ValueError):
+                ok = False
+            return twin if ok and twin.exists() else None
+    return None
+
+
+def prefer_regenerated() -> bool:
+    """$PS2_PREFER_REGENERATED=1: read the regenerated twin wherever one exists (the proof
+    run made before any old copy is removed)."""
+    return os.environ.get("PS2_PREFER_REGENERATED") == "1"
+
+
+def recorded_state(state: str | Path) -> Path:
+    """The file to READ for a recorded state path (memory extracted from it, its version,
+    its digest): the path itself while it exists; its identical regenerated twin once the
+    old file is gone, or always with PS2_PREFER_REGENERATED=1.  A path with neither comes
+    back unchanged, for the caller's own error."""
+    p = recorded_path(state)
+    if p.exists() and not prefer_regenerated():
+        return p
+    twin = regenerated_twin(p)
+    return twin if twin is not None else p
+
+
+def state_for_build(state: Path, app: Path | None = None) -> Path:
+    """The state to LOAD in the build `app`: `state` itself, or its identical regenerated
+    twin when `state` was saved by another emulator base and the twin by this build's.
+    Without a known build version or without a twin, `state` (check_state_loads then says
+    why it cannot load)."""
+    app = Path(app or CFG.FORK_APP)
+    if not Path(state).exists():
+        return recorded_state(state)
+    build = build_save_version(app)
+    if not isinstance(build, str):
+        return Path(state)
+    ver = state_info_version(state)
+    if not ver or int(ver, 16) == int(build, 16):
+        return Path(state)
+    twin = regenerated_twin(state)
+    if twin is not None and (state_info_version(twin) or "").lower() == build.lower():
+        print(f"pcsx2_session: {state} is another base's state; loading its identical "
+              f"regenerated twin {twin}", file=sys.stderr, flush=True)
+        return twin
+    return Path(state)
+
+
 def read_input_log(path):
     """An input log the fork wrote (`input_log {on, path}`), as the fork's
     `pcsx2dbg.inputs.InputLog`: every pad slot when the log has its `.ports` file
@@ -711,15 +935,15 @@ def fork_state(name: str | Path, generation: str | None = None) -> Path:
     key = str(name)
     p = Path(key)
     if p.suffix == ".p2s":
-        rp = p.resolve()
+        rp = recorded_path(p).resolve()
         for k, v in states.items():
             old = v.get("old")
             if old and (CFG.ROOT / old).resolve() == rp and not k.startswith("phase/"):
                 key = k
                 break
         else:
-            if rp.exists():
-                return rp
+            if rp.exists() or regenerated_twin(rp) is not None:
+                return recorded_state(rp)
             raise KeyError(f"{name}: not a state the fork manifest replaces")
     if key.startswith("phase/"):
         generation, key = "phase", key[len("phase/"):]
@@ -732,7 +956,7 @@ def fork_state(name: str | Path, generation: str | None = None) -> Path:
                            "(fork_states.py boot --phase-lock, or generation='base')")
     if key not in states:
         raise KeyError(f"{name}: not in {CFG.FORK_MANIFEST} (keys: {', '.join(sorted(states))})")
-    path = (CFG.FORK_STATES / states[key]["file"]).resolve()
+    path = recorded_state((CFG.FORK_STATES / states[key]["file"]).resolve())
     if not path.exists():
         raise FileNotFoundError(path)
     return path
@@ -1589,8 +1813,13 @@ class ForkSession(OriginalSession):
     snapshot() saves with the fork's exact `state_save` into the write root
     and takes original.png from `gs_field` (the displayed field).
 
-    The state must be one the fork saved (a stock build's states carry another
-    save version and do not load); fork_state() resolves names through
+    The state must be one this build can load: its save version must equal the
+    build's (`hello.emulator.save_version`; a stock build's states, and the states
+    of another upstream base of the fork, do not load).  A state known not to load
+    is refused before the launch when this project launched the same build before
+    (check_state_loads), else right after `hello`; a state with an identical
+    regenerated twin for this build loads the twin (state_for_build, [emulator]
+    regenerated_trees).  fork_state() resolves names through
     <[emulator] fork_states>/manifest.json.
     The session takes the run lock ([emulator] run_lock) itself (waiting up to
     `lock_wait` seconds for another run to finish) and releases it on close;
@@ -1600,8 +1829,10 @@ class ForkSession(OriginalSession):
     moves it or a human removes it (the fork's `sessions clean`).
 
     After the launch: `self.game` is what runs (`hello.game`: kind, serial,
-    crc), `self.timing` the timing model (fork_timing), `self.config` the
-    configuration fingerprint (fork_config; None before fork 0.10.0),
+    crc), `self.timing` the timing model (fork_timing), `self.emu_config` the
+    configuration fingerprint (fork_config; None before fork 0.10.0; not named
+    `config`, because a subclass's config() method building its launch would be
+    hidden by it), `self.identity` what recordings store (fork_identity),
     `self.versions` the client/engine pair.  The project's profile is checked against the running
     game with the fork's own rule (serial and optional crc): a profile for
     another game shuts the instance down and raises, unless
@@ -1688,14 +1919,20 @@ class ForkSession(OriginalSession):
         self.mtvu = FORK_MTVU if mtvu is None else mtvu
         if boundary_timeout:
             self.boundary_timeout = boundary_timeout
-        self.state = Path(state).resolve() if state is not None else None
+        self.state = recorded_path(state).resolve() if state is not None else None
         if self.state is not None and not self.state.exists():
-            raise FileNotFoundError(self.state)
+            self.state = recorded_state(self.state).resolve()   # removed after an emulator move: its twin
+            if not self.state.exists():
+                raise FileNotFoundError(self.state)
         self.bios_only = bool(bios_only)
         if self.bios_only and self.state is not None:
             raise ValueError("bios_only: a BIOS boot loads no state (state must be None)")
         self.rtc = rtc
         self.app = Path(app or CFG.FORK_APP)
+        self.state_requested = self.state
+        if self.state is not None:
+            self.state = state_for_build(self.state, self.app).resolve()
+        self.state_save_version: str | None = None
         self.iso = None if self.bios_only else Path(iso or CFG.DEFAULT_ISO)
         self.renderer = int(_env("FORK_RENDERER", "13")) if renderer is None else renderer
         lock = CFG.RUN_LOCK if lock is FROM_CONFIG else lock
@@ -1722,7 +1959,8 @@ class ForkSession(OriginalSession):
         self.hello: dict = {}
         self.game: dict | None = None        # hello.game (fork 0.6.0+): kind, serial, crc, title
         self.timing: dict = {}               # fork_timing(hello): timing_model, probe_blocks, engine
-        self.config: dict | None = None      # fork_config(hello): fingerprint, reference (fork 0.10.0+)
+        self.emu_config: dict | None = None  # fork_config(hello): fingerprint, reference (fork 0.10.0+)
+        self.identity: dict = {}             # fork_identity(hello): what recordings store
         self.versions: dict | None = None    # the client's compatibility() with this engine
         self.profile_check: dict | None = None
         self._fs = None
@@ -1754,15 +1992,59 @@ class ForkSession(OriginalSession):
         """Runs that predate the lock (legacy route_capture) share PINE's socket
         and port 21512: never start while any PCSX2 emulator process exists."""
         deadline = time.monotonic() + self.lock_wait
-        while subprocess.run(["pgrep", "-f", "^[^ ]*PCSX2.app/Contents/MacOS/PCSX2"],
-                             capture_output=True).returncode == 0:
+        while emulator_running():
             if time.monotonic() > deadline:
                 raise RuntimeError("another PCSX2 emulator is still running")
             time.sleep(2)
 
+    def _check_state_version(self) -> None:
+        """Refuse, before anything is launched, a state this build cannot load (known when
+        this project launched the same build before: build_save_version)."""
+        if self.state is not None:
+            self.state_save_version = check_state_loads(self.state, self.app)
+
+    def _after_hello(self, hello: dict) -> None:
+        """Everything a session learns from `hello`: the server and client check, the
+        timing model, the configuration and the identity, the build's save version (a state
+        this build cannot load ends the session here), the probe block shape asked for, and
+        the profile against the running game.  GuidedSession (record_guided_run.py) calls
+        it too."""
+        self.versions = check_fork_server(hello)
+        self.hello = hello.get("emulator", {})
+        self.game = hello.get("game")
+        self.timing = fork_timing(hello)
+        self.emu_config = fork_config(hello)
+        self.identity = fork_identity(hello, self.app)
+        remember_build_save_version(self.app, self.hello.get("save_version"))
+        if self.state is not None:
+            why = state_version_error(self.state, self.state_save_version, self.hello.get("save_version"), self.app)
+            if why:
+                raise RuntimeError(why)
+        if getattr(self, "probe_blocks", None) in ("split", "whole") \
+                and self.timing["probe_blocks"] != self.probe_blocks:
+            # an engine before 0.8.0 knows split blocks only; a client before 0.8.0 ignores the option
+            raise RuntimeError(f"asked for {self.probe_blocks} probe blocks, the instance runs "
+                               f"{self.timing['probe_blocks']} (engine {self.timing['engine']}): "
+                               "rebuild the emulator and use the client from the same tree")
+        self.profile_check = self._check_profile(hello)
+
+    def _wait_vm(self, c) -> None:
+        """wait_vm, and when the VM never starts, say whether the state's save version is
+        why (a state the build cannot load never starts the VM)."""
+        try:
+            c.wait_vm(self.ready_timeout)
+        except BaseException:
+            try:
+                self._after_hello(c.call("hello"))
+            except (Exception, TransportError) as e:
+                if "save version" in str(e):
+                    raise RuntimeError(str(e)) from None
+            raise
+
     def _start(self) -> "ForkSession":
         fork_python()
         from pcsx2dbg.launcher import Session, LaunchConfig   # the fork's MIT launcher
+        self._check_state_version()
         self.log_dir.mkdir(parents=True, exist_ok=True)
         lane = FORK_LANE
         if lane is not None:
@@ -1802,20 +2084,8 @@ class ForkSession(OriginalSession):
         # before anything can raise: close() clears the pad through self.debug, and the
         # default one talks to port 21512, which in a lane is another session's emulator
         self.debug = ForkV1Debug(self._inst.port, c, on_mutate=self._vm_mutated)
-        c.wait_vm(self.ready_timeout)
-        hello = c.call("hello")
-        self.versions = check_fork_server(hello)
-        self.hello = hello.get("emulator", {})
-        self.game = hello.get("game")
-        self.timing = fork_timing(hello)
-        self.config = fork_config(hello)
-        if getattr(self, "probe_blocks", None) in ("split", "whole") \
-                and self.timing["probe_blocks"] != self.probe_blocks:
-            # an engine before 0.8.0 knows split blocks only; a client before 0.8.0 ignores the option
-            raise RuntimeError(f"asked for {self.probe_blocks} probe blocks, the instance runs "
-                               f"{self.timing['probe_blocks']} (engine {self.timing['engine']}): "
-                               "rebuild the emulator and use the client from the same tree")
-        self.profile_check = self._check_profile(hello)
+        self._wait_vm(c)
+        self._after_hello(c.call("hello"))
         self.load_state_info = c.call("state")
         c.call("halt")
         self.debug.call({"cmd": "pad_set", "clear": True})
@@ -1835,7 +2105,8 @@ class ForkSession(OriginalSession):
         (self.log_dir / "launch.log").write_text(json.dumps(
             {"instance": self._inst.info(), "hello": self.hello, "state": str(self.state),
              "blocks": "upstream" if self.upstream_blocks else "canonical",
-             "timing": self.timing, "config": self.config, "engine": self.timing.get("engine"),
+             **self.identity, "state_requested": str(self.state_requested),
+             "state_save_version": self.state_save_version,
              "game": self._game_id(), "versions": self.versions, "profile_check": self.profile_check,
              "root": str(self.root), "keep_dir": str(self.keep_dir)}, indent=1) + "\n", encoding="utf-8")
         self._ee_cycle = c.call("state").get("ee_cycle")
@@ -2018,15 +2289,18 @@ class ForkSession(OriginalSession):
                           ("Scratchpad.bin", "scratchpad.bin")):
             (out / dst).write_bytes(extract_zstd_entry(src, name))
         field = self._client.call("gs_field", path=f"snap/field{self._snaps:03d}.png")
-        shutil.copyfile(self.root / f"snap/field{self._snaps:03d}.png", out / "original.png")
+        # moved, not copied: a write root left empty lets the launcher drop the keep folder at close
+        shutil.move(str(self.root / f"snap/field{self._snaps:03d}.png"), out / "original.png")
         shutil.move(str(src), out / "state.p2s")
+        side = src.with_name(src.name + ".json")      # the fork's provenance side file (0.10.0+)
+        if side.exists():
+            shutil.move(str(side), out / "state.p2s.json")
         phase = read_phase(self)
         info = {"emulator": "fork", "fork_rev": self.hello.get("rev"), "fork_hash": self.hello.get("hash"),
                 "save_version": sv.get("save_version"), "source_state": str(self.state),
-                # the timing model the snapshot was made under (replay under the same one:
-                # probe_blocks_for), the engine version and what was running
-                "timing": self.timing, "config": self.config,
-                "engine": self.timing.get("engine"), "game": self._game_id(),
+                # the instance: timing model (replay under the same one: probe_blocks_for),
+                # configuration, engine, save version, build (fork_identity); what was running
+                **self.identity, "game": self._game_id(),
                 "source_sha256": self._digest, "frames_stepped": self.frames_stepped,
                 "main_loop_counter": phase["counter"], "vsync_counter": phase["vsync"],
                 "frame_index": phase["frame_index"], "field": phase["field"],

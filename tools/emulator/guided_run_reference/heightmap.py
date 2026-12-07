@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """heightmap.py - floor heights from exported collision, for route scouting (REFERENCE COPY, whole).
 
-Origin: <decomp>/tools/guided_run/heightmap.py @ 61be81f3
+Origin: <decomp>/tools/guided_run/heightmap.py @ 59061b1e
 Status: reference
 Adapt: load() reads the source project's own collision container ("EMCL" v1: a header, vertices,
        polygons with a plane, a vertex ring and an attribute byte) or a live grid section through

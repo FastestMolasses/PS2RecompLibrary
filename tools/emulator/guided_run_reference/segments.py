@@ -1,6 +1,6 @@
 """segments.py - the guided run's segments, one per take (REFERENCE COPY, stripped).
 
-Origin: <decomp>/tools/guided_run/segments.py @ 61be81f3
+Origin: <decomp>/tools/guided_run/segments.py @ 59061b1e
 Status: reference
 Adapt: write your own beats and SEGMENTS for your game; keep Segment, beats(), mark(), the
        done helpers, the guard / calm pattern and the registry shape (EXTRA_BEATS, OBJECTIVES,

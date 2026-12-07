@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/audit_claims.py @ c0bbc187
+# Origin: extermination-port/tools/audit_claims.py @ 6f123884
 # Status: needs-config (untested on a second game)
 # Adapt: [tool.audit_claims] port_root, decomp_root, claim_regex, func_regex; decomp_status() encodes the decomp's file markers (// NEARMISS first line, INCLUDE_ASM stubs): change it to your conventions.
 """Extract the port's confidence CLAIMS so each can be checked against the decomp.

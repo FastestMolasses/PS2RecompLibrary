@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/iop_tick_align.py @ aaa50ba1
+# Origin: extermination-port/tools/iop_tick_align.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): DECOMP/ORIG/FORK_PY, 128 half-lines per driver tick, 525 per field. Method: fit the emulator's driver-tick line and emit per-counter phase entries so a comparison measures game code, not the capture's timer.
 """Where the ORIGINAL's IOP driver ticked against each RPC 0x64 exchange (the PCSX2 fork's capture).

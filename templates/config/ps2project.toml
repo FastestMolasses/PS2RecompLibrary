@@ -117,6 +117,11 @@ image         = ""                  # REQUIRED: Linux image with qemu-user + wib
 #                                   #   profile's extra.state_prefix is read when this is absent)
 # fork_states   = "build/reference/fork-states"   # states the fork saved + manifest.json
 # session_logs  = "build/emulator_session"
+# process_name  = "PCSX2"           # the emulator's process name: "is an emulator running" asks by NAME
+#                                   #   (pgrep -x), never by command line (a shell mentioning the path matched)
+# regenerated_trees = []            # only after a move to another emulator base: [["<old tree>", "<twin tree>"], ...]
+#                                   #   (project-relative); an old state name then loads its identical regenerated
+#                                   #   twin (knowledge/emulator/emulator_base_move.md)
 #
 # Game addresses: the PROFILE is authoritative (tick.pc, memory.loop_counter, memory.vsync_counter,
 # memory.<pad.memory>, pad.latency_ticks, and the project's own memory.frame_index / memory.field).
@@ -131,6 +136,11 @@ image         = ""                  # REQUIRED: Linux image with qemu-user + wib
 # field         = 0x00000000        # = profile memory.field (optional)
 # Recorder, probe and video keys ([tool.record_original_play], [tool.record_guided_run],
 # [tool.video_compare], ...): tools/emulator/README.md and tools/video/README.md.
+
+# [tool.adopt_regenerated]          # only after a move to another emulator base (tools/emulator/adopt_regenerated.py)
+# state_trees = [["fork_refs", "fork_refs_regen"]]   # [old, twin] folders under [paths] build whose states pair up
+# table_trees = []                  # [old, twin] table folders: files only the twin holds move into the old tree
+# link_trees  = []                  # folders searched for other hard-linked names of an old state (default: the old trees)
 
 # ---- tools/decomp ------------------------------------------------------------------
 

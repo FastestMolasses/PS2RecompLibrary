@@ -2,7 +2,7 @@
 // mentions. Which are real behaviour gaps, which are plumbing a native port need not
 // mirror? Triage only: no code is written in this round.
 //
-// Origin: <port>/tools/gap_triage_wave.js @ aaa50ba1
+// Origin: <port>/tools/gap_triage_wave.js @ 6f123884
 // Status: needs-config (a prompt template; untested on a second game)
 // Adapt:  set GAME / PORT / DECOMP below (or pass them in args); adjust the port's
 //         naming note (the original port used an em_* prefix); build the candidate

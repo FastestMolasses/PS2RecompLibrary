@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/take_clock.py @ aaa50ba1
+"""Origin: <port>/tools/take_clock.py @ 6f123884
 Status: reference
 Technique: BACK-FILL A COLUMN BY REPLAY. A take recorded before the recorder sampled some
 value (here the game's world clock, which enemy timers read) is replayed exactly on the

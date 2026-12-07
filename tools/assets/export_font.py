@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: <decomp>/tools/export_font.py @ 61be81f3
+# Origin: <decomp>/tools/export_font.py @ 59061b1e
 # Status: reference
 # Adapt: 1bpp glyph atlas builder; the glyph advance table was removed (read it from your game)
 """export_font.py - extract the engine's two UI fonts to assets/font.emfn.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: extermination-port/tools/export_module_loader.py @ aaa50ba1
+"""Origin: extermination-port/tools/export_module_loader.py @ 6f123884
 Status: reference
 Adapt:  the technique is general (derive every read the original loader will make from the
         archive's own headers, with the loader's own sector rounding, and export exactly those

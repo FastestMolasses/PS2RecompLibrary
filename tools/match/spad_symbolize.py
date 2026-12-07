@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Convert PS2 scratchpad address literals in src/*.c to symbol references.
 
-Origin: <decomp>/tools/match/spad_symbolize.py @ 61be81f3
+Origin: <decomp>/tools/match/spad_symbolize.py @ 694f77d1
 Status: needs-config ([tool.match] spad_addrs = ["0x7000....", ...], or --addr on the
         command line; [paths] src). `--selftest` needs no project and was run on this copy.
 Adapt:  list the scratchpad addresses YOUR game's original referenced as externs. The

@@ -1,4 +1,4 @@
-"""Origin: <decomp>/tools/youtube_video/gamelook.py @ 61be81f3
+"""Origin: <decomp>/tools/youtube_video/gamelook.py @ 59061b1e
 Status: reference
 Adapt: this draws ONE game's look: it parses the source port's own exported asset formats
 (.emfn font sheet, .emha / .emir sprite atlases, .emmd message colours) and uses colours and

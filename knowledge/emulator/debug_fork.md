@@ -143,9 +143,10 @@ What a project passes (**tool**):
 - `pcsx2_launch {boot_recording: true}` and `pcsx2_capture {action: "record_start" |
   "record_state" | "record_take" | "record_stop" | "regenerate" ...}`: recordings rooted
   at power-on ([determinism_and_replay.md](determinism_and_replay.md) section 14).
-- `pcsx2_sessions {}` lists every session on the machine; `{reap: true}` and
-  `{clean: true}` (each with `dry_run`) remove only what is disposable. No MCP tool
-  deletes a recording or stops another agent's session.
+- `pcsx2_sessions {}` lists live sessions and the newest 10 ended (`limit`, `all`; it
+  used to list all and hit the reply cap); `{reap: true}` and `{clean: true}` (each with
+  `dry_run`) remove only what is disposable. No MCP tool deletes a recording or stops
+  another agent's session.
 - `pcsx2_symbols {action: "build", sources: [...]}` merges the project's own symbol
   lists into one file and loads it (lowest priority first).
 
@@ -536,6 +537,7 @@ base v2.9.217, generated minimal ini):
 | `test_exactness` (every feature against the run without it, in cycles and whole-machine state) | 82/82 on the test program and on one commercial game. 0.11.0 moved no timing: recordings of the previous base replay identically, and a 0.10.0 build gives equal records at every vsync from one state |
 | `test_moments` (0.11.0): states saved in the middle of a disc read, a movie, a memory-card access and with voices sounding, restored in the same process and in a fresh one; thousands of vsyncs after a restore; input replay with sticks and two pad slots | all equal to the run that never restored: the BIOS, and one commercial game over 8,750 vsyncs from power-on ([exactness.md](exactness.md) section 3) |
 | Boot-rooted recordings made on base v2.9.114, regenerated on v2.9.217 (the full test, 18/18, run on engines 0.10.0 and 0.11.0) | identical by vsync and by tick: BIOS, test program, 8,749 vsyncs of one game ([determinism_and_replay.md](determinism_and_replay.md) section 14) |
+| One game's whole state-rooted chain (79 takes, 676,625 ticks, timing models 1 and 2) moved from base v2.9.114 to v2.9.217, take by take in fresh processes (source project, 2026-12-06; the fork's `UPSTREAM_SYNC.md` "A whole game") | 79 of 79 identical; one upstream difference found (a fresh card's Format), with the old-base build as the control ([emulator_base_move.md](emulator_base_move.md)) |
 | Recordings made by 0.7.0 with the tick armed (300-tick hash logs) | replay to identical cycle counts and hashes on 0.8.0 **with split probe blocks** (checked by hand, not a repository test) |
 
 Limits of that evidence: one game, one route, one machine, the software renderer, MTVU
@@ -591,7 +593,7 @@ differences against the old recordings are not chased until then).
 
 - `<decomp>/docs/PCSX2_FORK.md`, `docs/PCSX2_FORK_GS_DIFF.md` (summary), `docs/PCSX2_TESTING.md`,
   `docs/CAPTURES_AUDIO.md`, `docs/CAPTURES_C7.md`, `docs/PIPELINE_PERF.md` (sections 1 to 3, 8), `CLAUDE.md`
-- fork (general fork, branch `agent-debug`, at `484716df6`, version 0.11.0; documentation only): fork `AGENTS.md` (the fork's own top section), fork `README.md`, fork `agent/README.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/BUILD.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/SAFETY.md`, fork `agent/docs/API.md` (versions, busy or gone, the capture disk budget, configuration provenance, `activity`, `step_ticks {pads}`, a second connection), fork `agent/docs/DETERMINISM.md`, fork `agent/docs/EXACTNESS.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/LEGAL.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/CONTRIBUTING.md`, fork `agent/docs/MCP_TOOLS.md`, fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"), fork `agent/profiles/example.json`, fork `agent/mcp.example.json`
+- fork (general fork, branch `agent-debug`, at `484716df6`, version 0.11.0; documentation only): fork `AGENTS.md` (the fork's own top section), fork `README.md`, fork `agent/README.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/BUILD.md`, fork `agent/docs/PROFILES.md`, fork `agent/docs/SAFETY.md`, fork `agent/docs/API.md` (versions, busy or gone, the capture disk budget, configuration provenance, `activity`, `step_ticks {pads}`, a second connection), fork `agent/docs/DETERMINISM.md`, fork `agent/docs/EXACTNESS.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/LEGAL.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/CONTRIBUTING.md`, fork `agent/docs/MCP_TOOLS.md`, fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"), fork `agent/profiles/example.json`, fork `agent/mcp.example.json`; at `a05039b29` (2026-12-06): fork `agent/docs/CHANGELOG.md` (the bounded sessions list), fork `agent/docs/MCP_TOOLS.md`, fork `agent/docs/UPSTREAM_SYNC.md` ("A whole game")
 - fork, earlier game-named copy (documentation only): its entry and build docs and its agent guide, determinism, safety, recipes, roadmap and troubleshooting docs, for the measurements and history above. In the general fork they are `agent/docs/AGENT_GUIDE.md`, `agent/docs/DETERMINISM.md`, `agent/docs/RECIPES.md`, `agent/docs/PERFORMANCE.md`
 - `<legacy bridge>/ADVANCED_DEBUG_DESIGN.md`, `README.md`, `TESTING.md` (documentation only; the earlier design)
 - `<port>/docs/PCSX2_2_8_LEARNINGS.md`

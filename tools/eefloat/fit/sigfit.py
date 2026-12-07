@@ -1,4 +1,4 @@
-# Origin: Extermination/tools/ee_float/fit/sigfit.py @ edcd99d9
+# Origin: Extermination/tools/ee_float/fit/sigfit.py @ 59061b1e
 # Status: reference (session scripts that chose the model's VU clamp flags; they predate the model's final helper names and were not re-run for this library)
 # Adapt: fits (clamp fs, clamp ft, clamp ACC, NaN order) per recorded VU form and lists the flags a recording cannot separate; adapt the paths at the bottom.
 import sys, json, itertools

@@ -29,6 +29,16 @@ behaviour) or **macOS**.
 - A session takes the lock for exactly as long as an emulator of its own runs, and
   waits for it like any job (`lock_wait`). Recorders take it per take, so other lanes
   get turns between takes.
+- **A polled lock starves a waiter** (**measured**, source project 2026-12-06): when one
+  tool re-takes the lock back to back (a batch of short sessions), a second tool that
+  polls for it can wait indefinitely; one lane's items waited up to 35 minutes behind a
+  chain of short sessions. A batch driver pauses a few seconds between takes (longer
+  than the waiters' poll interval), or the lock queues its waiters; the fork's lock
+  does not queue (**unverified** for versions after 0.11.0).
+- **"Is an emulator running?" is asked by process name** (`pgrep -x PCSX2`; the
+  library's `pcsx2_session.emulator_running()`, `[emulator] process_name`), never by
+  command line: a command-line pattern also matched a shell whose text merely named the
+  emulator's path (another lane waiting for the lock).
 - Parallel instances: a parent takes the lock once and gives workers a *lane number*
   and the held-lock path; a worker accepts the held lock only if an ancestor process
   holds it. Each lane gets its own debug port and PINE slot.
@@ -269,8 +279,14 @@ Where recordings live (**tool**, since 0.7.0): the emulator writes every capture
 the instance root, which is under the keep root, and no cleaning command removes it
 (section 5). With a durable keep root named, a recording is safe where it was written;
 with the default keep root (in the temp folder) the operating system removes it within
-days, so move it into the project's durable (ignored) folder at once. A crashed
-session's files stay under `<keep root>/<session id>/`; collect them from there. Write
+days, so move it into the project's durable (ignored) folder at once. Move, do not
+copy, and move a state's side file (`<state>.json`, the fork's provenance, 0.10.0+) with
+it: a write root left empty lets the launcher drop the keep folder, and a copy leaves a
+second one under the keep root for good (the library's drivers:
+`record_original_play.collect`, `ForkSession.snapshot`). Leftovers are removed only with
+the client's `sessions clean`, never `rm` (**convention**, source project 2026-12-06,
+`docs/LIBRARY_INBOX.md`). A crashed session's files stay under
+`<keep root>/<session id>/`; collect them from there. Write
 new captures to new folders: a single file written to an existing path (a state, a
 table, a WAV) is overwritten without a question, and `capture_start` refuses a folder
 that is not empty. Keep folders hold data derived from the BIOS and the disc: never
@@ -359,5 +375,5 @@ A request that gets no reply is a **host condition, never the game's answer**. S
 
 - `<decomp>/docs/PCSX2_FORK.md` ("Rules that come with it", "Never stop what you did not start", VU1 thread, pixel references), `CLAUDE.md` ("Verification toolkit", "Temporary artifacts and cleanup"), `docs/CAPTURES_AUDIO.md`, `docs/CAPTURES_C7.md` (common rules), `.claude/skills/orchestrator/SKILL.md` (sections 5, 8)
 - fork (general fork, branch `agent-debug`, at version 0.11.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout): fork `agent/docs/SAFETY.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/API.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/TROUBLESHOOTING.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/AGENT_GUIDE.md`, fork `agent/docs/EXACTNESS.md` (the renderer rows)
-- `<decomp>/tools/pcsx2_session.py`, `tools/record_original_play.py`, `tools/record_guided_run.py`, `tools/ps2_card.py`
+- `<decomp>/tools/pcsx2_session.py`, `tools/record_original_play.py`, `tools/record_guided_run.py`, `tools/ps2_card.py`; decomp `docs/LIBRARY_INBOX.md` (2026-12-06: the polled lock, process detection by name), decomp commit bfc66380
 - project memory: `stop-only-own-emulator`, `no-fullscreen-takeover`, `pcsx2-software-renderer-for-captures`, `pcsx2-audio-recording-for-comparisons`, `keep-all-recordings`

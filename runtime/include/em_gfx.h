@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/em_gfx.h @ c0bbc187
+ * Origin: extermination-port/src/em_gfx.h @ 6f123884
  * Status: reference
  * Adapt:  The graphics contract as it grew with one game: a legacy GPU path (skinned meshes,
  *         overlay canvases, light rigs, shadow passes, object units) plus the GS-frame path.

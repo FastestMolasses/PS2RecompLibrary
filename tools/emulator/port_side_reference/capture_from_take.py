@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/capture_from_take.py @ aaa50ba1
+"""Origin: <port>/tools/capture_from_take.py @ 6f123884
 Status: reference
 Technique: TAKES AS CAPTURES. A kept take ends with an exact save state; a save state is a zip
 whose entries are EE RAM, the scratchpad and GS memory. This tool unpacks each take's end

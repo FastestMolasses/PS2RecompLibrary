@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: Extermination/tools/game_census.py @ 61be81f3
+# Origin: Extermination/tools/game_census.py @ 59061b1e
 # Fork: the dynamic part reaches the emulator through record_original_play / record_guided_run (general fork's client 23474dc19, version 0.8.0); not run against an emulator
 # Status: reference (boot layout constants, the overlay list, ledger file names and the boundary ranges are Extermination's; the four-part method is generic)
 # Adapt: static: point it at your ELF, function list and overlays; dynamic: your emulator probes and kept recordings; port: your naming rule for translated functions; report: your ledgers.

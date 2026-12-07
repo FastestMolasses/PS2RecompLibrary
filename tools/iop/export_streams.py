@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: extermination-port/tools/export_streams.py @ aaa50ba1
+"""Origin: extermination-port/tools/export_streams.py @ 6f123884
 Status: reference
 Adapt:  the technique is general (walk the code's own cue tables, export only the sectors the
         game can ask for, keep the original sector numbers so the reader is addressed as the

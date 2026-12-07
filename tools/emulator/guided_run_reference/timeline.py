@@ -1,6 +1,6 @@
 """timeline.py - when each beat of a guided take ran, and what happened (REFERENCE COPY, tables trimmed).
 
-Origin: <decomp>/tools/guided_run/timeline.py @ edcd99d9
+Origin: <decomp>/tools/guided_run/timeline.py @ bfc66380
 Status: reference
 Adapt: EV_SPANS (the per-tick words the events come from), take_ticks() (which bytes of a row mean
        area / script running / loading / title / end sequence), the name tables and the pool names

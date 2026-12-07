@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/compare_spu2_alignment.py @ aaa50ba1
+# Origin: extermination-port/tools/compare_spu2_alignment.py @ 6f123884
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): VOICE_NAMES, the emrec import from the decomp's video_compare, the port's build/ layout. Method: pair WAV spans by recording segment/offset, report uncovered frames, bounded lag only as a diagnostic.
 """Compare aligned original/native audio captures without fitting or resampling.

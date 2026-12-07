@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unified wave integrator with NEARMISS support (THE integrator).
 
-Origin: <decomp>/tools/match/integrate_nearmiss.py @ edcd99d9
+Origin: <decomp>/tools/match/integrate_nearmiss.py @ 694f77d1
 Status: needs-config (untested on a second game; test_integrate_nearmiss.py covers the
         guards with synthetic objects and was run against this copy)
 Adapt:  [tool.match] compilers, nearmiss_registry, inject_relocs, build_module_dir.

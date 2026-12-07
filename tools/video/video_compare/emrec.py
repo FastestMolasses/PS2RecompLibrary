@@ -1,4 +1,4 @@
-"""Origin: <decomp>/tools/video_compare/emrec.py @ 61be81f3
+"""Origin: <decomp>/tools/video_compare/emrec.py @ 59061b1e
 Status: reference
 Adapt: the file format, the segment scheduler and the PNG writer carry over as they are. The
 sync phases (phase_of), the address table (ADDR: Extermination example values, overridden key

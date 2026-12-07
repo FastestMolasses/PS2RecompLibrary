@@ -5,7 +5,7 @@ export const meta = {
 }
 // eegcc_wave.js: ee-gcc lane: SDK / libc / libgcc region functions to byte-identical C, near-miss aware
 //
-// Origin: <decomp>/tools/match/eegcc_wave.js @ edcd99d9
+// Origin: <decomp>/tools/match/eegcc_wave.js @ 59061b1e
 // Status: reference (a Claude Code Workflow script; the prompt text is the lesson)
 // Adapt:  replace every <<PLACEHOLDER>> (see README.md in this folder). Function and data
 //         names of the form func_00XXXXXX / D_00XXXXXX / jtbl_00XXXXXX inside the prompt

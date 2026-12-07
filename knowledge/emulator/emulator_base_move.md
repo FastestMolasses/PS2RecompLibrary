@@ -84,7 +84,13 @@ section 2):
    (`PS2_PREFER_REGENERATED=1`). Tool: `../../tools/emulator/adopt_regenerated.py`
    (report changes nothing; apply only on the owner's word: the old-format files are
    gone afterwards). Until then old names load their twins
-   (`pcsx2_session.state_for_build`, `[emulator] regenerated_trees`).
+   (`pcsx2_session.state_for_build`, `[emulator] regenerated_trees`). Outcome in the
+   first project (2026-12-06): 362 states adopted, the four twin trees removed, the
+   port's quick sweep 407/407 on the adopted states; about 350 old-format states with no
+   regenerated copy stay as data (tests still read memory out of them). A test that
+   needs "an old-version state" must then pick one with no adopted copy (decomp
+   `tools/test_pcsx2_session_fork.py` at ff856206 switched its refusal check for that
+   reason).
 10. **Recordings store absolute paths** (a take's start state, a trace's source state).
    Resolve them through one function that falls back to the same path under the
    repository (`pcsx2_session.recorded_path`) rather than rewriting recordings.

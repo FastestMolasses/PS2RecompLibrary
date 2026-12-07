@@ -430,6 +430,39 @@ Measured chain from "the message service pushes a voice cue" to the key-on **[Ex
   was identical; only completion frames differed. Treat every such row as "disc/IOP
   timing", never as a port bug, and never as the console's truth.
 
+### IOP modules from the disc (no IOP capture needed)
+
+*Measured on the first project (2026-12-07); the relocation rules are the MIPS System V
+ABI's REL relocations and the import/export layout the public PS2SDK declares.* An
+oracle run of original IOP code can take its modules straight from the disc's IRX files
+instead of a save state's IOP RAM
+([../../tools/iop/iop_disc_image.py](../../tools/iop/iop_disc_image.py)):
+
+- **Load like the module loader.** One loadable segment per IRX (`.text`, `.rodata`,
+  `.data`, `.bss`), relocated at a chosen base: R_MIPS_32 adds the base, R_MIPS_26 adds
+  base >> 2 to the jump field, R_MIPS_LO16 adds to the low half, and **R_MIPS_HI16
+  takes its carry from the next LO16 of the same table** (a relocator without the carry
+  failed 119 words of one driver). BSS zeroed. Each import stub (a return word, then a
+  word whose low half is the slot) is replaced by a jump to slot N of the exporting
+  library's table.
+- **Leave everything else zero** (other modules, the kernel) and list unlinked imports;
+  assert the run never fetches one. No module init needs to run when the footprint shows
+  the path reads nothing init writes.
+- **Prove base independence:** build the image again at another pair of bases (other
+  order, other low halves, so every HI16 carry differs) and require identical results.
+  The bases are the loader's run-time allocations; use a capture's only to compare with
+  it.
+- **Record a footprint:** every instruction byte fetched and every RAM byte read before
+  the same run wrote it, the stack included. Two images equal on the footprint give the
+  same run. With a capture, once: every `.text`/`.rodata` word outside the import and
+  export tables equals the capture (1298 relocated words in the first project), every
+  linked stub equals it, and the disc image equals the capture on every footprint byte.
+- **The footprint exposes original code reading uninitialised stack.** First project:
+  for two of ten effect modes the sound library read two words of an attribute block the
+  driver never wrote on that path, so their value was old stack contents. The exporter
+  pins the capture's two words to reproduce its file; what the console's driver-thread
+  stack holds there is **unverified**, and four effect rows carry that assumption.
+
 ## 10. Verification pattern that worked
 
 1. **Driver oracle.** Run the original module in a MIPS interpreter over captured IOP
@@ -555,5 +588,7 @@ Measured chain from "the message service pushes a voice cue" to the key-on **[Ex
   first status query"), `docs/CAPTURES_AUDIO.md`, `docs/PCSX2_FORK.md` ("Disc timing at
   loads: fork against v2.6.3"), `docs/REPACK_INVENTORY.md` (IRX file list),
   `docs/SUBSYSTEMS.md` (init_io row)
+- extermination-recomp `docs/DISC_ONLY.md` ("disc-spu2"), `tools/iop_disc_image.py`,
+  `tools/export_spu2_effects.py` @ bf0e9d25
 - project memory: `faithful-experience-not-hardware.md`, `frame-timing-before-video.md`,
   `sony-manuals-allowed.md` (it replaced `no-leaked-docs.md`)

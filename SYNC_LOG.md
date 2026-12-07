@@ -3,6 +3,73 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-07 — every asset from the player's disc alone
+
+- **Ranges:** decomp `59061b1e..544da74c` (9 commits: the repositories' renames, the
+  base move's "one copy" done, the public README and the tracked build-image
+  Containerfile, ten inbox lines), port `6f123884..bf0e9d25` (37 commits: ten disc-only
+  lanes and the one-command setup), fork `a05039b29` (nothing new).
+- **Transferred, knowledge:**
+  - new `knowledge/assets/disc_only_assets.md`: the release gate (the whole generated
+    recipe on empty checkouts, the required list from an open() log, measured result),
+    the four capture classes (placed disc bytes, run-time numbers, GS memory,
+    verification only) and the "needs a capture often only verifies" tell, the
+    capture-shaped stand-in with one recorded-only split, growing load cursors pinned
+    per profile, numbers-only tables, a rule over recorded data, the census with a
+    digest guard, upload-chain replay, original builders run over the disc-built image
+    for run-time GS state, the one command, pitfalls.
+  - `iop_and_disc_streams.md` new section "IOP modules from the disc" (relocation with
+    the HI16 carry, linking by slot, base independence, footprint, the uninitialised
+    stack read); `spu2_audio.md` (presets now from the disc's IRX files; the pinned
+    stack residue is unverified on a console).
+  - `re_method.md` section 6, `textures_clut_gs.md` section 5, `modding_pipeline.md`
+    section 7 (the one command; a step table is not a recipe),
+    `census_and_completion.md` section 7 (the release gate as a finish-line source),
+    `next_project_plan.md` phase 5 gate, `knowledge/agents/pitfalls.md` (five rows:
+    lane proofs on clones, the wrapper grep, capture triage, SIP stripping `DYLD_*`, a
+    harness filtering its own prefix), `emulator_base_move.md` step 9 (the adoption's
+    outcome), `toolchain_setup.md` (track both image definitions in your own repo).
+  - templates: `CLAUDE.port.md` (Assets: the one command; a capture may verify, never
+    feed bytes), `docs/FINISH_LINE.md`, `ps2project.toml` key list; the example config
+    carries the first project's setup as `[tool.setup_assets]`; `PLATFORMS.md` rows.
+- **Transferred, tools:**
+  - new `tools/assets/pipeline/setup_assets.py` (needs-config, `[tool.setup_assets]`;
+    reuses `pin_target.py`'s ISO9660 reader) and `build_asset_recipe.py` (needs-config;
+    the Python constants became a rules file, `asset_recipe_rules.example.json`).
+  - new `tools/iop/iop_disc_image.py` (generic: the game's module names and capture
+    bases removed, `build_image` replaces the sound-image helper, `Footprint.attach`
+    takes any interpreter with load/save).
+  - new `tools/testing/openlog/` (library-born: the first project's logger was never
+    committed): an open()/openat()/fopen() logger and the log-to-list step.
+  - `tools/audio/export_spu2_effects.py` @ bf0e9d25 (reference): the disc path, base
+    independence and footprint checks; the stack residue and the reference digest are
+    blank placeholders here (capture-derived values).
+  - `guided_chain.py` @ 2098e8a0 (the recorded source state resolved through
+    `recorded_path`); `Containerfile.permuter` origin now the tracked
+    `docker/permuter.Containerfile` @ f9b74057; `Dockerfile` and
+    `test_pcsx2_session_fork.py` origin bumps (comment change; a live check the library
+    copy does not have).
+  - tests: `test_iop_disc_image.py`, `test_asset_setup.py`, `test_openlog.py` (80 unit
+    tests and the scaffold smoke pass on macOS).
+- **Contradiction resolved:** `modding_pipeline.md` said to delete the capture path once
+  the disc path is byte-identical; the first project instead kept it as a check that
+  runs only over recorded captures, so every machine with captures re-proves the disc
+  path (the run with captures is also how one broken wrapper surfaced). The
+  row now says so.
+- **Read and left out (game-specific):** `disc_capture.py`, `area_disc.py`,
+  `disc_cursors.py`, `texture_census.py`, `sfx_disc_rule.py`, `export_disc_state.py`
+  (their patterns are in the new doc; their code is tied to one game's loader, pools and
+  formats), the recipes, the required list, the facts and census JSON files, the ~90
+  per-area exporter edits, `docs/STARTUP.md` row commands, the decomp's public README,
+  the repository renames and locations. The projects' new uncommitted LICENSE files were
+  not read (the library does not track project licences).
+- **Open / unverified:** `openlog` on Linux (written, never compiled); `setup_assets.py`
+  and `build_asset_recipe.py` on a real second project; the console value of the two
+  stack words the sound library reads uninitialised.
+- **Inbox:** the ten 2026-12-07 lines of the decomp's `docs/LIBRARY_INBOX.md` absorbed
+  and removed there.
+- **Marked:** decomp `544da74c`, port `bf0e9d25`.
+
 ## 2026-12-06 — the move onto pcsx2-agent: regenerated states, one copy under the old names, the hub's settings
 
 - **Ranges:** decomp `9fb9c76d..59061b1e` (24 commits: the move of both repositories'

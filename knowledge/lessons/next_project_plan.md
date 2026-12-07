@@ -163,7 +163,11 @@ percentage of compiled units.
   disc. Exporters for the port are build steps with recorded recipes and freshness stamps.
 - **Copy.** `../assets/`, `../../tools/repack`, `../../tools/assets` (as `reference`).
 - **Exit gate.** Loose files to byte-identical containers and disc; every port asset is
-  produced from the user's disc alone by a recorded command.
+  produced from the user's disc alone by a recorded command. Write exporters so from
+  the first one: a capture may verify, never feed bytes (the first project converted
+  120 capture-dependent steps in one late day of lanes; [../assets/disc_only_assets.md](../assets/disc_only_assets.md)).
+  The release gate itself (the whole generated recipe on empty checkouts, the
+  required-file list from an open() log) is run before each release.
 
 ### Phase 6. Port foundation (entry: phases 1-3 done; frame-machine functions are C)
 
@@ -283,3 +287,4 @@ What moves the estimate:
   faithful-experience-not-hardware, continuous-runs, human-play-recording,
   guided-run-rules, no-long-tests-by-default, efficiency-and-model-tiers,
   orchestrator-authority, no-ps2recomp, vu0-inline-asm-approved)
+- port `docs/DISC_ONLY.md` ("The one command"); decomp `docs/LIBRARY_INBOX.md` (2026-12-07)

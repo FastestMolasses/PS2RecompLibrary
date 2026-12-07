@@ -326,3 +326,33 @@ draw_env1_offset = 0x40                          # context 1's (FRAME_1, XYOFFSE
 
 [tool.youtube_video.addr]
 vitals = 0x008104D0             # three floats sampled per tick: health (+0) and infection (+8)
+
+# The port's ps2project.toml (a second file in the port checkout) holds the disc-only
+# setup. What the first project's tools/setup_assets.py hard-coded, as this config
+# (tools/assets/pipeline/setup_assets.py, build_asset_recipe.py):
+# [tool.setup_assets]
+# recipe     = "tools/asset_recipe.json"
+# required   = "tools/asset_required.txt"           # 413 files, from an open() log of the guided run
+# logs       = "build/setup_assets"
+# elf_dest   = "../extermination-decomp/config/SCUS_971.12"
+# iso_link   = "../extermination-decomp/Extermination-rebuilt.iso"
+# venv       = "../extermination-decomp/.venv"
+# packages   = ["numpy", "pygltflib", "splat64[mips]==0.40.1"]
+# stamp      = ["python3", "tools/asset_freshness.py", "stamp"]
+# [tool.setup_assets.cwd]
+# decomp     = "../extermination-decomp"
+# [[tool.setup_assets.copy_dir]]
+# disc       = "OVERLAY"
+# dest       = "../extermination-decomp/extract/OVERLAY"
+# [[tool.setup_assets.prepare]]
+# name       = "extract"
+# done_when  = "../extermination-decomp/extract/manifest.txt"
+# from_disc  = ["DATA/INDEX.IDX", "DATA/DATA.DAT"]
+# cwd        = "decomp"
+# cmd        = ["python3", "tools/extract_data.py", "extract", "--index", "{tmp}/INDEX.IDX",
+#               "--data", "{tmp}/DATA.DAT", "--out", "extract"]
+# [tool.build_asset_recipe]
+# base       = "tools/asset_recipe_first_level.json"   # 87 steps, proven from an empty assets tree
+# map        = "tools/asset_exporters.json"
+# rules      = "tools/asset_recipe_rules.json"
+# out        = "tools/asset_recipe.json"               # 244 steps

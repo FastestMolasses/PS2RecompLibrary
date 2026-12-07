@@ -1,0 +1,24 @@
+{
+ "what": "Example rules file for build_asset_recipe.py (made-up step names in the shape the first project needed; paths only, no data).",
+ "producers": {
+  "area03x_split": ["tools/export_area03x_level.py", "tools/export_area03x_tables.py", "tools/export_area03x_sfx.py"]
+ },
+ "extra_before": {
+  "area03x_split": [
+   {"name": "area03x_textures", "cwd": "port", "cmd": ["python3", "tools/export_area03x_textures.py"], "outputs": []}
+  ]
+ },
+ "move_before": {"area19x_split": "area19s1_split"},
+ "move_after": {"area03x_split": "area04_tables", "ending_background": "second_half_all"},
+ "extra_outputs": {
+  "area03x_split": ["assets/levels/03/sub1/shadow_receivers.emsr"]
+ },
+ "extra": [
+  {"after": "game_over", "steps": [
+   {"name": "ending_screens", "cwd": "port", "cmd": ["python3", "tools/export_game_over.py"], "outputs": ["assets/startup/ending_0.emui"]}
+  ]},
+  {"after": null, "steps": [
+   {"name": "movie_e007", "cwd": "port", "cmd": ["python3", "tools/export_movie.py", "--disc-path", "/MOVIE/E007.PSS", "--out", "assets/movies/e007.mov"], "outputs": ["assets/movies/e007.mov"]}
+  ]}
+ ]
+}

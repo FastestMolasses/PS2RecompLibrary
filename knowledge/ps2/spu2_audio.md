@@ -155,7 +155,12 @@ ladder of boundaries, climbed from the top.
   an exporter runs the original driver's dispatcher and the resident sound library's
   setters for both cores and every effect mode inside the IOP interpreter, with SPU2 MMIO in
   separate storage, and writes the resulting tap words to a local ignored file. Nothing is
-  embedded (`tools/audio/export_spu2_effects.py`, `em_spu2_effects.c`).
+  embedded (`tools/audio/export_spu2_effects.py`, `em_spu2_effects.c`). Since port
+  bf0e9d25 the driver and the sound library are loaded from the disc's IRX files, not
+  from a capture's IOP RAM, with identical records
+  ([iop_and_disc_streams.md](iop_and_disc_streams.md) "IOP modules from the disc"); the
+  echo and delay modes read two words of uninitialised stack, pinned from the capture
+  (their console value is **unverified**).
 - Which sounds are sent to reverb is game data. Extermination example: only tones with one
   flag bit set (97 of 99 exported key-ons); the "every SFX track sets the send" claim was
   wrong (section 15).
@@ -564,7 +569,8 @@ same assertions. Synthetic tests prove the documented arithmetic, never hardware
   `docs/SFX_REGISTRY_FIRST_LEVEL.md`, `docs/SOUND_SECOND_HALF.md`, `docs/LEVEL2_AUDIO.md`,
   `docs/AREA11_PANEL_SFX.md`, `docs/IOP_STREAM.md` (driver table, stated models),
   `docs/LEVEL_SMOKE.md` ("The sound state"), `docs/STARTUP.md` (developer switches),
-  `docs/FIDELITY_FEATURES.md`, `docs/PORT_PROFILES.md`, `docs/FINISH_LINE.md` (R04).
+  `docs/FIDELITY_FEATURES.md`, `docs/PORT_PROFILES.md`, `docs/FINISH_LINE.md` (R04),
+  `docs/DISC_ONLY.md` ("disc-spu2", "disc-sfx").
 - Port code `src/em_audio.h`, `src/audio/**`, `src/game/em_spu2_*.{c,h}`,
   `em_sfx.{c,h}`, `em_sfx_bank.{c,h}`, `em_bgm.{c,h}`, `em_sound_bank.{c,h}`,
   `em_ee_sound_lib.{c,h}`, `em_movie_sound.{c,h}`, `em_replay_audio.h`; tools

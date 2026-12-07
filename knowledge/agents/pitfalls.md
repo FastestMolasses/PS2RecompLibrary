@@ -63,6 +63,9 @@ a general rule; they are labelled "Example". Grep by keyword; do not read whole.
 | A running smoke fails mid-way for no code reason | another lane re-exported through shared links | Freeze the running lane's links to real files first; re-export to a new path and `mv` (atomic rename). |
 | An asset was never loaded at all and nobody noticed | no audit of installed assets against what the code reads | Run an asset freshness / usage audit at milestones. |
 | An exporter writes into main from a worktree | assets were linked as one directory symlink | Link assets per file inside real directories so exporters refuse to write through a link ([tools/agents/worktree_link.py](../../tools/agents/worktree_link.py)). |
+| Every lane proved its export steps from the disc alone; the first whole run on empty checkouts failed | each lane proved on a clone of the installed assets, where ordering bugs and files no step lists are invisible (three ordering bugs, 18 unlisted files) | Prove the release gate with one run of the whole composed recipe on empty checkouts of every repository ([../assets/disc_only_assets.md](../assets/disc_only_assets.md) section 1). |
+| A later lane's run of an older wrapper fails after a merge that passed | a shared exporter helper's signature changed; five per-area wrappers that call or monkeypatch it by name broke silently | After changing a shared helper, grep every caller and monkeypatch by name and run them. |
+| An exporter "needs the emulator" | usually it only verifies, or reads disc bytes the loader placed | Triage the capture accesses into four classes before planning work ([../assets/disc_only_assets.md](../assets/disc_only_assets.md) section 2). |
 
 ## 4. Emulator sessions and captures
 
@@ -175,6 +178,8 @@ and [../decomp/splat_and_symbols.md](../decomp/splat_and_symbols.md).
 | `rm -rf ../<name>` nearly deleted a repo | a scratch symlink was named after the real repo and the cwd was another directory | Never name scratch links after real repo directories; no relative recursive deletes. |
 | The x86_64 emulator's days are numbered | it runs under the OS's translation layer (*tool*: Rosetta is announced as limited after macOS 27; **unverified** beyond the source note) | Plan an arm64 build of the debugging emulator early. |
 | Compiles fail with "service not running" | the container service is off between sessions | Start it at need; do not stop one another lane uses. |
+| A `DYLD_INSERT_LIBRARIES` logger records nothing | System Integrity Protection strips `DYLD_*` from programs under `/usr/bin`, `/bin`, `/sbin`, `/System` (`timeout`, `env`, the system `python3`) and from everything they start (*tool*: macOS) | Launch the program or a non-system interpreter directly ([tools/testing/openlog](../../tools/testing/openlog/openlog.py) refuses the system ones). |
+| A child process never sees a variable you set | the test harness filters its own environment prefix (`EM_*`) from the child | Name a tool's switches outside the project prefix. |
 
 ## 9. Agent behaviour
 
@@ -229,3 +234,5 @@ Detail: [../emulator/ai_guided_play.md](../emulator/ai_guided_play.md).
   mwcc233-idiom13-unlock, producer-vein-mined-out, human-play-recording,
   pcsx2-fork-debug-tool, pcsx2-software-renderer-for-captures, no-fullscreen-takeover,
   subagents-follow-latest-user-message, finish-to-drawbridge, first-boss-goal
+- port `docs/DISC_ONLY.md` ("disc-areas-b", "The one command"), port commits 9ce9932b,
+  5bdee282; decomp `docs/LIBRARY_INBOX.md` (2026-12-07 disc-only lines)

@@ -255,6 +255,7 @@ compile_overlays = false            # true: the overlays stage compiles src/over
 # Each tool folder documents its own keys; add a table only when you start using the tool.
 #   [tool.repack]            tools/repack/README.md      (output root, resizable files, texture presets)
 #   [tool.asset_freshness]   tools/assets/pipeline/README.md
+#   [tool.setup_assets], [tool.build_asset_recipe]       tools/assets/pipeline/README.md (the one-command disc-only setup)
 #   [tool.oracle]            tools/oracle/README.md      (pinned ELF, captures, native build line)
 #   [tool.eefloat]           tools/eefloat/README.md     (recordings, emulator settings used to record)
 #   [tool.test_sweep], [tool.audit_claims], [tool.level_oracle_audit], [tool.unfilled_slots]

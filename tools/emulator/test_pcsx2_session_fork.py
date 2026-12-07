@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ForkSession frame steps: a tick stop that executed nothing is not a frame.
 
-Origin: <decomp>/tools/test_pcsx2_session_fork.py @ 8a8e383a
+Origin: <decomp>/tools/test_pcsx2_session_fork.py @ 544da74c
 Status: generic (the unit checks: no emulator, no config, < 1 s; --bios: a BIOS-only
         live check that needs no game); --live is needs-config
 Adapt:  --live needs ps2project.toml and a fork state saved at the main-loop top; name

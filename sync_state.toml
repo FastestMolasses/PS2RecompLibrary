@@ -5,12 +5,12 @@
 # `aliases` are the repo names that appear in `Origin:` headers of copied files.
 
 [sources.decomp]
-last_synced = "59061b1e"
+last_synced = "544da74c"
 aliases     = ["Extermination", "extermination-decomp", "decomp"]
 inbox       = "docs/LIBRARY_INBOX.md"   # lanes of both repos queue one-line lessons here
 
 [sources.port]
-last_synced = "6f123884"
+last_synced = "bf0e9d25"
 aliases     = ["extermination-port", "extermination-recomp", "port"]
 
 # The emulator fork is a separate GPL program (emulator and in-emulator engine GPL-3; its

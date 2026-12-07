@@ -224,4 +224,8 @@ and the relevant doc.
   frameworks, if that is the policy>
 - Assets: each subsystem doc names its exporter (they read the user's own disc/ELF and
   write ignored assets). Any app bundle that embeds the user's disc data is never shared
-  or committed.
+  or committed. One command makes every file the game opens from the disc alone:
+  `python3 tools/setup_assets.py --disc <iso>` (the generated recipe of
+  `tools/build_asset_recipe.py`; regenerate it when the step map changes). An exporter
+  must keep working without captures: a capture may verify (checks run over recorded
+  captures only), never feed bytes (library `knowledge/assets/disc_only_assets.md`).

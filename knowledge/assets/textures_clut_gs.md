@@ -128,7 +128,10 @@ never as a denial ("no disc binding exists").
   views of the same data.
 
 Then replace the capture: rebuild the same memory image from the disc and prove the
-exports byte-identical ([re_method.md](re_method.md) section 6).
+exports byte-identical ([re_method.md](re_method.md) section 6). When run-time state
+chooses which textures a catalog holds (live owners, a page replay's keys), pin those
+facts in a census with a digest of the final key set
+([disc_only_assets.md](disc_only_assets.md) section 4.3).
 
 ## 6. Residency: one address, many textures
 
@@ -212,3 +215,4 @@ function before looking for a font sheet.
   `gs_vram.py`, `vram_residency.py`, `test_clut_layout.py`, `repack/textures.py`,
   `repack/png.py`, `repack/test_textures.py`
 - port `docs/DISC_TEXTURES.md`
+- port `docs/DISC_ONLY.md` ("disc-textures", "disc-shadows"), `tools/texture_census.py`

@@ -140,6 +140,12 @@ Do it in two passes (*project convention; evidence: port `docs/DISC_TEXTURES.md`
    slot) and rebuild the same memory image from the disc. Accept it only when its output
    is **byte-identical** to every capture-derived file.
 
+Keep the capture path afterwards only as a check that runs over recorded captures when
+they exist. What a capture supplies sorts into four classes (placed disc bytes, a few
+run-time numbers, GS memory, verification only); the patterns that replaced each one,
+the release gate "every asset from the disc alone" and its one-command proof are in
+[disc_only_assets.md](disc_only_assets.md).
+
 Attribution rule used there: a texture belongs to an upload when its decode reads only
 that upload's blocks and equals the full decode. The disc-only model is itself checked by
 running the original loader routines, unmodified, under an instruction-level oracle over
@@ -217,3 +223,4 @@ that fixed it in the findings log (other work ran in between; they are not effor
 - decomp `tools/extract_data.py`, `tools/vram_residency.py`, `tools/scan_overlay_assets.py`,
   `tools/repack/test_*.py`
 - project memory: `label-is-not-evidence`, `walls-are-usually-our-bugs`
+- port `docs/DISC_ONLY.md` (the disc-only conversion, 2026-12-07)

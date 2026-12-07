@@ -65,6 +65,10 @@ said arm64 with qemu user mode, and the commands agree with the Dockerfile.)
    + decomp-permuter dependencies). **Use this one image for everything**: build,
    gate, waves. Two images invite "works in one, missing library in the other"; the
    source project started with two and converged on the superset.
+   Keep both image definitions tracked in your own repository (`docker/`), never only
+   inside an ignored third-party checkout: the first project's full-image file lived in
+   the untracked permuter clone until it published the decomp, so a fresh clone could
+   not build the image the gate needs (decomp f9b74057 moved it to `docker/`).
 7. **Smoke-test each compiler** in one container call: print the CodeWarrior help,
    compile a one-line C file with each point release, compile one with the ee-gcc
    wrapper, assemble a trivial `.s`.
@@ -216,7 +220,7 @@ Summary only; the mechanism belongs to `knowledge/decomp/pipeline.md`.
 
 ## Sources
 
-- `docker/Dockerfile`, `docker/build-wibo.sh`, `tools/permuter/Containerfile`,
+- `docker/Dockerfile`, `docker/build-wibo.sh`, decomp `docker/permuter.Containerfile` (formerly the untracked `tools/permuter/Containerfile`),
   `tools/eegcc/ee-compile.sh`, `tools/decomp/build.py` (container call, job batching,
   unit cache)
 - `docs/fanout/MATCHING_REFERENCE.md` sections 2-3, `docs/PS2_DECOMP_PLAYBOOK.md`

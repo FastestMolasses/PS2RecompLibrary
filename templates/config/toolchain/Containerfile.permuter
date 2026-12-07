@@ -2,8 +2,9 @@
 # decomp-permuter's dependencies. This is the ONE image the build, the gate and the
 # matching tools use ([container] image in ps2project.toml).
 #
-# Origin: <decomp>/tools/permuter/Containerfile @ 61be81f3 working tree (our own file
-#         inside the untracked decomp-permuter checkout)
+# Origin: <decomp>/docker/permuter.Containerfile @ f9b74057
+# (Until f9b74057 it lived untracked inside the decomp-permuter checkout; keep your
+#  build image's definition tracked in your own repository, next to the base image's.)
 # Status: template (placeholders: <<IMAGE_BASE>>, <<IMAGE_FULL>>)
 # Adapt:  the tags. Build it after the base image:
 #           container build -t <<IMAGE_FULL>> -f Containerfile.permuter .

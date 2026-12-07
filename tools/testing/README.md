@@ -21,11 +21,13 @@ Policy: [knowledge/recomp/tests_and_sweeps.md](../../knowledge/recomp/tests_and_
 | `reference_root.py` | One switch (`EM_REFERENCE`) choosing which recording set every test compares with | reference | Extermination layout | Keep the idea, replace the paths |
 | `examples/test_norender_equal.py` | Proof that a speed switch (skip the picture-only work) changes no game state: same input twice, per-frame state digests and logs compared | reference | Extermination port | Your binary and switches |
 | `examples/mutate_bounded_example.py` | A fixed 40-mutant sweep with a time bound per mutant and JSON results | reference | one Extermination module | Your mutant list |
+| `openlog/openlog.py`, `openlog/openlog.c` | Which files a whole run of the port really opens: builds a small open()/openat()/fopen() logger (DYLD interposition on macOS, LD_PRELOAD on Linux), runs a command under it (variables `OPENLOG_FILE` / `OPENLOG_PREFIX`, no project prefix; refuses a macOS system program, which strips DYLD_*), and turns the log into a sorted required-file list (successful opens only) for `../assets/pipeline/setup_assets.py` | generic (new for the library; `tests/test_openlog.py`: the list step everywhere, a live interposed run on macOS arm64; Linux untested; no Windows) | a command that plays the game (a whole recorded playthrough), a host C compiler | nothing |
 | `census/route_census.py` | Dynamic census of a route: a one-shot breakpoint on every function entry, re-armed per route label; two-pass determinism check; per-label and union reports; per-level deltas | reference (needs the project's route capture and emulator session modules) | emulator, route captures | Reuse the core; rewrite the route |
 | `census/game_census.py` | Whole-game census: static reachability (calls, tail jumps, code-built address constants, data words equal to entries) + dynamic coverage of every kept recording (count probes) + port coverage (naming rule, binding constants, ledgers) + report with classes P / A / B / C / D | reference | ELF, overlays, recordings, port tree | Constants, overlay list, ledgers, boundary ranges |
 | `census/cut_content_census.py`, `census/test_cut_content_census.py` | Static census of content the code never reaches (records paired with the only code paths that request them); a small constant-argument tracer with synthetic unit tests | reference | Extermination data layouts | The pairing rules |
 
-Checked for this library: every Python file parses (`python3 -m py_compile`).
+Checked for this library: every Python file parses (`python3 -m py_compile`);
+`openlog` has its own tests (above).
 `python3 -m unittest test_cut_content_census` (from `census/`, synthetic fixtures, no
 game data) was run: 8 tests, OK. Nothing else was run (all need a project).
 

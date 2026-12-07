@@ -28,6 +28,9 @@ Lane <NAME>, <DATE>, against port main `<hash>`. The user's goal (<DATE>): "<QUO
    recording dies; none loads a game; a weapon is never fired.>
 3. **Static reading of the port's fail-stop sites.**
 4. **The area and subsystem docs' open items.**
+5. **The disc-only release gate:** export steps that still read emulator captures, and
+   files the game opens that no recipe step makes (library
+   `knowledge/assets/disc_only_assets.md`).
 
 Not run for this list: <the original; the port beyond reading its source>.
 

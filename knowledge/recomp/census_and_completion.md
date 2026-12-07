@@ -177,6 +177,10 @@ the code was ever *run live against the original*. The finish-line list is built
    initializers and produced 37 false leads out of 50; validate on a known case
    (remove one real store and expect the report).
 5. Open items from the subsystem docs.
+6. **The disc-only release gate**: every file the port opens, made from the player's
+   disc alone by one command on empty checkouts
+   ([../assets/disc_only_assets.md](../assets/disc_only_assets.md)). The first project
+   found 120 of 195 export steps reading emulator captures when it first checked, late.
 
 Each row: ID, what a player does to get there, original addresses, port status,
 effort, **how to prove it** (a short capture of the original, named), lane.
@@ -251,3 +255,4 @@ effort, **how to prove it** (a short capture of the original, named), lane.
 - Extermination (decomp): `tools/route_census.py`, `tools/game_census.py`,
   `tools/cut_content_census.py`, `tools/test_cut_content_census.py`.
 - Project memory: `first-level-census.md`.
+- port `docs/DISC_ONLY.md` ("The one command"); decomp `docs/LIBRARY_INBOX.md` (2026-12-07)

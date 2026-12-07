@@ -176,7 +176,7 @@ sweep, or a family spelling.
   `docs/fanout/MATCHING_REFERENCE.md` sections 7, 9, `docs/fanout/MATCHING_GUIDE.md`
   (wave summary: rejected permuter output)
 - `tools/match/permuter/*.sh`, `tools/match/permute.py`, `tools/match/permuter*_wave.js`,
-  `tools/permuter/Containerfile`, the one-line local diff in the permuter checkout
+  decomp `docker/permuter.Containerfile` (formerly the untracked `tools/permuter/Containerfile`), the one-line local diff in the permuter checkout
 - `docs/PROGRESS.md` (s82 permuter outcome, s83 campaign)
 - project memory: `permuter-campaign-ready.md`, `producer-vein-mined-out.md`,
   `m2c-permuter-pipeline.md`, `eegcc-branch-likely-wall.md`

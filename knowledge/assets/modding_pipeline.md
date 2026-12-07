@@ -202,8 +202,16 @@ Pitfalls paid for (*orchestrator skill, "Pitfalls already paid for"; port CLAUDE
 | An exporter refuses to change an already installed table (safety check) and a lane needs it to grow | export to a private build folder, check that nothing is dropped and each changed window keeps the old bytes as a prefix, then copy over the installed file and re-run to confirm |
 | A fixed-capacity registry meets a bigger catalogue | it must **refuse**, never truncate (a 512-slot texture registry correctly refused a 579-key area; the fix was a measured larger capacity) |
 | One file written by two steps | make the order explicit in the map; the later step is the owner of record |
-| A capture-derived asset silently differs from the disc-derived one | prove them byte-identical once, then delete the capture path ([re_method.md](re_method.md) section 6) |
+| A capture-derived asset silently differs from the disc-derived one | prove them byte-identical once; keep the capture path only as a check that runs over recorded captures when they exist, never as an input the export needs ([disc_only_assets.md](disc_only_assets.md); refines the earlier "delete the capture path") |
 | Exporters with hard-coded inputs and outputs | every exporter takes explicit `--iso/--elf/--extract/--assets/--scratch`; defaults are conveniences, never the only way |
+
+**The one command.** The step map is not yet a recipe: a release needs one ordered,
+generated recipe that makes every file the game opens from the disc alone
+(`build_asset_recipe.py` + `setup_assets.py`, the required list from an open() log),
+proven once on empty checkouts ([disc_only_assets.md](disc_only_assets.md) sections 1
+and 5). A table of steps in a doc is not that proof: the first project's startup table
+said of itself that no test re-ran all steps from an empty tree, and several rows named
+a tool and "its recorded mode" instead of a command.
 
 Receipts: an audit runner (`level_asset_audit.py`) records per profile the scripts run,
 their source hashes, exit codes and timings, never asset bytes; it refuses to run if the
@@ -269,3 +277,6 @@ Several agents or lanes share one checkout's ignored `assets/`. Rules:
 - decomp `.claude/skills/orchestrator/SKILL.md` sections 3, 4 and 8
 - project memory: `keep-all-recordings`, `prototype-findings-local-only`,
   `rm-absolute-paths-only`
+- port `docs/DISC_ONLY.md` ("disc-scene", "The one command"), `docs/STARTUP.md` ("Honest
+  limits of this list", before and after bf0e9d25), `tools/setup_assets.py`,
+  `tools/build_asset_recipe.py`

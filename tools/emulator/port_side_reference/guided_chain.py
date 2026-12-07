@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/guided_chain.py @ 036a5fb9
+"""Origin: <port>/tools/guided_chain.py @ 2098e8a0
 Status: reference
 Technique: A CHAIN OF TAKES FROM ONE START CARD, FRAME BY FRAME. Loading a save is not the
 continuous play a take recorded (scripts rerun, unsaved objects respawn), so a mid-game
@@ -523,7 +523,8 @@ def main(argv):
     if not args.compare_only:
         timeout = float(os.environ.get('EM_GUIDED_CHAIN_TIMEOUT', '1800'))
         source = json.loads((refs.capture(route) / takes[0] / 'trace.json').read_text()).get('source_state')
-        source_ram = Path(source).parent / 'eeMemory.bin' if source else None
+        # a recorded absolute path names the decomp's location when it was recorded
+        source_ram = refs.recorded_path(source).parent / 'eeMemory.bin' if source else None
         more = []
         for take in RESTORE_AT_TAKES.get(args.chain, ()):
             if take in takes:

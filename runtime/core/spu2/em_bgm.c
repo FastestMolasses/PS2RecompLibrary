@@ -1,7 +1,7 @@
 /*
- * Origin: extermination-port/src/game/em_bgm.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_bgm.c @ 61ae64aa
  * Status: reference
- * Adapt:  edit bgm_render's producer calls (em_sfx_mix, em_startup_audio_mix, em_stream_live_mix, em_movie_sound_mix are Extermination's producers; em_startup_audio and em_stream_live are not in this folder).
+ * Adapt:  edit bgm_render's producer calls (em_sfx_mix, em_startup_audio_mix, em_stream_live_mix, em_spu2_live_* (the SPU2 core stage, em_spu2_live.h) are Extermination's; em_startup_audio, em_stream_live and em_spu2_live are not in this folder (em_spu2_live.c/.h, em_spu2_core, em_spu2_voice, em_spu2_gauss are not copied yet)).
  */
 /* em_bgm.c — the shared audio output device and the WAV reader. See
  * em_bgm.h. The callback only sums the producers' lock-free outputs; it
@@ -15,8 +15,8 @@
 #include <time.h>
 
 #include "em_audio.h"
-#include "game/em_movie_sound.h"
 #include "game/em_sfx.h"
+#include "game/em_spu2_live.h"
 #include "game/em_startup_audio.h"
 #include "game/em_stream_live.h"
 
@@ -37,14 +37,18 @@ static void bgm_render(void *user, float *out, int frames)
     if (atomic_load_explicit(&s_flush, memory_order_acquire) == 1) {
         em_sfx_flush_output();
         em_startup_audio_flush();
-        em_movie_sound_flush();
         atomic_store_explicit(&s_flush, 2, memory_order_release);
+    }
+    /* The Original profile: every producer's per-core sums through the SPU2 core stage
+     * (em_spu2_live.h); EM_SOUND_DRY_MIX=1 the dry mix below. */
+    if (em_spu2_live_active(s.device_rate)) {
+        em_spu2_live_render(out, frames, s.device_rate);
+        return;
     }
     memset(out, 0, sizeof(float) * 2u * (size_t)frames);
     em_sfx_mix(out, frames, s.device_rate);
     em_startup_audio_mix(out, frames, s.device_rate);
     em_stream_live_mix(out, frames, s.device_rate);
-    em_movie_sound_mix(out, frames, s.device_rate);
 }
 
 /* Minimal RIFF/WAVE reader: PCM16 only, mono/stereo, zero dependencies.
@@ -120,6 +124,7 @@ int em_bgm_device_ensure(int sample_rate)
 {
     if (s.audio || s.offline_running) return 0;
     s.device_rate = sample_rate;
+    em_spu2_live_init();   /* before the device's first callback; -1: the dry mix */
     if (s.offline) {
         s.offline_running = 1;
         return 0;

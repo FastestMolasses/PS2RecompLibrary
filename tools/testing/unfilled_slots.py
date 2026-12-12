@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/unfilled_slots.py @ aaa50ba1
+# Origin: extermination-port/tools/unfilled_slots.py @ 61ae64aa
 # Status: needs-config (untested on a second game; assumes the `w_<address>` worker-slot naming of knowledge/recomp/translation_patterns.md and a Makefile that lists the built sources in one variable)
-# Adapt: [tool.unfilled_slots] port_root, make_variable, include_dirs, ledger, pointer_ledger.
+# Adapt: [tool.unfilled_slots] port_root, make_variable, include_dirs (add the generated-source folder, e.g. build/gen, when a source includes a generated file: port 31191fda), ledger, pointer_ledger.
 """Worker slots no code fills (FINISH_LINE L14, lane SLOTS).
 
 The port's translations call the original's callees through worker structs: a field

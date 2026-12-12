@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/platform/ios/em_platform_ios.m @ aaa50ba1
+ * Origin: extermination-port/src/platform/ios/em_platform_ios.m @ 61ae64aa
  * Status: needs-config
  * Adapt:  UIKit layer, complete: game thread, park-while-inactive, Documents working directory,
  *         log redirect, controller-only note. Adapt: the log file name (extermination.log), the
@@ -390,7 +390,7 @@ static void launch_setup(void)
         fflush(stdout);
     }
     /* Category Playback before anything plays (the movies' sound included:
-     * it goes through the game's mixer, em_movie_sound.h). */
+     * it goes through the game's mixer, em_stream_live.h). */
     (void)em_audio_ios_session_begin();
 }
 

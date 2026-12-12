@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/test_gs_raster_reference.py @ 6f123884
+"""Origin: <port>/tools/test_gs_raster_reference.py @ 61ae64aa
 Status: needs-config (untested on a second game; not run in the library)
 Adapt:  GSCAP_ROOT / GS_RUNTIME_ROOT environment; the OPEN table and the batch lists follow your captures and rasterizer.
 
@@ -61,6 +61,42 @@ section 3.7) and compares:
      Where PCSX2 2.6.3's evidence capture of the same packets exists
      (build/b16/gscap9), the model must differ from it in exactly the
      tests where the fork does (24: the primitives 2.6.3 dropped whole).
+  H. STQ sprites and Q-equal STQ triangles (sections 4.4, 4.5; lane
+     GS-MODEL round 2): the fork's capture of probe 16 (build/fork_refs/
+     pixels/b16/gscap16, in both EM_REFERENCE modes): 30 STQ sprite tests
+     (S or T varying, Q 1, 0.75, 1.5, 3, 0.4) bit-exact, and 20 STQ
+     triangle tests with Q equal at the three vertices, all bit-exact
+     (since round 6's half-texel start; STQ16_OPEN is empty).
+  I. STQ triangles with designed S planes (section 8.2; lane GS-MODEL
+     round 3): the fork's captures of probes 18 and 19 (build/fork_refs/
+     pixels/b16/gscap18, gscap19): each row's reading names its S to about
+     an ulp; all 143 tests bit-exact since round 5 (STQ18_OPEN
+     is empty).
+  J. STQ triangles with Q varying (section 4.5; lane GS-MODEL round 5): the
+     fork's captures of probes 20 and 21 (build/fork_refs/pixels/b16/
+     gscap20, gscap21): each row's reading flips where the computed S / Q
+     crosses a designed grid value, naming the reference's arithmetic to
+     about an eighth of a binary32 ulp; Q planes full-mantissa and dyadic,
+     starts near the first pixel and scissor-clipped, top- and bottom-flat
+     triangles in every vertex order, the middle vertex on a row; and
+     probe 22 (gscap22, lane GS-MODEL round 6): the affine rule's 16.16 U
+     read to one unit (U - 1/2 just below a power of two, lane offsets
+     where f32(3 dU/dx) rounds across a unit, general triangles). All 351
+     tests bit-exact.
+  K. Triangle coverage where the short edge below the middle vertex passes
+     exactly through a pixel centre (section 3.1; lane GS-MODEL round 6):
+     the fork's capture of probe 23 (build/fork_refs/pixels/b16/gscap23),
+     400 flat triangles, 280 of them placed where the edge's two candidate
+     starts (the middle vertex's x, or the top short edge's binary32 value
+     at its Y) draw different pixels. All bit-exact.
+  L. Triangle Z and line attributes (sections 3.3, 3.6; lane GS-MODEL
+     round 7): the fork's capture of probe 24 (build/fork_refs/pixels/b16/
+     gscap24), designed after the two rules were settled and chosen where
+     the rules' alternatives draw differently: 1,090 tests (far-vertex
+     slivers, Z planes read at integer crossings, Gouraud, Z and fogged
+     lines). Colour all bit-exact; Z bit-exact except the pinned open item
+     Z24_OPEN (section 8.1: one-ulp rounding at designed near-integer Z32
+     values, 3,168 Z words in 193 tests).
 
 A refusal or a span fault in any capture packet fails.
 
@@ -112,216 +148,80 @@ SCISSOR_SET = ('gscap9', ['p9_edges', 'p9_game'])
 SCISSOR_FORK = B16 / SCISSOR_SET[0]
 SCISSOR_V263 = (Path(_OTHER) if _OTHER else B16 / '_no_other_build') / SCISSOR_SET[0]
 SCISSOR_V263_DIFFER = 24
+# Part H: STQ sprites and Q-equal STQ triangles (GS_EXACT.md 4.4, 4.5; lane GS-MODEL round 2,
+# 2026-12-07): the fork's capture of the lane's probe (decomp build/gs_model2_capture/probe_stq2.py,
+# kept in build/fork_refs/pixels/b16/gscap16), the reference in both EM_REFERENCE modes.
+STQ16_SET = ('gscap16', ['p16_spr_s', 'p16_spr_t', 'p16_tri_q'])
+STQ16_FORK = refs.FORK / 'pixels/b16' / STQ16_SET[0]
+# colour words off per test: none since round 6 (the affine rule's row start, GS_EXACT.md 4.5 / 8.2: 928 before
+# round 4, 58 before round 5's binary32 setup, tq4_1's one before round 6's half-texel start)
+STQ16_OPEN: dict[str, int] = {}
+# Part I: STQ triangles with designed S planes (lane GS-MODEL round 3, 2026-12-07; GS_EXACT.md 4.5, 8.2):
+# the fork's captures of decomp build/gs_model3_capture/probe_stq4.py (p18) and probe_stq5.py (p19), kept in
+# build/fork_refs/pixels/b16/gscap18 / gscap19, the reference in both EM_REFERENCE modes. Every row's S crosses
+# the 1/16-texel grid once, so the row's reading names its S to about a binary32 ulp: dyadic dS/dx (p18) is
+# exact; a full-mantissa dS/dx a little off the grid (p19) was exact in 71 of 75 tests. Since round 4 these
+# Q-equal triangles take the affine rule (GS_EXACT.md 4.5: U, V in 16.16 fixed point, groups of four); since
+# round 5 its row start is the binary32 setup's (4.5), and every test is exact (the start computed from the
+# exact plane left 341 words in six tests). The rule before round 4 (S, T, Q stepped in binary32 blocks of 8)
+# left rl6 4,956 and rsc0 159.
+STQ18_SETS = [('gscap18', ['p18_row', 'p18_row2']), ('gscap19', ['p19_row', 'p19_row2'])]
+STQ18_OPEN: dict[str, int] = {}
+# Part J: STQ triangles with Q varying, read to about an eighth of a binary32 ulp (lane GS-MODEL round 5,
+# 2026-12-07; GS_EXACT.md 4.5): the fork's captures of decomp build/gs_model5_capture/probe_stq6.py (p20: Q
+# planes with full-mantissa and dyadic gradients, S equal at the vertices, starts near the row's first pixel,
+# scissor-clipped starts) and probe_stq7.py (p21: top-flat and bottom-flat triangles in every submission order,
+# the middle vertex on a row and 1/16 above and below it), kept in build/fork_refs/pixels/b16/gscap20 / gscap21,
+# the reference in both EM_REFERENCE modes. S = cQ + R with c on the 1/16-texel grid and R a plane growing
+# about 1/8 ulp a pixel, so each row's reading flips once, where the computed S / Q crosses c. Every test must
+# be bit-exact: the binary32 setup (gradient factors, per-half base vertex, stable Y sort, left vertex of a
+# top-tied pair) is the rule each part of it was settled by.
+# Probe 22 (lane GS-MODEL round 6, 2026-12-07; GS_EXACT.md 4.5): decomp build/gs_model6_capture/probe_aff.py,
+# kept in build/fork_refs/pixels/b16/gscap22: affine triangles (Q 1, Q equal, UV) whose U crosses a 1/16-texel
+# (bilinear) or texel (nearest) step along a slanted line at 0.2 .. 6 units of 2^-16 texel a pixel, so each
+# row's flip names the 16.16 U to about a unit: p22_pow puts U - 1/2 just below 128, 256, 512 with U above
+# (the row start rounds at the magnitude of U - 1/2: the rule before left 529 rows in 39 tests), p22_lane
+# designs dU/dx so that f32(3 dU/dx) rounds across a unit (the exact 3 dU/dx leaves 50 rows in 19 tests),
+# p22_gen general triangles, scissored starts and both filters.
+STQ20_SETS = [('gscap20', ['p20_g', 'p20_d', 'p20_q']), ('gscap21', ['p21_tie', 'p21_mid']),
+              ('gscap22', ['p22_pow', 'p22_lane', 'p22_gen'])]
+# Part K: coverage of the short edge below the middle vertex (lane GS-MODEL round 6, 2026-12-07; GS_EXACT.md 3.1):
+# the fork's capture of decomp build/gs_model6_capture/probe_cov.py, kept in build/fork_refs/pixels/b16/gscap23:
+# 400 flat triangles (64 x 32 each) whose edge m-b passes through a pixel centre; in 280 the edge from m's own x
+# (the rule before) draws 889 pixels differently from the edge restarted at the top short edge's binary32 value.
+COV23_SETS = [('gscap23', ['p23_short', 'p23_short2'])]
+# Part L: triangle Z and line attributes (lane GS-MODEL round 7, 2026-12-07; GS_EXACT.md 3.3, 3.6): the fork's capture
+# of decomp build/gs_model7_capture/probe_z.py, kept in build/fork_refs/pixels/b16/gscap24, designed and captured
+# after both rules were settled from the conformance suite (held out). 1,090 tests chosen where the port's C model
+# with one of the rules' alternatives draws a different colour or Z buffer: slivers and triangles with vertices up
+# to 2,900 px away (Z32 / Z24 / Z16), triangles whose Z plane has small rational gradients over 2.6e9 .. 3.6e9 so
+# that the computed Z lies within rounding of an integer (the order of the row start's and the block / lane sums),
+# Gouraud lines short and long, fogged lines in both IIP, and short lines read at their first pixel.
+Z24_SETS = [('gscap24', ['p24_zsliv', 'p24_zfar', 'p24_zgen', 'p24_zint', 'p24_zintf', 'p24_line', 'p24_fog',
+                         'p24_lstart'])]
+# Part L's open item (GS_EXACT.md 8.1): batch -> (tests off, colour words, Z words, digest of the per-test counts). The
+# designed planes put the computed Z within an ulp of an integer at Z32 values of 2^31 and more, and short and long
+# lines step Z32 Z: the reference rounds one ulp differently from the model's binary64 sums at some of them (the
+# floor then one higher, never lower). Exact elsewhere; a count that moves either way fails.
+Z24_OPEN = {'p24_zint': (79, 0, 1747, 'c398a7233d46'), 'p24_zintf': (62, 0, 1369, '803bc681f235'),
+            'p24_line': (6, 0, 6, '937f7eb30f02'), 'p24_lstart': (46, 0, 46, 'ab099bd31767')}
+
+
+def open_digest(tests: dict) -> str:
+    import hashlib
+    return hashlib.sha1(json.dumps(sorted((k, list(v)) for k, v in tests.items())).encode()).hexdigest()[:12]
 FREEZE_VRAM, LOCALMEM, PAGE = 425, 4 << 20, 8192
 PSM = {"CT32": 0x00, "CT24": 0x01, "CT16": 0x02, "CT16S": 0x0A, "T8": 0x13, "T4": 0x14,
        "Z32": 0x30, "Z24": 0x31, "Z16": 0x32, "Z16S": 0x3A}
 
-# Open items (docs/GS_EXACT.md section 8): 'set/batch/test' -> (colour, z) mismatch counts.
-OPEN: dict[str, tuple[int, int]] = {
-    'gscap/pixel/ztri_geq': (0, 90),
-    'gscap/probe2/gouraud_order_0_0': (0, 90),
-    'gscap/probe2/gouraud_order_0_1': (0, 90),
-    'gscap/probe2/gouraud_order_0_2': (0, 90),
-    'gscap/probe2/gouraud_order_0_3': (0, 90),
-    'gscap/probe2/gouraud_order_0_4': (0, 90),
-    'gscap/probe2/gouraud_order_0_5': (0, 90),
-    'gscap/probe2/gouraud_order_1_0': (0, 61),
-    'gscap/probe2/gouraud_order_1_1': (0, 61),
-    'gscap/probe2/gouraud_order_1_2': (0, 61),
-    'gscap/probe2/gouraud_order_1_3': (0, 61),
-    'gscap/probe2/gouraud_order_1_4': (0, 61),
-    'gscap/probe2/gouraud_order_1_5': (0, 61),
-    'gscap/shade/gouraud_line': (2, 0),
-    'gscap/shade/gouraud_rand_3': (1, 0),
-    'gscap/shade/gouraud_strip': (4, 0),
-    'gscap/shade/z_interp_z24': (0, 390),
-    'gscap/shade/z_interp_z32': (0, 1888),
-    'gscap/shade/z_range16': (1, 1),
-    'gscap/texture/level_class': (1, 34),
-    'gscap/texture/persp_0': (3, 0),
-    'gscap/texture/persp_1': (1, 0),
-    'gscap/texture/persp_2': (4, 0),
-    'gscap/texture/tri_uv': (1, 0),
-    'gscap3/p3_start/lines_x': (3, 0),
-    'gscap3/p3_start/lines_y': (4, 0),
-    'gscap3/p3_stq/level_0': (0, 390),
-    'gscap3/p3_stq/level_1': (1, 253),
-    'gscap3/p3_stq/level_2': (1, 134),
-    'gscap3/p3_stq/level_3': (0, 254),
-    'gscap3/p3_stq/persp_bil_5': (1, 0),
-    'gscap3/p3_stq/persp_near_3': (1, 0),
-    'gscap3/p3_stq/persp_near_4': (1, 0),
-    'gscap3/p3_stq/uv_tri_bil': (9, 0),
-    'gscap3/p3_z/z16_c1': (0, 1),
-    'gscap3/p3_z/z24_frac_large_c1': (0, 18),
-    'gscap3/p3_z/z24_frac_large_s1': (0, 1),
-    'gscap3/p3_z/z24_frac_large_s2': (0, 1),
-    'gscap3/p3_z/z24_frac_large_s5': (0, 4),
-    'gscap3/p3_z/z24_frac_large_u1': (0, 195),
-    'gscap3/p3_z/z24_frac_large_u2': (0, 69),
-    'gscap3/p3_z/z24_frac_small_u1': (0, 4),
-    'gscap3/p3_z/z24_frac_small_u2': (0, 6),
-    'gscap3/p3_z/z24_neg_c1': (0, 22),
-    'gscap3/p3_z/z24_neg_s1': (0, 1),
-    'gscap3/p3_z/z32_c1': (0, 253),
-    'gscap3/p3_z/z32_s4': (0, 15),
-    'gscap3/p3_z/z32_v1000': (0, 36),
-    'gscap3/p3_z/zlines': (0, 5),
-    'gscap4/p4_misc/cov_nd_0': (2, 0),
-    'gscap4/p4_misc/cov_nd_2': (1, 0),
-    'gscap4/p4_z/z24_7ff000_u2': (0, 22),
-    'gscap5/p5_q/q_c1_0.75_1': (2, 0),
-    'gscap5/p5_q/q_c1_1.25_2': (3, 0),
-    'gscap5/p5_q/q_c1_3.0_8': (2, 0),
-    'gscap5/p5_q/q_s1_0.75_1': (5, 0),
-    'gscap5/p5_q/q_s1_1.25_2': (2, 0),
-    'gscap5/p5_q/q_s1_1.5_-2': (3, 0),
-    'gscap5/p5_q/q_s2_0.75_1': (2, 0),
-    'gscap5/p5_q/q_s2_1.25_2': (6, 0),
-    'gscap5/p5_q/q_s2_1.5_-2': (1, 0),
-    'gscap5/p5_q/q_s4_0.75_1': (4, 0),
-    'gscap5/p5_q/q_s4_1.5_-2': (1, 0),
-    'gscap5/p5_q/q_u2_0.75_1': (2, 0),
-    'gscap5/p5_q/q_v1000_0.75_1': (3, 0),
-    'gscap5/p5_q/q_v1000_1.25_2': (1, 0),
-    'gscap5/p5_q/sq_gen_0': (177, 0),
-    'gscap5/p5_q/sq_gen_1': (60, 0),
-    'gscap5/p5_q/sq_gen_2': (175, 0),
-    'gscap5/p5_q/sq_gen_3': (184, 0),
-    'gscap5/p5_q/sq_gen_4': (30, 0),
-    'gscap5/p5_q/sq_gen_5': (123, 0),
-    'gscap5/p5_q/sq_gen_6': (291, 0),
-    'gscap5/p5_q/sq_gen_7': (79, 0),
-    'gscap5/p5_q/sq_gen_8': (61, 0),
-    'gscap5/p5_q/sq_gen_9': (326, 0),
-    'gscap5/p5_s/s_c2_1': (1, 0),
-    'gscap5/p5_s/s_gen_0': (10, 0),
-    'gscap5/p5_s/s_gen_1': (6, 0),
-    'gscap5/p5_s/s_gen_2': (12, 0),
-    'gscap5/p5_s/s_gen_3': (9, 0),
-    'gscap5/p5_s/s_gen_4': (107, 0),
-    'gscap5/p5_s/s_gen_5': (34, 0),
-    'gscap5/p5_s/s_s3_1': (3, 0),
-    'gscap5/p5_s/s_s5_1': (1, 0),
-    'gscap5/p5_s/s_s6_1': (2, 0),
-    'gscap5/p5_s/s_v1000_1': (1, 0),
-    'gscap5/p5_s/s_vhalf_1': (3, 0),
-    'gscap5/p5_s/s_vhalf_4': (2, 0),
-    'gscap6/p6_z/z_apex0_ABC': (0, 22),
-    'gscap6/p6_z/z_apex0_ACB': (0, 22),
-    'gscap6/p6_z/z_apex0_BCA': (0, 22),
-    'gscap6/p6_z/z_apex0_CAB': (0, 22),
-    'gscap6/p6_z/z_apex1_ABC': (0, 21),
-    'gscap6/p6_z/z_apex1_ACB': (0, 21),
-    'gscap6/p6_z/z_apex1_BCA': (0, 21),
-    'gscap6/p6_z/z_apex1_CAB': (0, 21),
-    'gscap6/p6_z/z_apex4_ABC': (0, 1),
-    'gscap6/p6_z/z_apex4_ACB': (0, 1),
-    'gscap6/p6_z/z_apex4_BCA': (0, 1),
-    'gscap6/p6_z/z_apex4_CAB': (0, 1),
-    'gscap6/p6_z/z_apex5_ABC': (0, 11),
-    'gscap6/p6_z/z_apex5_ACB': (0, 11),
-    'gscap6/p6_z/z_apex5_BCA': (0, 11),
-    'gscap6/p6_z/z_apex5_CAB': (0, 11),
-    'gscap7/p7_lvl/ct32_0': (0, 390),
-    'gscap7/p7_lvl/ct32_1': (1, 253),
-    'gscap7/p7_lvl/ct32_2': (1, 134),
-    'gscap7/p7_lvl/ct32_3': (1, 255),
-    'gscap7/p7_lvl/decal_0': (0, 390),
-    'gscap7/p7_lvl/decal_1': (1, 253),
-    'gscap7/p7_lvl/decal_2': (1, 134),
-    'gscap7/p7_lvl/decal_3': (0, 255),
-    'gscap7/p7_lvl/flat_0': (0, 390),
-    'gscap7/p7_lvl/flat_1': (1, 253),
-    'gscap7/p7_lvl/flat_2': (1, 134),
-    'gscap7/p7_lvl/flat_3': (0, 255),
-    'gscap7/p7_lvl/nofog_0': (0, 390),
-    'gscap7/p7_lvl/nofog_1': (1, 253),
-    'gscap7/p7_lvl/nofog_2': (1, 134),
-    'gscap7/p7_lvl/nofog_3': (0, 255),
-    'gscap7/p7_lvl/plain_0': (0, 390),
-    'gscap7/p7_lvl/plain_1': (1, 253),
-    'gscap7/p7_lvl/plain_2': (1, 134),
-    'gscap7/p7_lvl/plain_3': (0, 255),
-    'gscap7/p7_lvl/ref_0': (0, 390),
-    'gscap7/p7_lvl/ref_1': (1, 253),
-    'gscap7/p7_lvl/ref_2': (1, 134),
-    'gscap7/p7_lvl/ref_3': (0, 255),
-    'gscap7/p7_lvl/small_0': (0, 390),
-    'gscap7/p7_lvl/small_1': (0, 253),
-    'gscap7/p7_lvl/small_2': (1, 134),
-    'gscap7/p7_lvl/small_3': (1, 255),
-    'gscap7/p7_lvl/tris_0': (0, 390),
-    'gscap7/p7_lvl/tris_1': (1, 253),
-    'gscap7/p7_lvl/tris_2': (1, 134),
-    'gscap7/p7_lvl/tris_3': (0, 255),
-    'gscap7/p7_lvl/zalways_0': (0, 390),
-    'gscap7/p7_lvl/zalways_1': (1, 253),
-    'gscap7/p7_lvl/zalways_2': (1, 134),
-    'gscap7/p7_lvl/zalways_3': (0, 255),
-    'gscap7/p7_wrap/persp_bil_5_clamp': (1, 0),
-    'gscap7/p7_wrap/persp_bil_5_repeat': (1, 0),
-    'gscap7/p7_wrap/persp_near_3_clamp': (1, 0),
-    'gscap7/p7_wrap/persp_near_3_repeat': (1, 0),
-    'gscap7/p7_wrap/persp_near_4_clamp': (1, 0),
-    'gscap7/p7_wrap/persp_near_4_repeat': (1, 0),
-    'gscap7/p7_z/persp0_vz': (1, 0),
-    'gscap7/p7_z/persp0_zge': (1, 0),
-    'gscap7/p7_z/persp0_zw': (1, 0),
-    'gscap7/p7_z/persp1_vz': (2, 0),
-    'gscap7/p7_z/persp1_zge': (2, 1),
-    'gscap7/p7_z/persp1_zw': (2, 1),
-    'gscap7/p7_z/persp2_vz': (1, 0),
-    'gscap7/p7_z/persp2_zge': (1, 0),
-    'gscap7/p7_z/persp2_zw': (1, 0),
-    'gscap7/p7_z/persp3_vz': (1, 0),
-    'gscap7/p7_z/persp3_zge': (1, 0),
-    'gscap7/p7_z/persp3_zw': (1, 0),
-    'gscap7/p7_z/persp4_vz': (1, 0),
-    'gscap7/p7_z/persp4_zge': (1, 0),
-    'gscap7/p7_z/persp4_zw': (1, 0),
-    'gscap7/p7_z/persp5_ate': (1, 0),
-    'gscap7/p7_z/persp5_vz': (2, 0),
-    'gscap7/p7_z/persp5_zge': (2, 1),
-    'gscap7/p7_z/persp5_zw': (2, 1),
-    'gscap7/p7_z/persp5_zw0': (1, 0),
-    'gscap7/p7_z/strip0_zge': (0, 390),
-    'gscap7/p7_z/strip0_zw': (0, 390),
-    'gscap7/p7_z/strip1_zge': (0, 253),
-    'gscap7/p7_z/strip1_zw': (0, 253),
-    'gscap7/p7_z/strip2_vz': (1, 0),
-    'gscap7/p7_z/strip2_zge': (1, 134),
-    'gscap7/p7_z/strip2_zw': (1, 134),
-    'gscap7/p7_z/strip3_zge': (0, 255),
-    'gscap7/p7_z/strip3_zw': (0, 255),
-    'gscap7/p7_zc/persp0_last1': (1, 0),
-    'gscap7/p7_zc/persp0_xplane': (1, 0),
-    'gscap7/p7_zc/persp0_yplane': (1, 0),
-    'gscap7/p7_zc/persp1_last1': (2, 0),
-    'gscap7/p7_zc/persp1_xplane': (2, 0),
-    'gscap7/p7_zc/persp1_yplane': (2, 0),
-    'gscap7/p7_zc/persp2_last1': (1, 0),
-    'gscap7/p7_zc/persp2_xplane': (1, 0),
-    'gscap7/p7_zc/persp2_yplane': (1, 0),
-    'gscap7/p7_zc/persp3_last1': (1, 0),
-    'gscap7/p7_zc/persp3_xplane': (1, 0),
-    'gscap7/p7_zc/persp3_yplane': (1, 0),
-    'gscap7/p7_zc/persp4_last1': (1, 0),
-    'gscap7/p7_zc/persp4_xplane': (1, 0),
-    'gscap7/p7_zc/persp4_yplane': (1, 0),
-    'gscap7/p7_zc/persp5_c1': (1, 0),
-    'gscap7/p7_zc/persp5_c123456': (1, 0),
-    'gscap7/p7_zc/persp5_last1': (2, 0),
-    'gscap7/p7_zc/persp5_xplane': (2, 0),
-    'gscap7/p7_zc/persp5_yplane': (2, 0),
-    'gscap7/p7_zc/strip2_last1': (1, 0),
-    'gscap7/p7_zc/strip2_xplane': (1, 0),
-    'gscap7/p7_zc/strip2_yplane': (1, 0),
-    'gscap8/p8_gif/pk_junk_adc_ad_nop': (1, 0),
-    'gscap8/p8_gif/pk_uv_xyzf2_fog': (1, 0),
-    'gscap8/p8_span/s0_rev_prim_fst': (8, 0),
-    'gscap8/p8_span/s1_rev_prim_fst': (5, 0),
-}
+# Open items (docs/GS_EXACT.md section 8): 'set/batch/test' -> (colour, z) mismatch counts. Round 6 of lane
+# GS-MODEL (2026-12-07) closed thirteen: the binary32 colour / fog row start (gouraud_rand_3, gouraud_strip's start,
+# pk_junk_adc_ad_nop, p7_lvl ct32_3 / small_3), the binary32 edges (cov_nd_0, cov_nd_2, gouraud_strip, z_range16)
+# and the affine rule for UV triangles (tri_uv, uv_tri_bil, s0_rev_prim_fst, s1_rev_prim_fst, pk_uv_xyzf2_fog).
+# Round 7 (2026-12-07) closed the last 103: triangle Z from the binary32 setup factors (3.3; 16,568 Z values in 100
+# tests) and the lines' binary32 per-pixel accumulation (3.6; p3_start lines_x / lines_y, gscap gouraud_line: 9
+# colour values). Every one of the 906 tests (1,158 with the repeat) is bit-exact.
+OPEN: dict[str, tuple[int, int]] = {}
 
 SHIM = r'''
 #include "gs/em_gs_raster.h"
@@ -780,6 +680,7 @@ def check_bands(lib, sets) -> int:
     # every capture set's packets, and part G's (the fork's probe 9)
     roots = [(set_name, B16 / set_name, batches) for set_name, batches in sets]
     roots.append((SCISSOR_SET[0], SCISSOR_FORK, SCISSOR_SET[1]))
+    roots.append((STQ16_SET[0], STQ16_FORK, STQ16_SET[1]))
     for set_name, cap, batches in roots:
         for name in batches:
             path = cap / name / 'packet.bin'
@@ -812,6 +713,78 @@ def check_bands(lib, sets) -> int:
             packets += 1
     print(f'  bands: {packets} packets, {len(configs)} band configurations and {len(range_configs)} row-range '
           f'configurations, {fails} differ')
+    return fails
+
+
+def check_stq16(lib, maps) -> int:
+    """H: STQ sprites (S or T varying, Q constant: the UV sprite rules from each corner's binary32
+    quotient, GS_EXACT.md 4.4) bit for bit, and STQ triangles with Q equal at the three vertices
+    (8-wide row blocks, 4.5) at their pinned counts, against the fork's probe-16 capture."""
+    set_name, batches = STQ16_SET
+    if not (STQ16_FORK / batches[0] / 'snap/gs.bin').exists():
+        print(f'  stq16: FAIL no fork capture at {STQ16_FORK} (decomp build/gs_model2_capture/probe_stq2.py)')
+        return 1
+    fails = 0
+    for name in batches:
+        r = run_batch(lib, STQ16_FORK, name, maps)
+        got = {k: v['colour'] for k, v in r['tests'].items() if v['colour'] or v['z']}
+        want = {k: v for k, v in STQ16_OPEN.items() if k in r['tests']}
+        bad = got != want or r['uploads_bad'] or r['fence_bad'] or not r['consumed'] or r['refusals'] or r['span_faults']
+        print(f"  stq16 {set_name}/{name:10s} tests {len(r['tests']):3d} exact {len(r['tests']) - len(got):3d} "
+              f"(the fork){'  FAIL ' + str({k: (got.get(k, 0), want.get(k, 0)) for k in set(got) | set(want) if got.get(k, 0) != want.get(k, 0)}) if bad else ''}")
+        if bad:
+            fails += 1
+            if r['refusals'] or r['span_faults']:
+                print(f"      FAIL strict refusals {r['refusals']:#x} ({r['reason']}) span faults {r['span_faults']}")
+    return fails
+
+
+def check_stq18(lib, maps) -> int:
+    """I: STQ triangles with designed S planes (probes 18 and 19) at their pinned counts."""
+    fails = 0
+    for set_name, batches in STQ18_SETS:
+        root = refs.FORK / 'pixels/b16' / set_name
+        if not (root / batches[0] / 'snap/gs.bin').exists():
+            print(f'  stq18: FAIL no fork capture at {root} (decomp build/gs_model3_capture)')
+            return 1
+        for name in batches:
+            r = run_batch(lib, root, name, maps)
+            got = {f'{name}/{k}': v['colour'] for k, v in r['tests'].items() if v['colour'] or v['z']}
+            want = {k: v for k, v in STQ18_OPEN.items() if k.startswith(name + '/')}
+            bad = got != want or r['uploads_bad'] or r['fence_bad'] or not r['consumed'] or r['refusals'] or r['span_faults']
+            print(f"  stq18 {set_name}/{name:9s} tests {len(r['tests']):3d} exact {len(r['tests']) - len(got):3d} "
+                  f"(the fork){'  FAIL ' + str({k: (got.get(k, 0), want.get(k, 0)) for k in set(got) | set(want) if got.get(k, 0) != want.get(k, 0)}) if bad else ''}")
+            fails += bool(bad)
+    return fails
+
+
+def check_stq20(lib, maps) -> int:
+    """J: STQ triangles with Q varying and the setup's vertex order (probes 20 and 21), the affine rule's
+    U to a unit (probe 22); K: the short edge's coverage (probe 23); bit for bit."""
+    fails = 0
+    for set_name, batches in STQ20_SETS + COV23_SETS + Z24_SETS:
+        root = refs.FORK / 'pixels/b16' / set_name
+        if not (root / batches[0] / 'snap/gs.bin').exists():
+            print(f'  stq20: FAIL no fork capture at {root} (decomp build/gs_model5_capture)')
+            return 1
+        for name in batches:
+            r = run_batch(lib, root, name, maps)
+            got = {k: (v['colour'], v['z']) for k, v in r['tests'].items() if v['colour'] or v['z']}
+            pinned = set_name == 'gscap24' and name in Z24_OPEN
+            if pinned:
+                now = (len(got), sum(v[0] for v in got.values()), sum(v[1] for v in got.values()), open_digest(got))
+                mism = now != Z24_OPEN[name]
+            else:
+                mism = bool(got)
+            bad = mism or r['uploads_bad'] or r['fence_bad'] or not r['consumed'] or r['refusals'] or r['span_faults']
+            part = {'gscap23': 'cov23', 'gscap24': 'z24'}.get(set_name, 'stq20')
+            note = (f"  open {len(got)} tests, {sum(v[1] for v in got.values())} Z words (pinned, 8.1)" if pinned and not bad
+                    else '')
+            print(f"  {part} {set_name}/{name:9s} tests {len(r['tests']):3d} exact {len(r['tests']) - len(got):3d} "
+                  f"(the fork){note}{'  FAIL ' + str(got)[:400] + (f' pinned {Z24_OPEN[name]}' if pinned else '') if bad else ''}")
+            if bad and (r['refusals'] or r['span_faults']):
+                print(f"      FAIL strict refusals {r['refusals']:#x} ({r['reason']}) span faults {r['span_faults']}")
+            fails += bool(bad)
     return fails
 
 
@@ -905,6 +878,9 @@ def main() -> int:
     fails += check_strict(lib)
     fails += check_bands(lib, sets)
     fails += check_scissor_edge(lib, maps)
+    fails += check_stq16(lib, maps)
+    fails += check_stq18(lib, maps)
+    fails += check_stq20(lib, maps)
     (OUT / 'last_run.json').write_text(json.dumps(summary, indent=1) + '\n')
     print(f'{exact}/{total} tests bit-exact; {fails} failures; {time.monotonic() - t0:.1f} s')
     return 1 if fails else 0

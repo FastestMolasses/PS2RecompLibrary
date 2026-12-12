@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/compare_gs_frame.py @ 6f123884
+"""Origin: <port>/tools/compare_gs_frame.py @ 61ae64aa
 Status: needs-config (untested on a second game)
 Adapt:  [tool.compare_gs_frame] (folders, field size, the game's field buffers, which stop holds the frame); PSMCT32 frames only.
 
@@ -122,7 +122,7 @@ def diff_picture(path, orig, port, eq):
     write_png(path, np.concatenate([orig[..., :3], port[..., :3], dim], axis=1))
 
 
-def compare_point(run, take, row, write=True):
+def compare_point(run, take, row, write=True, orig_take=None):
     pdir = PORT_DUMPS / run / 'port'
     points = json.loads((pdir / 'points.json').read_text())
     key = f'{take}:{row}'
@@ -133,7 +133,7 @@ def compare_point(run, take, row, write=True):
     pj = json.loads((pdir / f'{name}.json').read_text())
     port = np.frombuffer((pdir / f'{name}.gsfield').read_bytes(), np.uint8).reshape(H, W, 4)
     frame_1 = int(pj['frame_1'], 16)
-    odir = ORIG / take / f'r{row}'
+    odir = ORIG / (orig_take or take) / f'r{row}'
     res = dict(point=key, chain_frame=name, port_frame_1=hex(frame_1), port_counter=pj['counter'])
     tries = []
     best = None
@@ -177,6 +177,8 @@ def main(argv):
     ap.add_argument('run')
     ap.add_argument('points', nargs='*', metavar='TAKE:ROW')
     ap.add_argument('--all', action='store_true', help='every dumped point that has an original')
+    ap.add_argument('--orig-take', metavar='NAME', help='the original\'s folder under the orig dir '
+                    '(default: the point\'s take; e.g. a constructed capture\'s --out name)')
     a = ap.parse_args(argv)
     pdir = PORT_DUMPS / a.run / 'port'
     points = a.points
@@ -188,7 +190,7 @@ def main(argv):
     results = []
     for p in points:
         take, _, row = p.rpartition(':')
-        r = compare_point(a.run, take, int(row))
+        r = compare_point(a.run, take, int(row), orig_take=a.orig_take)
         results.append(r)
         print(line(r), flush=True)
     (PORT_DUMPS / a.run / 'compare.json').write_text(json.dumps(results, indent=1) + '\n')

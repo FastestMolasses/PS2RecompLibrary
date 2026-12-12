@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_sfx.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_sfx.h @ 61ae64aa
  * Status: reference
  * Adapt:  Extermination's sound service: ids, positional solver and loop services are the game's. Reusable: the field clock, the EE queue -> IOP ring exchange, the status reply, the lock-free ring to the audio thread.
  */
@@ -456,6 +456,9 @@ void em_sfx_mix(float *out_interleaved_stereo, int frames, int device_rate);
 /* The device thread, once: drop the mixer ring's queued samples (the fast-forward
  * start's switch, em_bgm_fast_end). */
 void em_sfx_flush_output(void);
+/* The same frames as em_sfx_mix, as per-core integer buses for the SPU2 core stage
+ * (em_spu2_live.h): bus[f][core][0 dry, 1 wet][side] += the voices' sums. */
+void em_sfx_mix_bus(int32_t (*bus)[2][2][2], int frames, int device_rate);
 
 /* LOOPED POSITIONAL SERVICE — func_001FC3C0, called every frame by an
  * owner that keeps a sound alive (the AREA11 flame/steam effect owner
@@ -503,6 +506,15 @@ uint64_t em_sfx_stream_voices(void);
 /* D_0027CCC0[voice]'s +0x00 (state) and +0x22 (the bank handle): what
  * 001195A8's scan reads (em_sound_bank). Game thread. 0, or -1. */
 int em_sfx_voice_record(int voice, uint16_t *state, uint16_t *bank);
+/* D_0027CCC0[voice]'s +0x00 (state), +0x0A (the key-on serial) and +0x1A
+ * (kind): what 00119890(0, voice), 0011A470 and 0011A2B0 read when the
+ * movie player's 001F9B20 / 001F9BF0 free and retake the stream voices
+ * (em_stream_live). Game thread. 0, or -1 before the registry load or for a
+ * voice outside 0..47. */
+int em_sfx_voice_alloc_view(int voice, uint16_t *state, uint16_t *serial, uint16_t *kind);
+/* The same record's +0x00 and +0x1A written (0011A470's free, 0011A2B0's
+ * claim). 0, or -1 as above. */
+int em_sfx_voice_set_alloc(int voice, uint16_t state, uint16_t kind);
 
 /* Free the preloaded samples. Game thread, AFTER em_bgm_shutdown() (the
  * device-teardown guarantee is what makes the sample memory safe to

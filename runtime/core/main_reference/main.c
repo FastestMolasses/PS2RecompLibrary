@@ -1,11 +1,14 @@
 /*
- * Origin: extermination-port/src/main.c @ aaa50ba1
+ * Origin: extermination-port/src/main.c @ 61ae64aa
  * Status: reference
  * Adapt:  Skeleton only: the order of bring-up (start switches checked before any file opens, settings
  *         chosen once, window/gfx, fail-stop service boots, per-step hooks installed into the frame loop,
  *         the boot task, em_frame_run, teardown and an exit code that reports every latched fault). Every
  *         installed service and export path is this game's; EM_SCENE staging and the audio smoke tests are
- *         developer fixtures.
+ *         developer fixtures. The player's-app start (em_data_root_enter, a busy-lock report, log redirect,
+ *         em_app_ensure_data, em_app_report_stop, the "rebuild" relaunch) is generic: see
+ *         runtime/platform/em_data_root.c and runtime/platform/mac/em_app_mac.m; the quit gate
+ *         (em_frame_set_quit_gate -> em_memcard_changing) is how every quit path waits for a card write.
  * (PS2RecompLibrary copy: not compiled or tested here. #include paths are the port's
  *  ("game/...", "em_*.h"); map them to runtime/core/<service>/ and runtime/include/.
  *  See knowledge/recomp/architecture.md.)
@@ -23,7 +26,9 @@
  * The PS2 main (func_001AAE40) never returns; natively em_frame_run()
  * returns on quit so the teardown below can run.
  */
+#include "em_app.h"
 #include "em_audio.h"
+#include "em_data_root.h"
 #include "em_gfx.h"
 #include "em_platform.h"
 #include "em_settings.h"
@@ -47,6 +52,7 @@
 #include "game/em_render_context_live.h"
 #include "game/em_replay.h"
 #include "game/em_load_veil_live.h"
+#include "game/em_memcard.h"
 #include "game/em_gs_frame_live.h"
 #include "game/em_status_gs_page.h"
 #include "game/em_background_live.h"
@@ -302,7 +308,31 @@ static int stream_field(void *context)
     em_scene_bindings_module_loader_field();
     return em_stream_live_field();
 }
-static int loader_check(void *context) { (void)context; return em_scene_bindings_module_loader_check(); }
+static int stream_top(void *context)
+{
+    (void)context;
+    return em_stream_live_top_sample();
+}
+static int loader_check(void *context)
+{
+    (void)context;
+    /* The player's build (em_data_root.h): a fail-stop latched by the scene
+     * ends the run, so that the player is told (em_app_report_stop) instead
+     * of facing a stopped picture. A checkout keeps the stopped task. */
+    if (em_data_root_kind() != EM_DATA_ROOT_CHECKOUT && !em_headless() &&
+        em_scene_faulted(em_scene_state()))
+        return -1;
+    return em_scene_bindings_module_loader_check();
+}
+
+/* The host quit's gate (em_frame_set_quit_gate): a save in progress on the
+ * memory card finishes first (no partial save when the player quits from
+ * the save screen or the Mac logs out); 1 s of card quiet counts as done. */
+static int quit_gate(void *context)
+{
+    (void)context;
+    return em_memcard_changing(1000);
+}
 
 /* The fast-forward start's switch (game/em_fast.h): the picture shows, the window comes up. */
 typedef struct { EmWindow *win; EmGfx *gfx; } EmFastBinding;
@@ -383,12 +413,36 @@ static int stream_stop_lane(void *context, int lane)
 { (void)context; return em_stream_live_001FAAC0(lane) == 0; }
 static int8_t stream_active(void *context, int lane) { (void)context; return em_stream_live_active(lane); }
 
+static int run_game(void);
+
 int main(void)
 {
     /* Whole lines on stdout: the test drivers read stdout and stderr
      * through one pipe, and a block-buffered flush in mid-line would split
      * a stderr report line. */
     setvbuf(stdout, NULL, _IOLBF, 0);
+    /* The data root (em_data_root.h): a checkout stays where it is; the
+     * player's app enters its data folder, logs there, and makes the game
+     * data from the disc first if it is missing or outdated (em_app.h). */
+    const int entered = em_data_root_enter();
+    if (entered == EM_DATA_ROOT_BUSY)
+        em_app_report_running();   /* the other copy comes to the front */
+    if (entered != 0)
+        return 1;
+    (void)em_data_root_redirect_log();
+    const int ready = em_app_ensure_data();
+    if (ready != 0)
+        return ready > 0 ? 0 : 1;
+    const int rc = run_game();
+    if (rc != 0)
+        em_app_report_stop(NULL);
+    else if (em_app_rebuild_requested())
+        return em_app_relaunch_for_rebuild();   /* "Rebuild Game Data…" */
+    return rc;
+}
+
+static int run_game(void)
+{
     /* EM_START_AT=<name>, the developer switch (em_start_at.h): its card
      * is checked before anything opens, and before EM_SCENE's staging,
      * which it refuses (a refused EM_SCENE stages nothing). */
@@ -501,7 +555,8 @@ int main(void)
         return 1;
     }
     em_frame_set_task_check(loader_check, NULL);
-    static const EmFrameSoundService sound = {stream_field, stream_step_h, NULL};
+    em_frame_set_quit_gate(quit_gate, NULL);
+    static const EmFrameSoundService sound = {stream_field, stream_step_h, NULL, stream_top};
     em_frame_set_sound_service(&sound);
     /* Main-loop step F: the message service 001FCA10 (WP-8), with the
      * stream workers 001FD470 / 001FA790 / 001FA5A0 / 001FAAC0 and the

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a command under a machine-wide lock that every worktree of a repo shares.
 
-Origin: the lock section of <port>/tools/test_sweep.py @ aaa50ba1, lifted into a
+Origin: the lock section of <port>/tools/test_sweep.py @ 61ae64aa, lifted into a
         standalone wrapper for this library
 Status: generic
 Adapt:  nothing. Pick a lock name per resource ("sweep", "decomp-build").

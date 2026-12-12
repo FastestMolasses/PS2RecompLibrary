@@ -599,7 +599,46 @@ visible exactness then rests on which classes its draws use (Extermination examp
 the world's surface class is colour-exact; its Z carries the one-LSB residue on
 0.8..4.8 % of pixels).
 
+### 11b. Status 2026-12: the table above is mostly closed
+
+The port's `OPEN` residue table was emptied by the rules below, with one pin left (a Z24 / Z32
+rounding item, `Z24_OPEN` in `tools/gs/test_gs_raster_reference.py`). Rules are compiler- and
+emulator-specific: they describe the PCSX2 software renderer (the reference), measured by probes,
+and are **unverified on a console**.
+
+- **Binary32 triangle setup.** The apparent "noise" in STQ coordinates, Z and colour start is the
+  renderer's binary32 triangle setup: factors over a binary32 determinant, a per-half base
+  vertex, a stable Y sort, the left vertex of a top-tied pair; a binary64 stage after the
+  factors; binary32 lane offsets with the 4-pixel block step added to each lane once per block
+  (a drift that fits the block width's rounding, 4-lane vs 8-lane loops separate cleanly). Model
+  the setup before calling residue random.
+- **Triangle Z** uses the same binary32 setup factors as the texture coordinates (no step along
+  the row when the three vertex Z are equal in binary32); **line colour** steps in binary32 one
+  pixel at a time.
+- **Short edge restart.** A rasterizer that restarts its long edge at the middle vertex's Y
+  restarts the short edge too, from the top short edge's binary32 value there.
+- **Q-constant STQ triangles** take the sprite path's fixed-point affine stepping (U and V in
+  16.16, groups of four); the half-texel bias comes off the base vertex before the float sums
+  (visible only just above a power of two). **STQ sprites** run the UV sprite fixed-point
+  column/row machinery from f32(S/Q) x size at each corner (fixed-point truncation shows as
+  errors up to ~0.01 of a 1/16 texel).
+- **Address textures** (R = 16i & 255, G = i >> 4) under bilinear read S to 1/16 texel at Q = 1:
+  a cheap sampler probe. Texture coordinates beyond 2^15 (1/16 texel) lose precision and from
+  2^19 overflow an integer (every column reads texel 0): probe them.
+- **Probe design that settled each rule:** put the alternatives on different pixels: planes
+  whose values sit within rounding of an integer so the floor reads the order of the sums; a
+  fast gradient's moire cannot separate start error from drift, so leave a sub-ulp residue per
+  pixel so each row's reading flips once ("flip probes": S = cQ + R, c on the sampling grid,
+  pins the arithmetic to ~1/8 ulp). Once a step rule is known every pixel of a row bounds the
+  row's start, so start hypotheses become millisecond interval checks and wrong step rules show
+  as inconsistent rows. Score candidates with numpy over the suite's recorded register writes
+  first, pin each row's unknown as an interval, port only the winner to C. Design a held-out
+  capture by differential selection: render candidate packets through the C model and through
+  each mutant, keep the ones that differ, add controls. ctypes caches dlopen by path: copy each
+  variant build to a unique path.
+
 ## 12. Implementation hazards that change bytes
+
 
 - **Pin floating-point contraction off** (`-ffp-contract=off`) for the rasterizer
   before measuring anything: several rules are defined by *separately rounded*
@@ -621,6 +660,33 @@ the world's surface class is colour-exact; its Z carries the one-LSB residue on
 - A mutation check of the model (28 single-rule mutants, all killed) is what showed
   which rules the conformance set really pins; do one before trusting a green suite.
 
+## 12b. Exact SIMD span loops (no byte may change)
+
+Evidence: port `docs/PERFORMANCE.md` P24-P25, `GS_EXACT.md` 5.5; library `runtime/gs/em_gs_simd.h`.
+
+1. Write the vector code once on the GCC / clang generic vector types (`vector_size`,
+   `__builtin_convertvector`, `__builtin_shufflevector`): the same source is NEON on arm64 and
+   SSE2/AVX on x86-64, a compiler without them keeps the scalar loops, and a `-D` that forces
+   the portable form of every native intrinsic gives a second build for the test to compare.
+2. **Vectorize the arithmetic only; keep memory scalar**: read the block's Z words, then frame
+   words and texels, compute four lanes, write frame then Z. That reorders reads and writes
+   inside a block, so prove no pixel's write is another's read (textures come from a decoded
+   copy; a primitive whose frame and Z pages overlap keeps the scalar loop). Lanes outside the
+   span compute on a clamped in-span address and write nothing.
+3. Exactness recipes: `(x*y)>>n` in 16-bit lanes is the doubling multiply's high half (SQDMULH)
+   with operands pre-shifted so 2ab/2^16 = xy/2^n; clamp a double to the integer range before
+   converting (truncation is then the floor); floor of a float quotient = truncate, then
+   subtract 1 where the truncated value is above it; keep a clamp's two tests in the scalar's
+   order (crossed bounds); float lanes need `-ffp-contract=off` exactly as scalar code does.
+4. Proof kit: a seeded random differential over all of VRAM (scalar = blocks = blocks under the
+   per-primitive self-check, several band counts, both builds, sanitizers); planted mistakes
+   (16 of 20 caught; the other 4 removed clamps no scalar pixel reaches, which a counter in the
+   scalar loop showed); dumped real frames replayed in each form; picture hashes of whole
+   routes. Keep the model struct's size fixed if frame dumps embed it (an off switch as a bit of
+   an existing field, counters thread-local).
+5. Result: 1.6x on the span loops (not the 2-4x guessed: swizzled gathers/scatters and exact
+   triangle setup stay scalar), workers' CPU -30 %, energy a tick -18 %.
+
 ## 13. Checklist for a new game
 
 1. Dump the GS state your game actually uses (a census over captured frames: PSMs,
@@ -639,6 +705,8 @@ the world's surface class is colour-exact; its Z carries the one-LSB residue on
    game-logic exactness.
 
 ## Sources
+
+- Port `docs/GS_EXACT.md` 3.1, 3.3, 3.6, 4.5, 5.5, 7 part L, 8.1; decomp inbox lines 2026-12-07/08 `gs-model` 1-7.
 
 - port `docs/GS_EXACT.md` (sections 1-8, 9 "Strict mode, residency", 10 "Like with
   like", 11), `src/gs/em_gs_raster.h`, `src/gs/em_gs_raster.c`, `src/gs/em_gs_frame.c`,

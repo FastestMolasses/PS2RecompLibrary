@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gs/em_gs_world.h @ c0bbc187
+ * Origin: extermination-port/src/gs/em_gs_world.h @ 61ae64aa
  * Status: reference
  * Adapt:  The frame driver around the model: record a frame's GS writes, kick, parse once into
  *         spans, draw in row bands on worker threads, texture residency checks, uploads,
@@ -218,6 +218,23 @@ int em_gs_world_list_frame(EmGsWorld *w, const EmGfxGsPrim *prims, const EmGfxGs
 int em_gs_world_gif_frame(EmGsWorld *w, const void *gif, size_t bytes, uint64_t display_frame,
                           uint64_t display_scissor);
 
+/* A frame that presents no picture of its own (docs/GS_EXACT.md section 11
+ * "Frames that draw nothing": no world frame recorded, no list frame): the
+ * GIF data its kicked list sends that the port holds (the head, then slot
+ * 1), checked and run as em_gs_world_gif_frame runs a list, on the GS local
+ * memory and registers alone: the field, the frame handed and what is
+ * presented stay as they were. The original's GS runs every kicked list, so
+ * its memory holds what such a frame wrote (the clear's Z, the transition
+ * fade's Z): a later local -> host transfer reads it (001D7410's Z read-back,
+ * em_gs_world_store_image). With keep_fbw nonzero the PSMCT32 buffer at
+ * keep_fbp (keep_fbw pages wide, keep_rows rows) keeps its bytes: the
+ * renderer presents such a frame as its buffer's kept picture with the
+ * overlay pass over it and checks a later showing of that buffer against
+ * the memory (em_gfx_gs_head), so the colour the list drew there is the
+ * presentation's, not the memory's. 0, or -1 (the fault latched). */
+int em_gs_world_gif_memory(EmGsWorld *w, const void *gif, size_t bytes, uint32_t keep_fbp, uint32_t keep_fbw,
+                           uint32_t keep_rows);
+
 /* 1 when `gif` is whole GIF packets of register data only (PACKED tags, no
  * A+D write of a transfer register): what em_gs_world_gif takes. */
 int em_gs_gif_registers_only(const void *gif, size_t bytes);
@@ -232,6 +249,9 @@ int em_gs_gif_registers_only(const void *gif, size_t bytes);
  * pipelining for it). 0, or -1 (the fault latched; also when no world frame
  * was kicked before it). */
 int em_gs_world_tail(EmGsWorld *w, const void *gif, size_t bytes);
+/* How many tails the frame's workers ran instead of the caller (a count for
+ * tests and measurements; docs/PERFORMANCE.md P21). */
+uint64_t em_gs_world_tails_handed(const EmGsWorld *w);
 
 /* Waits until the workers have drawn the frame handed to them (if any) and
  * checks it: 0, or -1 (a refused primitive, a span fault, a malformed
@@ -327,13 +347,24 @@ static inline int em_gs_vif_direct(const uint8_t *p, size_t bytes, size_t word, 
 
 
 /* The number of workers drawing a frame (in bands of rows, EmGs.band_rows): EM_GS_THREADS,
- * else a host default (em_gs_world.c worker_count: on Apple hosts the
- * performance cores less two, or every core less two where that leaves fewer
- * than 4; elsewhere the online processors less three), at least one and at
- * most 8. Every count draws the same bytes (tools/test_gs_raster_reference.py
+ * else a host default (em_gs_world_worker_rule: 3 on Apple hosts with 4 or
+ * more performance cores, else every core less two, at most 4; elsewhere the
+ * online processors less two, at most 4), at least one. Every count draws
+ * the same bytes (tools/test_gs_raster_reference.py
  * part F, tests/gs_world_test.c), and so does every band setting
  * (EM_GS_BANDS=<n>: n bands a worker in each segment, 1..64; default 2). */
 uint32_t em_gs_world_workers(const EmGsWorld *w);
+
+/* The host default as a rule of the host's cores alone (perf, eff: Apple's
+ * performance and efficiency cores, 0 where the host names no core types;
+ * online: the online processors). *own_thread: the workers are threads; a
+ * single worker draws beside the game's thread wherever a second core
+ * exists (EM_GS_ONE_THREAD=1 / 0 forces either, also with EM_GS_THREADS=1,
+ * which alone keeps the frame on the caller's thread).
+ * tests/gs_world_test.c pins the host classes. em_gs_world_threaded: the
+ * world's workers are threads. */
+uint32_t em_gs_world_worker_rule(long perf, long eff, long online, int *own_thread);
+uint32_t em_gs_world_threaded(const EmGsWorld *w);
 
 /* Test hooks (tools/test_gs_memory_reference.py): the local memory after
  * waiting for the workers, and whether a 256-byte block is resident (an
@@ -409,6 +440,11 @@ typedef struct {
     /* draws spans s0 .. of the parsed list into that memory; 0, or -1 */
     int (*draw)(void *ctx, const EmGsList *l, uint32_t s0);
     void (*destroy)(void *ctx);
+    /* optional: the next frame's list, parsed whole, is known while the
+     * frame before is still drawn (the game's thread, about to wait for
+     * it): the model may prepare its draw of spans s0 .. meanwhile. It
+     * reads the list only, never the memory. */
+    void (*prepare)(void *ctx, const EmGsList *l, uint32_t s0);
 } EmGsWorldGpu;
 extern const EmGsWorldGpu *em_gs_world_gpu;
 

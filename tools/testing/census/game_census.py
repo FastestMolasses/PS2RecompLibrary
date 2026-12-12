@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: Extermination/tools/game_census.py @ 59061b1e
+# Origin: Extermination/tools/game_census.py @ 9877818c
 # Fork: the dynamic part reaches the emulator through record_original_play / record_guided_run (general fork's client 23474dc19, version 0.8.0); not run against an emulator
 # Status: reference (boot layout constants, the overlay list, ledger file names and the boundary ranges are Extermination's; the four-part method is generic)
 # Adapt: static: point it at your ELF, function list and overlays; dynamic: your emulator probes and kept recordings; port: your naming rule for translated functions; report: your ledgers.
@@ -538,8 +538,11 @@ def _slots_no_host_fills(port: Path) -> set:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     s = mod.scan(os.cpu_count() or 8)
-    filled = {k.split("|w_")[1].upper() for k in s["fills"]}
-    return {k.split("|w_")[1].upper() for k in s["reads"] if k not in s["fills"]} - filled
+    # the scan also reports slots other than w_<address> (since the port's 31191fda); keep those only
+    fills = {k for k in s["fills"] if "|w_" in k}
+    reads = {k for k in s["reads"] if "|w_" in k}
+    filled = {k.split("|w_")[1].upper() for k in fills}
+    return {k.split("|w_")[1].upper() for k in reads if k not in fills} - filled
 
 
 def _strip_slot_calls(code: str, unfilled: set) -> str:

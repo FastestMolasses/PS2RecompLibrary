@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/capture_from_take.py @ 6f123884
+"""Origin: <port>/tools/capture_from_take.py @ 61ae64aa
 Status: reference
 Technique: TAKES AS CAPTURES. A kept take ends with an exact save state; a save state is a zip
 whose entries are EE RAM, the scratchpad and GS memory. This tool unpacks each take's end
@@ -309,7 +309,8 @@ def main() -> int:
         if after in previous:
             source = previous[after]
         else:
-            source = str(Path(start['state_abs']).resolve())
+            # a take recorded before the repositories moved names its old location (reference_root.recorded_path)
+            source = str(__import__('reference_root').recorded_path(start['state_abs']).resolve())
         src_folder = Path(source).parent
         ram = (src_folder / 'eeMemory.bin').read_bytes() if (src_folder / 'eeMemory.bin').exists() else \
             zstd_entry(Path(source), 'eeMemory.bin')

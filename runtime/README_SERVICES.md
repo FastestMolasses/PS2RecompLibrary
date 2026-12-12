@@ -53,7 +53,7 @@ frame loop (core/frame/em_frame)            one emulated vblank per step
 
 audio thread (audio/<os>, contract include/em_audio.h)
   pulls core/spu2/em_bgm: sums lock-free rings filled on the game thread by
-  the SFX voices, the stream backend and the movie sound (core/movie/em_movie_sound)
+  the SFX voices and the stream backend (the movie sound rides the stream backend)
 
 memory card  core/memcard/em_memcard answers the card library's calls from host
              folders; em_card_original / em_save_original are the game's screens
@@ -96,7 +96,7 @@ Knowledge docs per service: [architecture](../knowledge/recomp/architecture.md),
 
 | File | Purpose | Status | Supply |
 |---|---|---|---|
-| `em_frame.{h,c}` | The frame loop: one vblank per step, the original main loop's steps as installable hooks, the blocking-movie continuation, NTSC pacing with absolute deadlines, a per-step timing probe | reference | its own measured step list and hooks; the fade and pad-read translations it includes |
+| `em_frame.{h,c}` | The frame loop: one vblank per step, the original main loop's steps as installable hooks, the blocking-movie continuation, NTSC pacing with absolute deadlines, a per-step timing probe, a host-quit gate (a card write finishes before any quit path ends the run), a pulled-out/put-back controller answered as libpad would (updated 61ae64aa) | reference | its own measured step list and hooks; the fade and pad-read translations it includes |
 | `em_task.{h,c}` | One engine's 3-slot task table (register, replace-current, dispatch, preserved tail bytes) as native records. Compiles alone | reference | its own scheduler's slot count, states and reset rules |
 | `em_main_loop_and_gap.{h,c}` | Literal translation of a main loop, its start-up and its vblank handler with one worker per callee and per hardware boundary. Compiles alone; never bound live in the source project | reference | the same for its own main loop, checked by an instruction oracle |
 | `em_frame_trace.{h,c}` | JSONL recorder of the native call order per task tick in the emulator tracer's vocabulary; errors latch into the trace. libc only | reference | its own record fields |
@@ -119,14 +119,15 @@ logic) and `em_scene_bindings.*` (7,200 lines binding this game's subsystems).
 
 | File | Purpose | Status | Supply |
 |---|---|---|---|
-| `em_spu2_dsp.{h,c}` | Gaussian 4-tap interpolation, ADSR counter model, fixed and sweep volume, Q15 gain with floor rounding, from public SPU documentation | generic | nothing; not certified against SPU2 output |
-| `em_spu2_reverb.{h,c}` | Reverb from the public PS1 equations (reflections, combs, all-pass, 39-tap half-rate filter) on caller-owned effect RAM | generic | every effect parameter and the RAM; SPU2 correspondence unmeasured |
+| `em_spu2_dsp.{h,c}` | Gaussian 4-tap interpolation, ADSR counter model, fixed and sweep volume, Q15 gain with floor rounding, from public SPU documentation (the Gaussian table and integer stages live in `em_spu2_gauss.h`) | generic | nothing; the Gaussian/Q15 stages were later measured against SPU2 output, the ADSR/sweep model not |
+| `em_spu2_gauss.h` | Header-only integer sample stages shared by every voice renderer: the public 512-entry Gaussian table, floored Q15 products, 4-point interpolation | generic | nothing (include path) |
+| `em_spu2_reverb.{h,c}` | Reverb from the public PS1 equations (reflections, combs, all-pass, 39-tap half-rate filter) on caller-owned effect RAM | generic | every effect parameter and the RAM; SPU2 correspondence measured for one effect mode only (both resamplers round each tap product half up; EVOL scales the return at mix time) |
 | `tests/spu2_dsp_test.c`, `tests/spu2_reverb_test.c` | Hand-evaluated cases with mutation controls | generic | include-path fix |
 | `em_spu2_effects.{h,c}` | Loader for locally exported reverb presets (CRC, coverage, bounds checks) | reference | its own exporter, mode count and driver identity |
-| `em_spu2_output.{h,c}` | Per-core dry/wet voice buses on the public DSP, behind a comparison-only switch; no core stage yet (open work: knowledge/ps2/spu2_audio.md section 7) | reference | its driver's command mapping (uses `em_sfx_bank.h` types) |
-| `em_sfx_bank.{h,c}` | SFX registry loader, translated sequencer/allocator, the shipped voice model (ADSR, signed volumes, loop replay, linear interpolation) | reference | its own registry format and sequencer translation |
+| `em_spu2_output.{h,c}` | Per-core dry/wet voice buses on the public DSP, behind a comparison-only switch, plus `em_spu2_output_core` (dry + effect return, then master volume) and the per-core integer bus render; the two-core stage itself is not copied | reference | its driver's command mapping (uses `em_sfx_bank.h` types) |
+| `em_sfx_bank.{h,c}` | SFX registry loader, translated sequencer/allocator, the shipped voice model (ADSR with a rate counter that carries across phase changes, signed volumes, loop replay, Gaussian interpolation, per-core integer buses; needs `em_spu2_gauss.h`) | reference | its own registry format and sequencer translation |
 | `em_sfx.{h,c}` | Sound service on the field clock: EE queue to IOP ring exchange, driver-tick grid, status reply latency, lock-free ring to the audio thread | reference | its ids, positional solver and services (read `em_sfx_field_at` first) |
-| `em_bgm.{h,c}` | Mixer owner: one device, N lock-free producers, offline pull, a zero-dependency WAV reader | reference | its producer list (the movie producer is in `core/movie/`, the stream producer in `core/iop_stream/`) |
+| `em_bgm.{h,c}` | Mixer owner: one device, N lock-free producers, offline pull, a zero-dependency WAV reader | reference | its producer list (the stream producer, which also carries the movies' sound in the source port, is in `core/iop_stream/`) |
 | `em_ee_sound_lib.{h,c}` | Translations of seven EE sound-library functions (bank handles, upload command, acknowledgement) with a workers struct and a fail-stop latch | reference | its own translations, checked by an instruction oracle |
 | `em_sound_bank.{h,c}` | Sound-bank upload bound to the IOP backend, plus comparison-only replay of recorded transfer answers | reference | the seed state (stripped here), its IOP backend |
 
@@ -142,23 +143,23 @@ logic) and `em_scene_bindings.*` (7,200 lines binding this game's subsystems).
 
 | File | Purpose | Status | Supply |
 |---|---|---|---|
-| `module_loader/em_module_loader.{h,c}` | Loader service: pack reader, host drive, memory regions keyed by original address with split-on-overlap, fault latch, measured-read table lookup, replay | reference | the loader's translated state machine, the task table, its measured-read rows (stripped here) |
+| `module_loader/em_module_loader.{h,c}` | Loader service: pack reader, host drive, memory regions keyed by original address with split-on-overlap, fault latch, measured-read table lookup, replay, the pack mapped read-only (em_file_map.h, not in the library), a screen-module drive-timing rule with a head hook (updated 61ae64aa) | reference | the loader's translated state machine, the task table, its measured-read rows and drive-rule busy values (stripped here: placeholders that never match) |
 | `overlay_pattern/overlay_binding_pattern.h` | Trimmed composite showing an overlay module's contract: view accessors, fault latch, per-hook wrappers, the call record, generated adapters and dispatch cases (as comments). Not a buildable unit | reference | everything |
 
 ### core/memcard/
 
 | File | Purpose | Status | Supply |
 |---|---|---|---|
-| `em_memcard.{h,c}` | Host memory card: a card port is a host folder holding the game's files byte for byte; answers the card library's calls by original address with the "one pending command, result at the next sync" shape; read-only mode, test root override, fail-stop on unrecorded cases. POSIX file calls | reference | its card-library entry addresses and globals, its measured answers; Win32 file calls |
+| `em_memcard.{h,c}` | Host memory card: a card port is a host folder holding the game's files byte for byte; answers the card library's calls by original address with the "one pending command, result at the next sync" shape; read-only mode, test root override, fail-stop on unrecorded cases; since 61ae64aa host disk/permission failures run the game's own failure path (a negative result, not a fail-stop), a card taken out answers as the original's empty slot, free space is the host volume's when smaller, `em_memcard_changing(quiet_ms)` for the quit gate. POSIX file calls | reference | its card-library entry addresses and globals, its measured answers; Win32 file calls |
 | `em_save_original.{h,c}` | One game's save writer and load enumeration (one card command per frame behind a sync poll, check byte, slot headers) | reference | its own save code translation and local exports (icon, names) |
-| `em_card_original.{h,c}` | One game's card screen state machine past the slot choice | reference | its own card screen |
+| `em_card_original.{h,c}` | One game's card screen state machine past the slot choice, plus (61ae64aa) the boot's card check and its no-card / cards-full screens | reference | its own card screen |
 
 ### core/movie/
 
 | File | Purpose | Status | Supply |
 |---|---|---|---|
 | `em_movie_field.{h,c}` | Pure state model of one blocking movie driver on the vblank clock: opening waits, display gate on a field-0 vblank, two sends per picture, two-slot ring, end stall, skip gate, closing waits, which fields sound. Compiles alone | reference | its driver's rules and per-movie measured configuration |
-| `em_movie_sound.{h,c}` | Movie PCM as one producer of the shared mixer: lock-free ring, 800/801 frames per NTSC field, no gain, no resampling | needs-config | the PAL field length if PAL; a mixer that sums it |
+| `em_movie_sound.{h,c}` | (retired in the source port, kept as an example) Movie PCM as one producer of the shared mixer: lock-free ring, 800/801 frames per NTSC field, no gain, no resampling | needs-config | the PAL field length if PAL; a mixer that sums it |
 | `em_replay_audio.h` | Where an offline audio pull stops (through field n, 800.8 frames per step) | needs-config | the PAL constant if PAL |
 
 The per-OS decoders behind `include/em_movie.h` are under `runtime/platform/`
@@ -168,12 +169,12 @@ The per-OS decoders behind `include/em_movie.h` are under `runtime/platform/`
 
 | File | Purpose | Status | Supply |
 |---|---|---|---|
-| `pad/em_input.c` | Implementation of `include/em_input.h`: host pad to raw pad buffer, round-gate to square-gate stick mapping, one game's pad unpack and demo pad-record step | needs-config | its own unpack and record translations |
+| `pad/em_input.c` | Implementation of `include/em_input.h`: host pad to raw pad buffer, round-gate to square-gate stick mapping, one game's pad unpack and demo pad-record step; releases every held key on `EM_EVENT_FOCUS_LOST`; `em_input_gamepad_attached` / `em_input_keyboard_active` (61ae64aa) | needs-config | its own unpack and record translations |
 | `pad/em_pad_actuator.{h,c}` | One game's pad block actuator fields with the rumble dispatch/request/countdown/stop bound over them; the only platform boundary is the actuator write; the rumble table is read from a local export | reference | its rumble routines and table export; a decision on host haptics |
 | `replay/em_replay.{h,c}` | Input record/playback as an input filter: one row per main-loop step, sync by phase segments, movie skip flags, optional rand and clock following, capture requests, offline audio WAV | reference | its phase classifier and anchor columns |
 | `replay/em_start_at.{h,c}` | Start-at-area: verifies a locally built start card, serves it read-only, presses through the title and the game's own LOAD screen, then hands the pad back; the per-frame pad-script player | reference | its save directory and slot file names (placeholders here), start-point table, refusal list |
-| `settings/em_settings.c` | Implementation of `include/em_settings.h`: environment-variable stand-in for a launcher | needs-config | its switches and variable names |
-| `main_reference/main.c` | Bring-up skeleton: order of checks, service boots, hook installation, teardown, exit code from latched faults | reference | everything it installs |
+| `settings/em_settings.c` | Implementation of `include/em_settings.h`: environment-variable stand-in for a launcher (61ae64aa: a `sound_dry_mix` comparison switch added) | needs-config | its switches and variable names |
+| `main_reference/main.c` | Bring-up skeleton: order of checks, service boots, hook installation, teardown, exit code from latched faults; since 61ae64aa the player's-app start (data root, busy-lock report, log redirect, first-launch data check, stop alert, rebuild relaunch) and the host quit gate | reference | everything it installs |
 
 ## What a new game must supply (summary)
 
@@ -217,7 +218,7 @@ replace them with shorter made-up examples of the same shape.
 | File | Removed | Why |
 |---|---|---|
 | `core/spu2/em_sound_bank.c` | the seed-state initializer (zeros and a comment now) and two captured id values in a comment | captured from the original's title-screen RAM |
-| `core/module_loader/em_module_loader.c` | the measured per-read rows (one placeholder row that can never match) | keyed by disc sector and sector count |
+| `core/module_loader/em_module_loader.c` | the measured per-read rows and the screen-module drive rule's chunk/header busy values (placeholder rows that can never match) | keyed by disc sector and sector count |
 | `core/replay/em_start_at.c`, `core/memcard/em_save_original.{h,c}` | the save directory and slot file names (placeholders) | names from the game |
 
 Kept and flagged in the file headers as this game's measurements, not disc bytes:

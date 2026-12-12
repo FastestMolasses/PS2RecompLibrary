@@ -455,6 +455,58 @@ Two complementary views of "what is in GS memory and who put it there".
 7. Record per-capture phase data from the first capture on (section 5).
 8. Add live-list replay tests for the frame classes the game is made of.
 
+## 9b. Lessons from the residue-closing rounds (2026-12)
+
+- **Check what the capture recorded.** A hardware-renderer stop turned into ~38k one-level
+  differences that looked like a missing model rule: record the renderer per capture and force
+  the software renderer whenever a job reads GS memory. A snapshot can catch the software
+  renderer mid-primitive: check a fence page. Compare model vs emulator only at a stop where the
+  target buffer is finished (mid-draw buffers differed by 60k-105k pixels).
+- **Replay from the dump's own state.** A replay of the original's GS stream must start from the
+  dump's registers (not reset values) and its captured VRAM to reach 0 pixels; state where the
+  harness flushes (per transfer vs per field changed counts ~40x on a model with span rules).
+  Commit the in-game replay harness and pin its residue counts: rebuilding it in scratch each
+  round gave different counts twice.
+- **Locate the writer before blaming the sampler.** An in-game "texture" residue pixel is often
+  not the texture: perturb each quantity of the pixel's last writer in a scratch replay (U/V,
+  colour start, fog, or leave the pixel out; under additive overlays walk back to the first
+  writer that differs). Record the LAST primitive that changed the pixel's colour (a no-op blend
+  hides the real writer) and skip field-wide overlays in a "last writer" report.
+- **Split list difference from model difference.** Replaying the captured list through the CPU
+  model alone and with the port's bytes substituted separates a port display-list difference
+  from model residue in seconds; swap one input class (ST coords, uploads) from the port into the
+  original's stream to prove which input causes a pixel. Re-encoding register writes as one A+D
+  GIF tag must be chunked (NLOOP is 15 bits: one tag silently drops primitives); bisect on RGB
+  only (full-screen alpha passes rewrite alpha last); force field parity to the capture or half
+  the field differs. To test a full-screen pass alone, patch its DMA CALL to END in the emulator,
+  read GS memory at the next kick and run the pass from the original's memory.
+- **Frame pairing.** A dump taken at loop top R+1 replays to the port's frame R+2; a port GS
+  stream dump numbers frames by GS kick, not script frame, and a file named after a kick can hold
+  the next frame: pair by content, check the FRAME buffer parity and index before splitting. A
+  per-frame full-screen pass can fall outside a "memory after" stream snapshot.
+- **A frame presented without a GS field** leaves the model's memory stale, and "frames that draw
+  nothing" must still run their kicked lists on the model (a clear's Z, a slot-1 fade at far Z):
+  a later local-to-host transfer (a Z read-back) reads what they wrote. A bisect can land on the
+  commit that removed an accidental agreement: read what the failing read actually reads.
+- **Bisecting a sweep-baseline failure.** Do not file a failure under the lane that last touched
+  the subsystem: `git bisect run --first-parent` over the merges with a script that extracts only
+  the disputed count (not pass/fail, whose pins move) found one in 6 steps. Pin only
+  improvements; bisect a new mismatch before assigning it.
+- **Walker coverage.** A DMA-list walker that refuses tag kinds "this segment never holds"
+  encodes a label: walk every source-chain tag the channel accepts (VIF1: CALL/RET with the
+  two-deep stack, END) and refuse only what the port truly cannot run; decide whether a per-frame
+  path applies to a frame before doing its expensive or fail-stopping work.
+- **A title or boot screen drawn through the model** before the draw context is bound: let the
+  same builders run on the loaded context and send the screen module's own GS upload to the
+  model; a composed picture matched 65.7 % of pixels, the model's draw 100 %.
+- **Detail traps.** A dropped field in the original's matrix uploader (a collapsed bone gets a
+  zeroed matrix with only the translation row) shows as a vertex group collapsing to a point;
+  glyph uploads that write part of their cell sample leftover buffer bytes, so exact text needs
+  byte-identical scratch history; a strip mesh's source order must be kept in exported triangle
+  lists (winding normalisation breaks vertex-for-vertex comparisons); a one-ulp float difference
+  is often an INPUT difference (trace the producer's inputs first). A frame-index bank mismatch
+  turned 1.5 % equal into 100 %: check the bank before reading pixel counts.
+
 ## 10. Pitfalls (symptom -> cause)
 
 | Symptom | Cause | Section |

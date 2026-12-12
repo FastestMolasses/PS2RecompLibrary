@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/em_gamepad.h @ c0bbc187
+ * Origin: extermination-port/src/em_gamepad.h @ 61ae64aa
  * Status: generic
  * Adapt:  The API is game-free (poll, present, rumble request/readback in frames). The comments
  *         use Extermination's rumble worker and gait rings as the example of why a pad backend
@@ -12,7 +12,9 @@
  * The keyboard map in em_input.c remains the always-available source. This is
  * an OVERLAY: when a pad is attached its state replaces the keyboard's for
  * that frame, and when it is unplugged the keyboard takes over again with no
- * state carried across.
+ * state carried across. To the game an unplugged controller is a DualShock 2
+ * pulled out (the frame service's libpad answers, em_frame.c) until a controller
+ * attaches again or a mapped key is pressed, which plugs a fresh one in.
  *
  * Why it matters beyond convenience — these engine behaviours need a pad
  * (the middle one is an old claim that nothing establishes):

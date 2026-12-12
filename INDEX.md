@@ -78,13 +78,13 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | Doc | Lines | Holds |
 |---|---:|---|
 | [ee_float_model.md](knowledge/ps2/ee_float_model.md) | 295 | COP1 and VU0 arithmetic rules, how measured, native implementation, the fused-multiply trap |
-| [gs_exact.md](knowledge/ps2/gs_exact.md) | 649 | every rule of a pixel-identical software GS, labelled by evidence |
-| [gs_conformance_method.md](knowledge/ps2/gs_conformance_method.md) | 484 | designing tests, capturing the reference, diagnosing differences |
+| [gs_exact.md](knowledge/ps2/gs_exact.md) | 717 | every rule of a pixel-identical software GS, labelled by evidence |
+| [gs_conformance_method.md](knowledge/ps2/gs_conformance_method.md) | 536 | designing tests, capturing the reference, diagnosing differences |
 | [vu1_and_packets.md](knowledge/ps2/vu1_and_packets.md) | 598 | VIF/VU1/GIF, microcode translated and proven kick by kick, draw lists |
 | [display_and_fields.md](knowledge/ps2/display_and_fields.md) | 360 | read circuits, fields vs frames, presentation choices |
-| [spu2_audio.md](knowledge/ps2/spu2_audio.md) | 585 | voice model, driver boundary, command-level vs waveform comparison (and what was never certified) |
-| [iop_and_disc_streams.md](knowledge/ps2/iop_and_disc_streams.md) | 594 | sound driver on the host, disc reads, streams, drive timing as a replay table |
-| [memory_card_and_saves.md](knowledge/ps2/memory_card_and_saves.md) | 507 | card boundary at SDK-call level, images, formatted-card pitfall |
+| [spu2_audio.md](knowledge/ps2/spu2_audio.md) | 668 | voice model, driver boundary, command-level vs waveform comparison (and what was never certified) |
+| [iop_and_disc_streams.md](knowledge/ps2/iop_and_disc_streams.md) | 628 | sound driver on the host, disc reads, streams, drive timing as a replay table |
+| [memory_card_and_saves.md](knowledge/ps2/memory_card_and_saves.md) | 521 | card boundary at SDK-call level, images, formatted-card pitfall |
 | [movie_playback.md](knowledge/ps2/movie_playback.md) | 469 | movie path, field pacing, nothing on its own clock |
 | [pad_input.md](knowledge/ps2/pad_input.md) | 480 | pad block, latency, replay alignment, host gamepads |
 | [overlays_and_module_loading.md](knowledge/ps2/overlays_and_module_loading.md) | 485 | modules in a native port, dispatch keyed by (area, address) |
@@ -95,15 +95,15 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | Doc | Lines | Holds |
 |---|---:|---|
 | [architecture.md](knowledge/recomp/architecture.md) | 454 | contracts, frame loop, single storage of original bytes, bindings, fail-stop, profiles |
-| [fidelity_method.md](knowledge/recomp/fidelity_method.md) | 334 | the rules, what counts as proof, claim audits, bounded mutation |
+| [fidelity_method.md](knowledge/recomp/fidelity_method.md) | 399 | the rules, what counts as proof, claim audits, bounded mutation |
 | [original_instruction_oracle.md](knowledge/recomp/original_instruction_oracle.md) | 272 | the EE interpreter harness and how to write a reference test |
 | [translation_patterns.md](knowledge/recomp/translation_patterns.md) | 280 | shape of a translation, pointers, workers, the inputs people forget |
-| [tests_and_sweeps.md](knowledge/recomp/tests_and_sweeps.md) | 232 | short headless tests, sweep with baseline, no-render equality |
+| [tests_and_sweeps.md](knowledge/recomp/tests_and_sweeps.md) | 257 | short headless tests, sweep with baseline, no-render equality |
 | [census_and_completion.md](knowledge/recomp/census_and_completion.md) | 258 | route and whole-game census, ledgers, finish-line list |
 | [render_architecture.md](knowledge/recomp/render_architecture.md) | 583 | graphics contract, exact GS frame to window, rasterizer performance |
-| [gs_on_gpu.md](knowledge/recomp/gs_on_gpu.md) | 442 | the exact GS model on GPU compute: design, status, limits |
-| [platforms.md](knowledge/recomp/platforms.md) | 449 | per-OS layers (only macOS and iOS are real), build patterns |
-| [performance.md](knowledge/recomp/performance.md) | 345 | measured costs of the port and of the pipeline, what paid, what was declined |
+| [gs_on_gpu.md](knowledge/recomp/gs_on_gpu.md) | 471 | the exact GS model on GPU compute: design, status, limits |
+| [platforms.md](knowledge/recomp/platforms.md) | 473 | per-OS layers (only macOS and iOS are real), build patterns |
+| [performance.md](knowledge/recomp/performance.md) | 408 | measured costs of the port and of the pipeline, what paid, what was declined |
 
 ## knowledge/emulator — the original as an instrument
 
@@ -112,8 +112,8 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [debug_fork.md](knowledge/emulator/debug_fork.md) | 600 | what the debugging PCSX2 fork adds (exact stepping, probes, timing models, every-slot input logs, busy/gone, keep root, configuration provenance, boot-rooted recordings); setting it up (environment variables, the per-game profile with its disc check, `profile discover` and how to check its draft by hand); what a stop is in the middle of (`activity`); open limits; the firewall; where the fork lives, the test program to run first, versions, what was tested and on which platforms |
 | [fork_history_lessons.md](knowledge/emulator/fork_history_lessons.md) | 202 | why a stock emulator with PINE was retired; the order to build a debugging emulator's features in; keep game knowledge and personal paths out of a tool from its first commit; what an upstream emulator update taught; build notes for macOS on Apple Silicon |
 | [session_safety.md](knowledge/emulator/session_safety.md) | 379 | lock (one path for every tool), ownership, hidden windows, scratch (disposable) against the keep root (never deleted), safe cleaning commands, busy versus gone, the capture disk budget, renderer and audio rules, never-delete list |
-| [capture_recipes.md](knowledge/emulator/capture_recipes.md) | 498 | stepping, per-tick tables, probes, GS and audio captures, drive and random-order recording, replaying an input log, a recording that outlives the emulator version, the fork's open gaps and how to work around them |
-| [determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) | 537 | **a new project records from power-on with the fork's own recording (section 0)**; what makes a take replay exactly, which instant an input-log record belongs to, chains from New Game, the three timing models (a recording replays only under the one that made it) and what an armed probe really cost, recordings rooted at power-on that are regenerated on a newer emulator build; the library's state-rooted takes as the first project's legacy path |
+| [capture_recipes.md](knowledge/emulator/capture_recipes.md) | 516 | stepping, per-tick tables, probes, GS and audio captures, drive and random-order recording, replaying an input log, a recording that outlives the emulator version, the fork's open gaps and how to work around them |
+| [determinism_and_replay.md](knowledge/emulator/determinism_and_replay.md) | 619 | **a new project records from power-on with the fork's own recording (section 0)**; what makes a take replay exactly, which instant an input-log record belongs to, chains from New Game, the three timing models (a recording replays only under the one that made it) and what an armed probe really cost, recordings rooted at power-on that are regenerated on a newer emulator build; the library's state-rooted takes as the first project's legacy path |
 | [emulator_base_move.md](knowledge/emulator/emulator_base_move.md) | 159 | moving a project to another emulator base: a whole game's states regenerated by replay (procedure, controls, the card Format and timing-model findings, every memory image checked, one copy under the old names) and the tool changes that make a move one setting (one hub, save-version check, recorded paths, process-name detection) |
 | [exactness.md](knowledge/emulator/exactness.md) | 207 | what a capture of the original proves: what a hash, cycle counts and a whole end state can and cannot see, which observations change the run (memory watches, hardware-renderer GS reads) and which do not, the configuration as part of the machine (the reference configuration, the fingerprint every recording carries), states saved at awkward moments and across processes, statements the fork's audit overturned |
 | [ai_guided_play.md](knowledge/emulator/ai_guided_play.md) | 379 | an agent playing the whole game: routes, scouts, checkpoint searches |
@@ -131,7 +131,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [audio_formats.md](knowledge/assets/audio_formats.md) | 205 | ADPCM, banks, streams, pitch, lossless re-encode |
 | [models_animation.md](knowledge/assets/models_animation.md) | 259 | VIF-packed meshes, skinning, keyframes, glTF, collision |
 | [modding_pipeline.md](knowledge/assets/modding_pipeline.md) | 282 | loose files, mod packs, port exporter chains, freshness stamps |
-| [disc_only_assets.md](knowledge/assets/disc_only_assets.md) | 253 | the release gate (every asset from the disc alone, on empty checkouts), what a capture supplies (four classes), capture-shaped stand-in, pinned number tables and censuses with a digest guard, original builders for run-time GS state, IRX modules from the disc, the one command |
+| [disc_only_assets.md](knowledge/assets/disc_only_assets.md) | 292 | the release gate (every asset from the disc alone, on empty checkouts), what a capture supplies (four classes), capture-shaped stand-in, pinned number tables and censuses with a digest guard, original builders for run-time GS state, IRX modules from the disc, the one command |
 | [cut_content_method.md](knowledge/assets/cut_content_method.md) | 175 | cataloguing cut and unused content with evidence |
 
 ## knowledge/agents — running it with LLM agents
@@ -141,7 +141,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | [orchestration.md](knowledge/agents/orchestration.md) | 292 | the orchestrator role, lanes, concurrency, merge and verify, authority |
 | [lane_briefs.md](knowledge/agents/lane_briefs.md) | 207 | the brief template, hard-rules block, re-measure and requeue |
 | [model_tiers_and_costs.md](knowledge/agents/model_tiers_and_costs.md) | 195 | which tier for which lane (measured), token and build costs |
-| [pitfalls.md](knowledge/agents/pitfalls.md) | 238 | ~95 symptom → cause → rule rows |
+| [pitfalls.md](knowledge/agents/pitfalls.md) | 264 | ~95 symptom → cause → rule rows |
 | [docs_system.md](knowledge/agents/docs_system.md) | 205 | hand-off, index, progress, findings, registries; what bloated |
 | [memory_lessons.md](knowledge/agents/memory_lessons.md) | 187 | standing decisions distilled; the day-one question list |
 | [legal_and_safety_rules.md](knowledge/agents/legal_and_safety_rules.md) | 249 | the hard rules, generalized |
@@ -173,6 +173,7 @@ Starting a new game? [START_HERE.md](START_HERE.md). Short on time? Read
 | `tools/testing` | quick/full mode, quiet output, sweep, claim audit, census tools, the open() logger for required-file lists | [README](tools/testing/README.md) |
 | `tools/gs` | GS conformance suite, dump parsers, VRAM layout, VU disassembler, a reference VU1 machine | [README](tools/gs/README.md) |
 | `tools/audio` | SPU2 capture, alignment and stage comparison | [README](tools/audio/README.md) |
+| `tools/macos` | Info.plist template and a Python sign-and-notarize helper for a macOS app bundle | [README](tools/macos/README.md) |
 | `tools/iop` | drive-timing recorders, stream and module exporters, IOP images from the disc's IRX modules | [README](tools/iop/README.md) |
 | `tools/services` | memory card images, movie and pad exporters, start saves | [README](tools/services/README.md) |
 | `tools/repack` | ISO/UDF, deltas, PNG, archive/table/stream repack, mod packs | [README](tools/repack/README.md) |

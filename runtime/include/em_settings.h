@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/em_settings.h @ aaa50ba1
+ * Origin: extermination-port/src/em_settings.h @ 61ae64aa
  * Status: needs-config
  * Adapt:  Replace the two switches with your own list. Keep the shape: ONE struct holds every switch, a
  *         const `_original` instance holds every Original value, the choice is made once at launch
@@ -39,6 +39,13 @@
  *                          layer. 1: the GPU renderer at the host resolution
  *                          (the Metal path the Enhanced profile builds on).
  *                          Environment: EM_GPU_RENDERER=0|1.
+ *   sound_dry_mix          Original value 0: the sound producers' per-core
+ *                          sums go through the SPU2 core stage (the reverb,
+ *                          the effect return, the masters, core 0 into core 1,
+ *                          the movie's sound data input). 1: the port's
+ *                          earlier dry mix (every producer's voices summed, no
+ *                          stage): a comparison switch.
+ *                          Environment: EM_SOUND_DRY_MIX=0|1.
  */
 #ifndef EM_SETTINGS_H
 #define EM_SETTINGS_H
@@ -52,6 +59,7 @@ extern "C" {
 typedef struct EmSettings {
     uint8_t ps2_disc_drive_timing;
     uint8_t gpu_renderer;
+    uint8_t sound_dry_mix;
 } EmSettings;
 
 /* The Original profile: every switch at its Original value. */

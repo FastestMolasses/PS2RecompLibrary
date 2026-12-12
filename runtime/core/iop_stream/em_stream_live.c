@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_stream_live.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_stream_live.c @ 61ae64aa
  * Status: reference
  * Adapt:  Reuse the structure (boot order, field hook, env-driven comparison switches, drive-replay
  *         table parser with anchors / L / B lines, drive report). The bindings to scene state,
@@ -68,6 +68,10 @@ static struct {
     /* The comparison-only drive replay (EM_PS2_DRIVE_REPLAY): its table. */
     EmIopDriveReplayRead *replay;
     uint32_t replay_n;
+    /* set when the file was taken: with stream reads, or with only the
+     * module loader's 'L' lines (a capture whose loader reads alone were
+     * recorded; its stream reads then take the measured drive) */
+    int replay_set;
     /* its 'B' lines: the sound-bank transfers' recorded answers (handed to
      * em_sound_bank_set_replay when the bank is bound; the answers' strings
      * are owned here) */
@@ -120,6 +124,74 @@ static int w_001FBC50(void *ctx)
 {
     (void)ctx;
     return em_scene_bindings_001FBC50();
+}
+
+/* D_0027CCC0's records for the movie player's 001F9B20 / 001F9BF0
+ * (00119890(0, v), 0011A470 and 001F9820's 0011A2B0). One storage: before
+ * the New Game's registry load the raw view the boot's 0011A2B0 claimed in
+ * (S.voice_table), after it the SFX driver's records (em_sfx), which hold the
+ * same four stream voices (the boot's check). */
+static uint16_t raw16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+
+static void raw16_set(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+/* The boot's 001F9820 always claims in the raw view (the SFX driver's
+ * reserved records are checked against it afterwards). */
+static int sfx_records(void) { return S.booted && em_sfx_driver_state(NULL) != NULL; }
+
+static int w_voice_get(void *ctx, int32_t voice, uint16_t *state, uint16_t *kind)
+{
+    (void)ctx;
+    uint16_t serial;
+    if (voice < 0 || voice >= 48) return -1;
+    if (sfx_records()) return em_sfx_voice_alloc_view(voice, state, &serial, kind);
+    *state = raw16(S.voice_table + voice * VOICE_RECORD);
+    *kind = raw16(S.voice_table + voice * VOICE_RECORD + 0x1A);
+    return 0;
+}
+
+static int w_voice_set(void *ctx, int32_t voice, uint16_t state, uint16_t kind)
+{
+    (void)ctx;
+    if (voice < 0 || voice >= 48) return -1;
+    if (sfx_records()) return em_sfx_voice_set_alloc(voice, state, kind);
+    raw16_set(S.voice_table + voice * VOICE_RECORD, state);
+    raw16_set(S.voice_table + voice * VOICE_RECORD + 0x1A, kind);
+    return 0;
+}
+
+/* 0011A2B0 over the records' owner. With the SFX driver's records, the raw
+ * view takes their +0x00 / +0x0A / +0x1A first (the fields the scan reads)
+ * and the claimed record's +0x00 / +0x1A go back. Its other path, taking
+ * over a busy voice when none is free (a voice record cleared, command 3,
+ * D_0027F740 + 0x28), is not bound to the SFX driver's records and
+ * fail-stops: after 001F9BF0's frees the four stream voices are free. */
+static int (*s_0011A2B0_raw)(void *ctx, int32_t a0, int32_t *voice);
+
+static int w_0011A2B0(void *ctx, int32_t a0, int32_t *voice)
+{
+    if (!sfx_records()) return s_0011A2B0_raw(ctx, a0, voice);
+    for (int v = 0; v < 48; ++v) {
+        uint16_t state, serial, kind;
+        uint8_t *e = S.voice_table + v * VOICE_RECORD;
+        if (em_sfx_voice_alloc_view(v, &state, &serial, &kind) != 0) return -1;
+        raw16_set(e, state);
+        raw16_set(e + 0x0A, serial);
+        raw16_set(e + 0x1A, kind);
+    }
+    const uint64_t scan = S.voice_scan;
+    if (s_0011A2B0_raw(ctx, a0, voice) < 0) return -1;
+    if (*voice < 0) return 0;
+    if (S.voice_scan != scan) {
+        fail("0011A2B0 took over a busy voice for 001F9820 (not bound to the SFX driver's records)");
+        return -1;
+    }
+    const uint8_t *e = S.voice_table + *voice * VOICE_RECORD;
+    return em_sfx_voice_set_alloc(*voice, raw16(e), raw16(e + 0x1A));
 }
 
 /* ------------------------------------------------------------ the view */
@@ -217,12 +289,15 @@ static int tick_phase_from_env(EmIopStream *iop)
  * file or with the timing switch off. Lines "@ <phase> <counter>" anchor
  * the recording's counters: when the level smoke aligns <phase> at its
  * recorded row 0 (em_stream_live_drive_replay_anchor), the run's counter
- * there is mapped onto <counter>, the recording's. */
+ * there is mapped onto <counter>, the recording's. A file of the module
+ * loader's 'L' lines alone (a capture that recorded only its screen-module
+ * reads: tools/find_compare.py --loader-replay) is taken too: the streams
+ * then keep the measured drive, the counters map as above. */
 static int drive_replay_from_env(EmIopStream *iop)
 {
     const char *path = getenv("EM_PS2_DRIVE_REPLAY");
     char line[4096];
-    uint32_t cap = 0, n = 0, lineno = 0;
+    uint32_t cap = 0, n = 0, lineno = 0, loader_lines = 0;
     EmIopDriveReplayRead *reads = NULL;
     FILE *f;
     if (!path)
@@ -243,6 +318,8 @@ static int drive_replay_from_env(EmIopStream *iop)
         lineno++;
         /* 'L' lines are the module loader's reads (em_scene_bindings reads
          * them: em_module_loader_set_drive_replay). */
+        if (line[0] == 'L')
+            loader_lines++;
         if (line[0] == '#' || line[0] == '\n' || line[0] == 'L')
             continue;
         /* 'B' lines: the sound-bank transfers' recorded answers
@@ -316,7 +393,7 @@ static int drive_replay_from_env(EmIopStream *iop)
         reads[n++] = (EmIopDriveReplayRead){(uint32_t)v[0], (uint32_t)v[1], (uint32_t)v[2], (uint32_t)v[3], 0};
     }
     fclose(f);
-    if (!n || em_iop_stream_set_drive_replay(iop, reads, n) != 0) {
+    if ((!n && !loader_lines) || (n && em_iop_stream_set_drive_replay(iop, reads, n) != 0)) {
         fprintf(stderr, "stream lanes: EM_PS2_DRIVE_REPLAY=%s is empty, out of counter order or has a "
                         "seek over %d fields\n", path, (int)EM_IOP_REPLAY_FIELDS_MAX);
         free(reads);
@@ -324,6 +401,7 @@ static int drive_replay_from_env(EmIopStream *iop)
     }
     S.replay = reads;
     S.replay_n = n;
+    S.replay_set = 1;
     fprintf(stderr, "stream lanes: drive replay of %u recorded reads, %u anchors, %u sound-bank loads from %s "
                     "(EM_PS2_DRIVE_REPLAY, comparison only)\n", (unsigned)n, (unsigned)S.anchor_n,
             (unsigned)S.bank_replay_n, path);
@@ -332,7 +410,7 @@ static int drive_replay_from_env(EmIopStream *iop)
 
 void em_stream_live_drive_replay_anchor(const char *phase, uint32_t counter)
 {
-    if (!S.replay_n || !phase)
+    if (!S.replay_set || !phase)
         return;
     for (uint32_t i = 0; i < S.anchor_n; ++i) {
         if (strcmp(S.anchor[i].phase, phase))
@@ -347,7 +425,7 @@ void em_stream_live_drive_replay_anchor(const char *phase, uint32_t counter)
 
 void em_stream_live_drive_replay_map(uint32_t recording_counter, uint32_t run_counter)
 {
-    if (!S.replay_n)
+    if (!S.replay_set)
         return;
     S.offset = recording_counter - run_counter;
     S.anchored = 1;
@@ -360,11 +438,16 @@ void em_stream_live_drive_replay_align(uint32_t recording_counter)
 
 int em_stream_live_drive_replay_counter(uint32_t *counter)
 {
-    if (!S.replay_n || !S.anchored || !counter)
+    if (!S.replay_set || !S.anchored || !counter)
         return 0;
     *counter = em_frame_counter() + S.offset;
     return 1;
 }
+
+/* 00206970's SDK calls over the movie ring (below, with the movie's sound). */
+static int w_0010BAA0(void *ctx, int32_t a0);
+static int w_0010BBE0(void *ctx, const uint32_t desc[4], int32_t count, int32_t *id);
+static int w_0010BBC0(void *ctx, int32_t id, int32_t *stat);
 
 int em_stream_live_boot(const char *path)
 {
@@ -411,6 +494,13 @@ int em_stream_live_boot(const char *path)
     w.w_001FC280 = w_001FC280;
     w.w_001FBC50 = w_001FBC50;
     em_iop_stream_lane_workers(S.ctx.iop, &w);
+    s_0011A2B0_raw = w.w_0011A2B0;
+    w.w_0011A2B0 = w_0011A2B0;
+    w.w_voice_get = w_voice_get;
+    w.w_voice_set = w_voice_set;
+    w.w_0010BAA0 = w_0010BAA0;
+    w.w_0010BBE0 = w_0010BBE0;
+    w.w_0010BBC0 = w_0010BBC0;
     em_stream_lanes_bind(&S.lanes, &S.data, &S.globals, &w); /* keeps the two sectors above */
     if (em_stream_lanes_001F9820(&S.lanes) != 0) return fail("001F9820");
     /* One storage for D_0027CCC0: the voices 001F9820 took (0011A2B0 on the
@@ -516,12 +606,15 @@ static void sound_sample(void)
 }
 
 /* Comparison only (EM_SOUND_DUMP; em_stream_live.h EmSoundExchange): the
- * fields' exchanges since the last take. */
-enum { XLOG_MAX = 32 };
+ * fields' exchanges since the last take: the first XLOG_MAX, then the last
+ * XTAIL_MAX that carried commands (a movie's hundreds of fields hold one
+ * replay tick; its end's commands are in the tail). */
+enum { XLOG_MAX = 32, XTAIL_MAX = 8 };
 static struct {
     int on;
-    unsigned n, dropped;
+    unsigned n, dropped, tail_n, tail_next;
     EmSoundExchange x[XLOG_MAX];
+    EmSoundExchange tail[XTAIL_MAX], tail_out[XTAIL_MAX];
 } s_xlog;
 
 int em_stream_live_iop_align(uint32_t half_lines)
@@ -532,7 +625,7 @@ int em_stream_live_iop_align(uint32_t half_lines)
 void em_stream_live_exchange_log(int on)
 {
     s_xlog.on = on != 0;
-    s_xlog.n = s_xlog.dropped = 0;
+    s_xlog.n = s_xlog.dropped = s_xlog.tail_n = s_xlog.tail_next = 0;
     em_sfx_keep_exchange(on);
 }
 
@@ -543,18 +636,29 @@ const EmSoundExchange *em_stream_live_exchanges(unsigned *count, unsigned *dropp
     return s_xlog.x;
 }
 
+const EmSoundExchange *em_stream_live_exchange_tail(unsigned *count)
+{
+    const unsigned n = s_xlog.tail_n;
+    for (unsigned i = 0; i < n; ++i)
+        s_xlog.tail_out[i] = s_xlog.tail[(s_xlog.tail_next + XTAIL_MAX - n + i) % XTAIL_MAX];
+    if (count) *count = n;
+    return s_xlog.tail_out;
+}
+
 void em_stream_live_exchanges_clear(void)
 {
-    s_xlog.n = s_xlog.dropped = 0;
+    s_xlog.n = s_xlog.dropped = s_xlog.tail_n = s_xlog.tail_next = 0;
 }
 
 static void xlog_add(void)
 {
-    if (s_xlog.n >= XLOG_MAX) {
+    EmSoundExchange *e;
+    if (s_xlog.n < XLOG_MAX) {
+        e = &s_xlog.x[s_xlog.n++];
+    } else {
         s_xlog.dropped++;
-        return;
+        e = &s_xlog.tail[s_xlog.tail_next];
     }
-    EmSoundExchange *e = &s_xlog.x[s_xlog.n++];
     e->vblank = S.globals.d810E90;
     uint64_t h = 0;
     const uint32_t ph = S.ctx.iop ? em_iop_stream_tick_phase(S.ctx.iop) : 0;
@@ -568,6 +672,10 @@ static void xlog_add(void)
     q = S.ctx.iop ? em_iop_stream_ee_queue(S.ctx.iop, &n) : NULL;
     e->nstr = n > EM_SOUND_EXCHANGE_MAX ? EM_SOUND_EXCHANGE_MAX : n;
     if (q) memcpy(e->str, q, sizeof e->str[0] * e->nstr);
+    if (e == &s_xlog.tail[s_xlog.tail_next] && (e->nsfx || e->nstr)) {
+        s_xlog.tail_next = (s_xlog.tail_next + 1) % XTAIL_MAX;
+        if (s_xlog.tail_n < XTAIL_MAX) s_xlog.tail_n++;
+    }
 }
 
 int em_stream_live_field(void)
@@ -593,6 +701,13 @@ int em_stream_live_field(void)
     if (s_xlog.on) xlog_add();   /* EM_SOUND_DUMP (comparison only) */
     if (em_iop_stream_field(S.ctx.iop) != 0) return fail("the IOP field (RPC 0x64, driver ticks)");
     sound_sample();
+    return 0;
+}
+
+int em_stream_live_top_sample(void)
+{
+    if (S.fault) return -1;
+    if (S.booted) sound_sample();
     return 0;
 }
 
@@ -699,6 +814,161 @@ int em_stream_live_001FD470(int32_t mask)
 int em_stream_live_00119828(int32_t a0, int32_t a1, int32_t a2)
 { ENTRY("00119828", em_stream_lanes_00119828(&S.lanes, a0, a1, a2)); }
 
+/* The four voices 001F9820 holds must stay the SFX driver's reserved
+ * stream voices (the boot's check, again after 001F9BF0's 001F9820). */
+static int stream_voices_reserved(void)
+{
+    const EmStreamLanesState *st = &S.lanes.state;
+    const int32_t voices[4] = {st->lane[0].voice, st->voice_right, st->lane[1].voice, st->lane[2].voice};
+    uint64_t mask = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (voices[i] < 0 || voices[i] >= 48) return -1;
+        mask |= UINT64_C(1) << voices[i];
+    }
+    return mask == em_sfx_stream_voices() ? 0 : -1;
+}
+
+int em_stream_live_001F9B20(void)
+{ ENTRY("001F9B20", em_stream_lanes_001F9B20(&S.lanes)); }
+
+/* The movie player's sound object D_002DF800 (00206210's words) and its EE
+ * ring D_006FE540 (00206210's a1 / a2: 0x20000 bytes), which the
+ * demultiplexer's audio callback fills and 002065D0 sends to the IOP
+ * buffer D_00275B4C (docs/IOP_STREAM.md "The PCM input path"). */
+enum { MOVIE_OBJECT = 0x002DF800, MOVIE_RING = 0x006FE540, MOVIE_RING_SIZE = 0x20000 };
+static EmMovieSoundObject s_movie_object;
+static uint8_t s_movie_ring[MOVIE_RING_SIZE];
+
+/* 00206970's SDK calls: FlushCache has nothing to do in the port (no data
+ * cache between the ring and the transfer); sceSifSetDma takes one
+ * descriptor whose source lies in the ring; sceSifDmaStat is the backend's
+ * (em_iop_stream_sif_dma_stat). */
+static int w_0010BAA0(void *ctx, int32_t a0)
+{
+    (void)ctx;
+    (void)a0;
+    return 0;
+}
+
+static int w_0010BBE0(void *ctx, const uint32_t desc[4], int32_t count, int32_t *id)
+{
+    (void)ctx;
+    if (count != 1 || desc[3] != 0 || desc[0] < MOVIE_RING || desc[2] > MOVIE_RING_SIZE ||
+        desc[0] - MOVIE_RING > MOVIE_RING_SIZE - desc[2])
+        return -1;
+    return em_iop_stream_sif_set_dma(S.ctx.iop, s_movie_ring + (desc[0] - MOVIE_RING), desc[1], desc[2], id);
+}
+
+static int w_0010BBC0(void *ctx, int32_t id, int32_t *stat)
+{
+    (void)ctx;
+    return em_iop_stream_sif_dma_stat(S.ctx.iop, id, stat);
+}
+
+int em_stream_live_movie_leftovers(uint64_t ee[2][2], size_t iop[6][2], size_t *iop_n)
+{
+    if (!S.booted || !S.ctx.iop)
+        return -1;
+    ee[0][0] = (uint64_t)(uintptr_t)s_movie_ring;
+    ee[0][1] = sizeof s_movie_ring;
+    ee[1][0] = (uint64_t)(uintptr_t)&S.bank.load.d2821A0;
+    ee[1][1] = sizeof S.bank.load.d2821A0;
+    *iop_n = em_iop_stream_pcm_leftovers(S.irx_buffers[2], 0x6000, iop, 6);
+    return *iop_n == 6 ? 0 : -1;
+}
+
+int em_stream_live_00206210(void)
+{
+    if (enter() < 0) return -1;
+    int32_t result = 0;
+    /* 002034C0: 00206210(D_002DF800, D_006FE540, 0x20000, 0x6000), the IOP
+     * buffer D_00275B4C (the IRX bring-up's, em_iop_stream_boot_buffers). */
+    if (leave(em_stream_lanes_00206210(&S.lanes, &s_movie_object, 0x006FE540, 0x20000, 0x6000,
+                                       (int32_t)S.irx_buffers[2], &result), "00206210") < 0)
+        return -1;
+    return result == 1 ? 0 : fail("00206210: no IOP buffer D_00275B4C");
+}
+
+int em_stream_live_00206520(void)
+{
+    /* D_0081011C, the output-mode byte (the settings' sound byte, as step H reads it). */
+    ENTRY("00206520", em_stream_lanes_00206520(&S.lanes, &s_movie_object, em_scene_state()->d810118[4]));
+}
+
+int em_stream_live_00206320(void)
+{ ENTRY("00206320", em_stream_lanes_00206320(&S.lanes, &s_movie_object)); }
+
+int em_stream_live_002036E0_tail_mute(void)
+{ ENTRY("002036E0", em_stream_lanes_002036E0_tail_mute(&S.lanes)); }
+
+int em_stream_live_00207290(int32_t *sent)
+{
+    int32_t done = 0;
+    if (enter() < 0) return -1;
+    const int rc = leave(em_stream_lanes_002065D0(&S.lanes, &s_movie_object, &done), "00207290 (002065D0)");
+    if (sent) *sent = done;
+    return rc;
+}
+
+int em_stream_live_00203990(int *ready)
+{
+    if (!S.booted) return fail("a stream entry before the boot (001F9820)");
+    *ready = em_stream_lanes_00206500(&s_movie_object);
+    return 0;
+}
+
+int em_stream_live_movie_room(uint32_t *bytes)
+{
+    int32_t sp[4];
+    if (!S.booted || S.fault) return -1;
+    em_stream_lanes_002063B0(&s_movie_object, MOVIE_OBJECT, sp);
+    *bytes = (uint32_t)sp[1] + (uint32_t)sp[3];
+    return 0;
+}
+
+/* One destination span of 002063B0: the header's rest inside the object
+ * (its bytes are not kept: no translated function reads them) or the ring. */
+static int movie_span(uint32_t at, const uint8_t *data, uint32_t n)
+{
+    if (n == 0) return 0;
+    if (n <= 0x28u && at >= MOVIE_OBJECT + 4u && at - (MOVIE_OBJECT + 4u) <= 0x28u - n) return 0;
+    if (at < MOVIE_RING || n > MOVIE_RING_SIZE || at - MOVIE_RING > MOVIE_RING_SIZE - n || !data)
+        return fail("00203E60's copy outside the sound object's header and the movie ring");
+    memcpy(s_movie_ring + (at - MOVIE_RING), data, n);
+    return 0;
+}
+
+int em_stream_live_movie_packet(const uint8_t *data, uint32_t n, uint32_t *taken)
+{
+    int32_t sp[4];
+    uint32_t r = 0;
+    *taken = 0;
+    if (enter() < 0) return -1;
+    em_stream_lanes_002063B0(&s_movie_object, MOVIE_OBJECT, sp);
+    /* 00203F40: the whole packet or nothing (its room test is unsigned). */
+    if ((uint32_t)sp[1] + (uint32_t)sp[3] >= n) {
+        const uint32_t first = n < (uint32_t)sp[1] ? n : (uint32_t)sp[1];
+        if (movie_span((uint32_t)sp[0], data, first) < 0 ||
+            movie_span((uint32_t)sp[2], data ? data + first : NULL, n - first) < 0) {
+            leave(-1, "00203E60");
+            return -1;
+        }
+        r = n;
+    }
+    if (leave(em_stream_lanes_00206470(&S.lanes, &s_movie_object, r), "00203E60 (00206470)") < 0) return -1;
+    *taken = r;
+    return 0;
+}
+
+int em_stream_live_001F9BF0(void)
+{
+    if (enter() < 0) return -1;
+    if (leave(em_stream_lanes_001F9BF0(&S.lanes), "001F9BF0") < 0) return -1;
+    if (stream_voices_reserved() != 0)
+        return fail("001F9BF0's 001F9820 took other voices than the SFX driver's reserved stream voices");
+    return 0;
+}
+
 /* 001FA5A0 writes only the ring slot and the push index (STREAM_LANES.md
  * "Binding notes"): the message service's translation over a view copied
  * from and back to the lanes' storage. */
@@ -788,6 +1058,11 @@ void em_stream_live_loader_read(uint32_t lsn, uint32_t sectors, int measured)
 {
     if (S.booted && S.ctx.iop)
         em_iop_stream_loader_read(S.ctx.iop, lsn, sectors, measured);
+}
+
+int em_stream_live_drive_head(uint32_t *sector)
+{
+    return S.booted && S.ctx.iop ? em_iop_stream_drive_head(S.ctx.iop, sector) : 0;
 }
 
 int8_t em_stream_live_active(int lane)
@@ -906,4 +1181,11 @@ void em_stream_live_mix(float *out, int frames, int device_rate)
 {
     EmIopStream *iop = atomic_load_explicit(&s_mixer, memory_order_acquire);
     if (iop) em_iop_stream_mix(iop, out, frames, device_rate);
+}
+
+int em_stream_live_mix_bus(int32_t (*bus)[2][2][2], int16_t (*input)[2], int frames, int device_rate,
+                           EmIopEvolChange *changes, int max_changes)
+{
+    EmIopStream *iop = atomic_load_explicit(&s_mixer, memory_order_acquire);
+    return iop ? em_iop_stream_mix_bus_input(iop, bus, input, frames, device_rate, changes, max_changes) : 0;
 }

@@ -528,6 +528,87 @@ Moved to its own doc: [emulator_base_move.md](emulator_base_move.md) (a whole ga
 recordings carried from PCSX2 v2.9.114 to v2.9.217: the procedure, the controls, what
 did not come out and why, and the one-copy end state).
 
+## 16. Comparing a port with the original across loads and constructed writes (2026-12 lessons)
+
+Process rules that cost days in the port's finish-line comparison lanes. Evidence: decomp inbox
+2026-12-07/08 lines `fin-caps*`, `fin-sweep*`, `chain-fix`, `fin-k01`; port `docs/FINISH_LINE.md`
+sections 35-86.
+
+**Alignment**
+- Sample a test's rows at the end of the main-loop step (the original's loop top), not inside the
+  world frame; compare a canonical state mirror, not an in-stage copy refreshed only at stage
+  boundaries; chain after-step hooks (a plain setter silently replaces another test's).
+- A constructed capture write shows on the original's row f+3 (measure the lag with a lone write)
+  and one row earlier in a port trace than in the emulator's loop-top table, which samples before
+  the write lands: expect exactly one differing row per write. A pad set before tick n is read by
+  the game in tick n+2 (libpad's buffer): a port test pad must press 2 frames later than the
+  capture's offsets.
+- A pad replay must advance on EVERY engine frame, including frames where no hook runs (status
+  page open/close, death fades), or later inputs land late and look like a port bug. A
+  time-indexed pad replay across a load parts as soon as the port loads faster: anchor on each
+  load's end (the replay's own clock may stand still through a load) and compare from each side's
+  arrival. Replay rows as they were SENT (a capture tool sent stick byte 128 as 0x7F and that
+  moved a level on a ring boundary).
+- A LOAD GAME holds placement ~35 frames after control (presses inside are lost: wait ~60 ticks);
+  a save-card start cannot reproduce a take's camera-relative stick: place the player with a
+  recorded write and compare card to card.
+- Comparison aids have limits: a fixed 32-entry write table silently dropped later writes; a
+  watch file has a size cap and the first watch's path holds every watch's records; a harness's
+  own input guard can outlive the engine limit it mirrored (derive limits from the engine's
+  constant); a take folder lacking the RAM image silently fell back to the .data value (fail
+  instead); a per-frame reset of a comparison input (rand state) can CREATE the difference it
+  removes: run without it first.
+- Pair frames by a value that steps once per frame (a UI clock), not a remembered offset; a
+  frame/field index (which buffer) must match before pixel counts mean anything, and an index
+  cannot be flipped mid-run when the kicked list was built a frame earlier.
+
+**rand() as a locator**
+- Locate a shifted rand() event without a call log by stepping the LCG between consecutive
+  per-tick states on both sides (draws per tick): N extra draws a few ticks before the other's is
+  the same event moved. A steady one-call-per-frame gap points to a missing object (a player-init
+  call made at every area build); a constant offset of one call means one extra or missing call
+  in the tick before; fit a scouted byte of the suspect's state against each candidate value and
+  formula. A PC-triggered emulator table on the game's rand() gives an exact per-call trace with
+  no observer effect.
+- A constructed capture that writes memory draws its own rand stream from the first write: a port
+  run making the same write must use the capture's rand words, not the take's.
+
+**Constructed states and starts**
+- Before bisecting a "regression" in a test that starts from a constructed state, run it on a
+  build from before the window AND from the from-boot replay: two failing card-start beats were
+  identical on builds three weeks apart and row-exact from New Game (the difference was object
+  state a save does not carry). Print such known limits beside the FAIL instead of changing the
+  expectation. To settle "a card start cannot reach the recording's end", log the pad the port's
+  game actually read in its steered card run, play exactly that on the original from the same
+  card and compare the two card runs at each beat's end (a `CARD_PROOF`-style table).
+- A fail-stop reachable only through a persistent bit an earlier visit sets is missed by every
+  route that did not do that thing first: for each "taken"/progress bit an object reads on load,
+  build a constructed save with the bit set. A fail-stop sweep cannot see a port that does LESS
+  (room lights never re-registered); a played comparison with a per-call rand caller probe found
+  it. A comparison from a card start must not compare history-dependent quantities (actor counts,
+  integrators): play continuously from before the area.
+- A constructed write: use a door's own spawn point to reach a room; write a position only while
+  standing; read which sub-state tests the byte you write; scout the effect in the port first,
+  then spend one emulator run.
+
+**Fork / emulator exactness**
+- A fork that clears JIT caches after saves makes the recompilers' scratch "current instruction"
+  words (EE `cpuRegs.code`, IOP `psxRegs.code`) differ in later state files: mask both (each
+  guarded by the PC word before it) in byte comparisons of state files; single-save audits can
+  miss it.
+- To re-measure float/VU vectors on a new emulator build, replay the recorded inputs (not the
+  seeded generators) and compare only lanes the dest mask writes. The emulator's VU EFU ERLENG is
+  not an exact 1/sqrt: each step truncates like the VU's own operations (fixed order, truncated
+  root, truncated reciprocal); GS-stream texture coordinates carry every bit and are a good
+  witness. Per-read drive tables saved with recordings re-derive a disc-timing model with no new
+  run. pcsx2-agent refuses unaligned memory reads (read the word, take the byte).
+- Emulator pad pull / card re-seat measurements: with no unplug command, launch a state with the
+  port's pad set to none (pulled out) and relaunch that run's last frame with the pad configured
+  (re-insertion); a re-inserted card answers -1 on its first GetInfo, so a harness that skips the
+  game's own card check must issue it itself; a cold-boot session with memory-card ini overrides
+  works for boot captures; a blocking movie call plays inside one main-loop tick, so its request
+  flag is never seen at a tick boundary.
+
 ## Sources
 
 - fork (general fork, branch `agent-debug`, at version 0.11.0; documentation only; first distilled from the same docs in the fork's earlier game-named layout, where the entry doc's sections 9, 12 and 14 held this): fork `agent/docs/DETERMINISM.md`, fork `agent/docs/FORMATS.md`, fork `agent/docs/TESTS.md`, fork `agent/docs/CHANGELOG.md`, fork `agent/docs/SETUP.md`, fork `agent/docs/ROADMAP.md`, fork `agent/docs/RECIPES.md` (sections 6 and 15), fork `agent/docs/UPSTREAM_SYNC.md` ("What survives an upstream update, measured"; "A whole game, v2.9.114 to v2.9.217"), fork `agent/docs/EXACTNESS.md` ("Awkward moments, measured"), fork `agent/docs/PERFORMANCE.md`
@@ -535,3 +616,4 @@ did not come out and why, and the one-copy end state).
 - `<port>/docs/IOP_STREAM.md` ("Guided takes"), `docs/RAND_ORDER.md`, `CLAUDE.md`
 - `<decomp>/tools/record_original_play.py`, `tools/record_guided_run.py`; `<port>/tools/watch_takes.py`, `tools/guided_chain.py`
 - project memory: `continuous-runs`, `human-play-recording`, `keep-all-recordings`
+- Decomp inbox 2026-12-07..2026-12-10 lines `fin-caps1-18`, `fin-sweep1-13`, `fork-exactness`, `macos-complete-3/6`, `chain-fix`, `beats`; port `docs/FINISH_LINE.md` sections 35-86.

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_memcard.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_memcard.c @ 61ae64aa
  * Status: reference
  * Adapt:  Replace the libmc entry addresses in em_memcard_is_sdk / em_memcard_call and the views in
  *         em_memcard_globals with your game's; re-measure FREE_KIB and the fresh-card constants
@@ -21,6 +21,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
 
 #define FDS 3                   /* the card server's handle table: descriptors 0..2 */
@@ -28,13 +30,34 @@
 #define ENTRY_NAME 32u          /* a card name: at most 31 bytes and its NUL */
 #define IO_MAX 0x800000         /* a Write / Read size above a card's 8 MiB is refused */
 /* GetInfo's free count on the host card: the answer an empty formatted card
- * gave (docs/SAVE_GAME.md section 5). The host folder has room, so it stays
- * this; its one reader is 00228320's test free >= 18 + the icon's KiB, on a
- * card without the game's directory. */
+ * gave (docs/SAVE_GAME.md section 5), or the host volume's free KiB when that
+ * is less (free_kib); its one reader is 00228320's test free >= 18 + the
+ * icon's KiB, on a card without the game's directory, whose "not enough
+ * space" screen 00226B90 a nearly full host disk then shows. */
 #define FREE_KIB 8000
+/* A host failure (the folder not writable, the disk full, an I/O error) on a
+ * file command: the command completes with this result instead of a
+ * fail-stop, so the game's own failure path runs (the save's failure message
+ * 0x13 and the battery given back; a failed read rejects the card). The card
+ * helpers test only its sign (Open, Write, Read and GetDir accept >= 0, Mkdir
+ * and Close 0; docs/SAVE_GAME.md section 3), so no card server error code is
+ * claimed by it. */
+#define HOST_FAILED (-1)
 /* The fresh card's Format (docs/SAVE_GAME.md section 6.2): every recorded
  * one stayed busy for 133 Syncs, one per frame, ended with -2 and left its
  * port answering type 3. */
+/* A card taken out (the slot's folder missing: docs/SAVE_GAME.md section 5,
+ * "A card taken out"), as the original's card server answered on the fork
+ * with the slot empty (the decomp's build/fork_refs/card_missing, captured by
+ * tools/card_missing_capture.py): GetInfo completes with -11, its reply's type,
+ * free and format words all 0; GetDir with -12. The other file commands with
+ * no card were not reached there (the save and the load begin with GetInfo and
+ * GetDir); an Open or Mkdir issued with the folder missing, and a Write or
+ * Read on a file opened before the folder went, complete with HOST_FAILED, a
+ * negative result like the server's (the helpers test only the sign; the
+ * value itself is not measured). */
+#define NO_CARD_GETINFO (-11)
+#define NO_CARD_GETDIR (-12)
 #define FORMAT_BUSY_SYNCS 133
 #define FORMAT_RESULT (-2)
 
@@ -43,6 +66,8 @@ typedef struct {
     int host;                   /* the host file's descriptor */
     int32_t mode;               /* the Open mode (1 read, 2 write, 3 both; | 0x200) */
     int64_t offset;
+    int abandoned;              /* a host failure ended its command: the game drops it (D_00275840 = -1) */
+    int32_t port;               /* the card it is on */
 } Fd;
 
 /* The boot values of the card helpers' globals: D_00275C58..6C are .bss
@@ -73,10 +98,21 @@ static int fail(const char *why)
     return -1;
 }
 
+/* A host failure answered as HOST_FAILED: one line for the player's log. */
+static void host_failed(const char *what, int error)
+{
+    fprintf(stderr, "memory card: %s (%s); the game shows its own failure message\n", what, strerror(error));
+}
+
 static char root[512] = EM_MEMCARD_DIR;
 static int read_only;
 static uint32_t fresh_until;
 static uint32_t (*fresh_counter)(void);
+static int test_out;            /* em_memcard_set_test_out */
+static int32_t test_free = -1;  /* em_memcard_set_test_free_kib */
+
+void em_memcard_set_test_out(int on) { test_out = on != 0; }
+void em_memcard_set_test_free_kib(int32_t kib) { test_free = kib; }
 
 void em_memcard_set_root(const char *dir)
 {
@@ -114,6 +150,24 @@ static void ensure(void)
 
 const char *em_memcard_fault(void) { return M.fault; }
 
+/* The host clock of the last card change (em_memcard_changing); host only. */
+static struct timespec last_change;
+
+static void mark_change(void) { clock_gettime(CLOCK_MONOTONIC, &last_change); }
+
+int em_memcard_changing(unsigned quiet_ms)
+{
+    if (!M.initialised || M.fault) return 0;
+    for (unsigned i = 0; i < FDS; ++i)
+        if (M.fd[i].open) return 1;
+    if (!last_change.tv_sec && !last_change.tv_nsec) return 0;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const long long ms = (long long)(now.tv_sec - last_change.tv_sec) * 1000 +
+                         (now.tv_nsec - last_change.tv_nsec) / 1000000;
+    return ms < (long long)quiet_ms;
+}
+
 static int slot_dir(int port, char *path, size_t size)
 {
     const int n = snprintf(path, size, "%s/slot%d", root, port + 1);
@@ -125,6 +179,19 @@ static int present(int port)
     char path[600];
     struct stat st;
     return slot_dir(port, path, sizeof path) && stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* Say once per removal that a slot has no card (its folder is missing). */
+static void no_card(int port)
+{
+    static int said[2];
+    if (port < 0 || port > 1) return;
+    if (said[port] && M.known[port] == 0) return;
+    said[port] = 1;
+    char path[600];
+    if (slot_dir(port, path, sizeof path))
+        printf("memory card: %s is missing, so slot %d has no card (the game shows its own message; make the "
+               "folder again to put the card back)\n", path, port + 1);
 }
 
 int em_memcard_boot_check(void)
@@ -139,6 +206,11 @@ int em_memcard_boot_check(void)
             if (!present(port)) return 0;
             M.known[port] = 1;
         }
+        return 1;
+    }
+    if (test_out) {
+        /* Both cards taken out before the boot: nothing is made. */
+        printf("memory card: %s: both slots empty (test input), nothing made\n", root);
         return 1;
     }
     if (strcmp(root, EM_MEMCARD_DIR) == 0 && mkdir("data", 0700) && errno != EEXIST) return 0;
@@ -173,6 +245,17 @@ uint8_t *em_memcard_globals(uint32_t address, uint32_t size)
  * the card check 002280F0 moves on only on 1, and the fork's fresh,
  * unformatted cards answer 0, docs/SAVE_GAME.md section 6.2). The free count:
  * see FREE_KIB. */
+/* FREE_KIB, or the host volume's free KiB under the port's folder when less. */
+static int32_t free_kib(int port)
+{
+    char path[600];
+    struct statvfs v;
+    if (test_free >= 0) return test_free < FREE_KIB ? test_free : FREE_KIB;
+    if (!slot_dir(port, path, sizeof path) || statvfs(path, &v) != 0) return FREE_KIB;
+    const unsigned long long kib = (unsigned long long)v.f_bavail * v.f_frsize / 1024u;
+    return kib < FREE_KIB ? (int32_t)kib : FREE_KIB;
+}
+
 int em_memcard_00114988(int32_t port, int32_t slot, uint32_t type, uint32_t free_words, uint32_t format,
                         int32_t *v0, EmMemcardStore stores[3], unsigned *n)
 {
@@ -186,15 +269,24 @@ int em_memcard_00114988(int32_t port, int32_t slot, uint32_t type, uint32_t free
     }
     if (port < 0 || port > 1 || slot != 0)
         return fail("00114988 on a port other than 0 / 1 or a slot other than 0 (no recording)");
-    if (!present(port))
-        return fail("00114988 on a slot whose directory data/memcard/slotN is missing (no recording "
-                    "shows a missing card)");
+    if (!present(port)) {
+        /* no card: -11 and zeros; the card put back is a card new to the port (-1) */
+        no_card(port);
+        M.result = NO_CARD_GETINFO;
+        M.known[port] = 0;
+        M.pending = 1;
+        if (type) stores[(*n)++] = (EmMemcardStore){type, 0};
+        if (free_words) stores[(*n)++] = (EmMemcardStore){free_words, 0};
+        if (format) stores[(*n)++] = (EmMemcardStore){format, 0};
+        *v0 = 0;
+        return 0;
+    }
     M.result = M.known[port] ? 0 : -1;
     M.known[port] = 1;
     M.pending = 1;
     const int card = fresh();
     if (type) stores[(*n)++] = (EmMemcardStore){type, card && M.format_failed[port] ? 3 : 2};
-    if (free_words) stores[(*n)++] = (EmMemcardStore){free_words, card ? 0 : FREE_KIB};
+    if (free_words) stores[(*n)++] = (EmMemcardStore){free_words, card ? 0 : free_kib(port)};
     if (format) stores[(*n)++] = (EmMemcardStore){format, card ? 0 : 1};
     *v0 = 0;
     return 0;
@@ -311,19 +403,43 @@ static int host_path(int32_t port, const char *name, char *path, size_t size)
     return n > 0 && n < (int)size;
 }
 
-/* The checks every command that names a card makes. */
+#define CARD_MISSING 1   /* card_name: the slot has no card (its folder is missing) */
+
+/* The checks every command that names a card makes: 0, CARD_MISSING, or -1
+ * (a fault). */
 static int card_name(const EmMemcardMemory *m, int32_t port, int32_t slot, uint32_t at, int wild, char *name)
 {
     if (!m || !m->read || !m->write) return fail("a card file command without the caller's memory");
     if (port < 0 || port > 1 || slot != 0)
         return fail("a card file command on a port other than 0 / 1 or a slot other than 0 (no recording)");
-    if (!present(port)) return fail("a card file command on a missing data/memcard/slotN (no recording)");
+    if (!present(port)) {
+        no_card(port);
+        M.known[port] = 0;
+        return CARD_MISSING;
+    }
     if (fresh()) return fail("a card file command on a fresh, unformatted card (the card check stops before any)");
     if (read_name(m, at, name) < 0) return -1;
     if (!valid_name(name, wild))
         return fail("a card name that is not a relative path of card names (no recording shows the server's "
                     "answer)");
     return 0;
+}
+
+#define OPEN_HOST_FAILED (-2)    /* open_file: answered HOST_FAILED */
+
+/* The lowest free descriptor, else the lowest one a host failure left
+ * (the game dropped it), closed; -1 when all three are in use. */
+static int free_descriptor(void)
+{
+    for (int i = 0; i < FDS; ++i)
+        if (!M.fd[i].open) return i;
+    for (int i = 0; i < FDS; ++i)
+        if (M.fd[i].abandoned) {
+            close(M.fd[i].host);
+            M.fd[i] = (Fd){0};
+            return i;
+        }
+    return -1;
 }
 
 static int open_file(int32_t port, const char *name, int32_t mode)
@@ -338,16 +454,17 @@ static int open_file(int32_t port, const char *name, int32_t mode)
     } else if (!(mode & 0x200)) {
         return fail("an Open of a missing card file without create (no recording)");
     }
-    int slot = -1;
-    for (int i = 0; i < FDS && slot < 0; ++i)
-        if (!M.fd[i].open) slot = i;
+    const int slot = free_descriptor();
     if (slot < 0) return fail("a fourth open card descriptor (no recording)");
     const int flags = (access == 1 ? O_RDONLY : access == 2 ? O_WRONLY : O_RDWR) | ((mode & 0x200) ? O_CREAT : 0);
     const int host = open(path, flags, 0600);
-    if (host < 0)
-        return fail(errno == ENOENT ? "an Open in a missing card directory (no recording)"
-                                    : "a host card file could not be opened");
-    M.fd[slot] = (Fd){1, host, mode, 0};
+    if (host < 0) {
+        if (errno == ENOENT) return fail("an Open in a missing card directory (no recording)");
+        host_failed("a host card file could not be opened", errno);
+        return OPEN_HOST_FAILED;
+    }
+    M.fd[slot] = (Fd){1, host, mode, 0, 0, port};
+    if (access != 1) mark_change();
     return slot;
 }
 
@@ -359,7 +476,12 @@ int em_memcard_00114360(const EmMemcardMemory *m, int32_t port, int32_t slot, ui
     if (!v0) return fail("00114360 without its output");
     if (busy(v0)) return 0;
     char text[NAME_MAX_SDK + 1];
-    if (card_name(m, port, slot, name, 0, text) < 0) return -1;
+    const int named = card_name(m, port, slot, name, 0, text);
+    if (named < 0) return -1;
+    if (named == CARD_MISSING) {
+        issue(2, HOST_FAILED, v0);
+        return 0;
+    }
     if (read_only && mode != 1)
         return fail("a Mkdir, a create or a write Open on the read-only card (EM_START_AT's start-point card)");
     if (mode == 0x40) {
@@ -368,13 +490,21 @@ int em_memcard_00114360(const EmMemcardMemory *m, int32_t port, int32_t slot, ui
         struct stat st;
         if (!host_path(port, text, path, sizeof path)) return fail("a card path too long for the host");
         if (stat(path, &st) == 0) return fail("a Mkdir of a card name that exists (no recording)");
-        if (mkdir(path, 0700) != 0)
-            return fail(errno == ENOENT ? "a Mkdir in a missing card directory (no recording)"
-                                        : "a host card directory could not be made");
+        if (mkdir(path, 0700) != 0) {
+            if (errno == ENOENT) return fail("a Mkdir in a missing card directory (no recording)");
+            host_failed("a host card directory could not be made", errno);
+            issue(2, HOST_FAILED, v0);
+            return 0;
+        }
+        mark_change();
         issue(2, 0, v0);
         return 0;
     }
     const int fd = open_file(port, text, mode);
+    if (fd == OPEN_HOST_FAILED) {
+        issue(2, HOST_FAILED, v0);
+        return 0;
+    }
     if (fd < 0) return -1;
     issue(2, fd, v0);
     return 0;
@@ -406,10 +536,10 @@ int em_memcard_00114480(int32_t fd, int32_t *v0)
     if (busy(v0)) return 0;
     Fd *f = descriptor(fd);
     if (!f) return -1;
-    const int bad = close(f->host);
+    const int bad = close(f->host) != 0 ? errno : 0;
     *f = (Fd){0};
-    if (bad) return fail("a host card file could not be closed");
-    issue(3, 0, v0);
+    if (bad) host_failed("a host card file could not be closed", bad);
+    issue(3, bad ? HOST_FAILED : 0, v0);
     return 0;
 }
 
@@ -430,15 +560,42 @@ int em_memcard_00114708(const EmMemcardMemory *m, int32_t fd, uint32_t buf, int3
     Fd *f = descriptor(fd);
     if (!f) return -1;
     if ((f->mode & 3) == 1) return fail("a card Write on a read-only descriptor (no recording)");
+    if (!present(f->port)) {          /* the card taken out after the Open */
+        no_card(f->port);
+        M.known[f->port] = 0;
+        f->abandoned = 1;
+        issue(6, HOST_FAILED, v0);
+        return 0;
+    }
     uint8_t *data = malloc(size ? (size_t)size : 1u);
     if (!data) return fail("no memory for a card Write");
     if (size && m->read(m->ctx, buf, data, (uint32_t)size) < 0) {
         free(data);
         return fail("a card Write of bytes outside the caller's memory");
     }
-    const ssize_t n = size ? pwrite(f->host, data, (size_t)size, (off_t)f->offset) : 0;
+    /* the whole count, or HOST_FAILED: a host write that stops short (the
+     * disk full) is a failure, never a short count, on which the original's
+     * file writer 001FE6B0 returns -1 with the error flag clear and the save
+     * writer 00228A90 keeps returning 0 with no further command: 200 frames
+     * tried, test_memcard_host's host failures) */
+    ssize_t n = 0;
+    int error = 0;
+    while (n < size) {
+        const ssize_t k = pwrite(f->host, data + n, (size_t)(size - n), (off_t)(f->offset + n));
+        if (k <= 0) {
+            error = k < 0 ? errno : ENOSPC;
+            break;
+        }
+        n += k;
+    }
     free(data);
-    if (n != size) return fail("a host card file could not be written");
+    mark_change();
+    if (n != size) {
+        host_failed("a host card file could not be written", error);
+        f->abandoned = 1;              /* the game drops the descriptor (001FE6B0) */
+        issue(6, HOST_FAILED, v0);
+        return 0;
+    }
     f->offset += size;
     issue(6, size, v0);
     return 0;
@@ -454,12 +611,27 @@ int em_memcard_00114630(const EmMemcardMemory *m, int32_t fd, uint32_t buf, int3
     Fd *f = descriptor(fd);
     if (!f) return -1;
     if ((f->mode & 3) == 2) return fail("a card Read on a write-only descriptor (no recording)");
+    if (!present(f->port)) {          /* the card taken out after the Open */
+        no_card(f->port);
+        M.known[f->port] = 0;
+        f->abandoned = 1;
+        issue(5, HOST_FAILED, v0);
+        return 0;
+    }
     uint8_t *data = malloc(size ? (size_t)size : 1u);
     if (!data) return fail("no memory for a card Read");
     const ssize_t n = size ? pread(f->host, data, (size_t)size, (off_t)f->offset) : 0;
-    if (n < 0 || (n && m->write(m->ctx, buf, data, (uint32_t)n) < 0)) {
+    if (n < 0) {
+        const int error = errno;
         free(data);
-        return fail(n < 0 ? "a host card file could not be read" : "a card Read into bytes outside the caller's memory");
+        host_failed("a host card file could not be read", error);
+        f->abandoned = 1;
+        issue(5, HOST_FAILED, v0);
+        return 0;
+    }
+    if (n && m->write(m->ctx, buf, data, (uint32_t)n) < 0) {
+        free(data);
+        return fail("a card Read into bytes outside the caller's memory");
     }
     free(data);
     f->offset += n;
@@ -487,7 +659,12 @@ int em_memcard_00114AC0(const EmMemcardMemory *m, int32_t port, int32_t slot, ui
     if (!v0) return fail("00114AC0 without its output");
     if (busy(v0)) return 0;
     char text[NAME_MAX_SDK + 1];
-    if (card_name(m, port, slot, name, 1, text) < 0) return -1;
+    const int named = card_name(m, port, slot, name, 1, text);
+    if (named < 0) return -1;
+    if (named == CARD_MISSING) {
+        issue(0xD, NO_CARD_GETDIR, v0);
+        return 0;
+    }
     if (mode != 0) return fail("a GetDir that continues a listing (mode != 0; no caller, no recording)");
     if (max < 0 || max > 0x1000) return fail("a GetDir table size outside 0..0x1000 entries (no recording)");
     char *cut = strrchr(text, '/');

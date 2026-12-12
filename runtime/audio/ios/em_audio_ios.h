@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/audio/ios/em_audio_ios.h @ aaa50ba1
+ * Origin: extermination-port/src/audio/ios/em_audio_ios.h @ 61ae64aa
  * Status: generic
  * Adapt:  nothing; the include path used by the .m is "audio/ios/em_audio_ios.h".
  */
@@ -18,7 +18,7 @@ extern "C" {
  * game is audible with the ring/silent switch on silent, as a game the
  * player started), 48000 Hz preferred. Idempotent; the platform layer calls
  * it at launch, before the AudioUnit (which also plays the movies' sound:
- * em_movie_sound.h) starts.
+ * em_stream_live.h) starts.
  * 0 on success, -1 when the session refused (the game still runs). */
 int em_audio_ios_session_begin(void);
 

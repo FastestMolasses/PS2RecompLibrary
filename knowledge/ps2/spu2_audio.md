@@ -26,7 +26,7 @@ rules → [../recomp/fidelity_method.md](../recomp/fidelity_method.md); emulator
 | Sample data | ADPCM bytes equal to the SPU RAM the original loaded; loop flags equal | captured SPU RAM vs exported bank |
 | Offline reconstruction of the port's own mix from observer records | PCM16 bit-exact over 1,916,315 stereo frames | validates the measuring instrument only |
 | The port's PCM against the original's SPU2 output | **Not exact, not certified.** Whole-mix RMS about 6,300 PCM16 units on the aligned prefix; adding Gaussian, ADSR and integer volume stages moved it by less than 1% | emulated-time tap vs offline native WAV |
-| Core mixing, master volumes, reverb in the shipped output | **Not modelled yet: open work** (dry output, linear interpolation, documented-semantics ADSR). An audible fidelity gap: the default profile plays without reverb and without the cores' master volumes | section 7: a first core stage was written from Sony's SPU2 manual and removed a day later under a source rule the owner has since withdrawn |
+| Core mixing, master volumes, reverb in the shipped output | **Modelled and measured since 2026-12 (section 7b)**; the row text below is the state before: **Not modelled yet: open work** (dry output, linear interpolation, documented-semantics ADSR). An audible fidelity gap: the default profile plays without reverb and without the cores' master volumes | section 7: a first core stage was written from Sony's SPU2 manual and removed a day later under a source rule the owner has since withdrawn |
 
 Do not write "sample-exact audio" in a feature list unless the last two rows are closed. The
 sample-exact parts were the *tap*, the *alignment* and the *reconstruction*; the lesson is the
@@ -62,8 +62,12 @@ ladder of boundaries, climbed from the top.
   (low nibble first). HW-public.
 - `sample = (sign_extended_nibble << (12 - shift)) + ((s1 * c0 + s2 * c1) >> 6)`, clamp to
   s16, with the five public coefficient pairs (0,0), (60,0), (115,-52), (98,-55), (122,-60).
-  HW-public formula; **the rounding of the prediction term is unverified** against hardware
-  (the port uses a plain arithmetic shift).
+  HW-public formula. **The prediction term ROUNDS: `(s1*c0 + s2*c1 + 32) >> 6`** (measured 2026-12
+  against the emulator's audio tap on an isolated voice: a truncating decoder drifts a few LSB
+  through the filter, 374 of 1,900 samples differed; port `SPU2_OUTPUT.md` "Voice path", library
+  `tools/audio/spu2_adpcm.py`). A "reference" test whose independent decode reuses the
+  implementation's own formula proves the buffer path, not the rule: every check in the port shared
+  the truncating rule until a tap measured it.
 - Out-of-range fields: the port decodes filter > 4 as filter 0 and shift > 12 as 12 in the
   stream path, and *refuses* them in the bank exporter. Convention; no bank used them.
 - **Flags** (HW-public semantics): bit 2 = loop start (sets LSA at block start), bit 0 = end
@@ -169,6 +173,10 @@ ladder of boundaries, climbed from the top.
 
 ## 7. Core mixing order, master volumes, output
 
+> **Status 2026-12 (supersedes the "open work" and "history" bullets below, kept for the
+> story): the core stage was rebuilt from Sony's SPU2 manual, measured against the emulator
+> and shipped (port commits 51fdbc17, a5c94ce1). Its rules are in section 7b.**
+
 - **Open work, now permitted.** The SPU2 mixer order, the MMIX and ATTR bit meanings, the
   external-input volumes, the routing between the cores and the effect return are
   documented in Sony's SPU2 manual. Console SDK manuals are a permitted source (owner's
@@ -203,6 +211,79 @@ ladder of boundaries, climbed from the top.
   movie tail mutes; a wrapper restores). Comparing a muted model against an audible reference
   lowers RMS for the wrong reason. Follow the game's lifecycle to the state at the first
   compared sample.
+
+## 7b. Measured voice, envelope, reverb and mix rules (second pass, 2026-12)
+
+Compiler-independent hardware rules, each measured against the emulator's SPU2 (PCSX2 software
+mixer, tap and SPU RAM) unless marked; the first project's core stage passes all of them
+(`runtime/core/spu2/`, `tools/audio/`). Where the emulator and the console could differ, the
+emulator is the oracle named in [../emulator/exactness.md](../emulator/exactness.md).
+
+- **Voice path.** Gaussian output n uses decoded samples i..i+3 at counter i (not i-3..i; the
+  two cannot be traded with a later key-on unless the pitch divides 3 x 4096). Each product is
+  floored; ENVX and the voice volume are floored Q15 products (a positive sample loses 1 per
+  stage). Voices 0..23 are core 0, 24..47 core 1. A non-looping voice ends (ENVX 0) when its
+  source index reaches the data length minus 16.
+- **Envelope.** The rate counter accumulates `0x8000/cycles` per sample and is emptied only by a
+  key-on or an envelope step, **not by a phase change**; the decay phase counts its sample before
+  comparing with the sustain level. The envelope steps BEFORE the sample it scales (output frame
+  n uses the envelope after floor((n+1)*48000/rate) steps). Prove envelope timing on a fast
+  attack: an attack inside silent ADPCM hides step-order errors. Sony's SPU2 Overview rate tables
+  count at 44.1 kHz. A KON+KOFF in one exchange resolves by sub-sample IOP timing: pick a
+  deterministic rule and record it as hardware timing; it only widens a key-on count gap for
+  looping sounds (re-key ~20 ticks later), one-shots leave no trace.
+- **Reverb.** The input downsampler and the output upsampler round EACH tap's product half up
+  (`(x*f + 16384) >> 15`) and sum; flooring the sum is off by -2..+4. The upsampler's doubled
+  taps are 16-bit (2*16384 saturates to 32767). The all-pass passes the UNSATURATED difference
+  (the memory word saturates). EVOL scales the reverb return when it is mixed, one sample after
+  the return is made; baking EVOL into the effect step lands every EVOL write one sample early.
+  Prove both cores (a model right on core 0 can be wrong on core 1; core 1's DIFF source pair
+  reads back exchanged). Sony's manual documents only ESA/EEA/EVOL of the effect registers:
+  check it before treating an emulator quirk as hardware.
+- **How these were found.** Score candidate roundings against exact per-step input bounds (two
+  reflection writes per step) over several louder intervals; a least-squares fit gives the right
+  taps but only rounding candidates separate the rule. Pick windows where the core under test
+  starts silent so every summed voice is keyed inside it; prove effect memory per interval with a
+  reset to the original at each read (separates filter warm-up from model errors); recover the
+  input terms of the first differing word. Before trusting a proof, check that the window
+  exercises every path (a quiet title voice left the pass-through, the centre-tap saturation and
+  core 1's DIFF pair untested) and the data's dynamic range (a decayed +-1 tail proves addresses
+  and rounding, not coefficients or saturation).
+- **Cheap oracles.** A menu sound on a silent title screen is an isolated voice (record the RPC
+  command queue, the driver's status block per wake, the tap and SPU RAM). The emulator's SPU2
+  RAM effect work area is an exact per-stage reverb oracle (zero input, search only the cursor).
+  The emulator's event log with register reads (the driver's ENVX polls at exact samples) is the
+  cheapest envelope oracle; place events on the tap by anchoring IOP cycles once and mapping with
+  `ceil(cycles / 768)` (a per-call 2^32 lift or int() truncation shifts events by a sample).
+  A lazily mixing emulator makes ENVX snapshots and per-vsync marks bounds, not sample times, and
+  reads of effect memory land between a step's two channels on odd frames (compare n-1..n+2).
+- **Movies.** The movie's PCM is core 1's sound-data input through the IOP stream backend, not a
+  separate mixer producer. A blocking movie player re-initialises the sound driver at both ends
+  (streams stopped and voices freed before; masters, effect mode and stream voices re-taken
+  after): read what the original calls around a movie. If the frame step runs the vblank's sound
+  exchange at its top (standing for the previous iteration), a blocking call that consumes
+  vblanks flips the ownership: the arming step needs one extra exchange, the step after the call
+  none. Check by counting the original's exchanges between loop tops at EVERY movie end.
+- **Stream start.** A stream player's RPC status reply can be one exchange stale at the start:
+  the EE's first copy pass places data by an offset the reply still held (0) and overwrites the
+  first 6,144 PCM frames before they play. Model which exchange a status read sees before
+  calling a missing intro a decoder bug.
+- **Pitfalls found on the way.** Dropping unknown sound ids silently hid missing global sounds:
+  export whole id ranges and report unknown ids. An exporter wrapper keyed only by slot leaked
+  "attached" state across scopes and a facts table generated from it inherited the leak. A new
+  live audio stage needs host-state registration or switch/restore paths drift. The per-vsync
+  SPU2 RAM tables rebuild DMA'd stream data: decode stream voices from buffer dumps or the
+  port's own render. A sound window must start after the area's bank DMAs. To find where a
+  continuous run diverges between sparse windows compare an absolute counter (a key-on serial)
+  at one-row captures of each take start. A host that ticks an owner on a copy of its record and
+  stores it afterwards makes mid-tick re-readers see the previous frame. A dry-mix comparison
+  switch is useful. Range checks written `at - base <= LIMIT - n` underflow for n > LIMIT.
+- **Emulator-side register state.** PCSX2's `spu2regs[]` array reads zero (writes go through a
+  table into core structs); take register values from an IOP oracle of the driver's init, or
+  from the fork's shadow (fork 0.12: states saved before it seed the record from reads, not
+  writes: cold boot with `audio_tap {events:["write"]}` to know what the game wrote). KON/KOFF
+  are plain 16-bit stores latched to the next sample, not ORed. A fork that changes what a
+  hashed debug region means must version-gate every comparator.
 
 ## 8. Where the sound driver lives: EE library, IOP module, the exchange
 
@@ -523,16 +604,18 @@ same assertions. Synthetic tests prove the documented arithmetic, never hardware
 | "A looped tone keyed on and off in one tick is silent and restarts" (documented semantics) | emulator state: the key-off is lost, the voice sustains |
 | "Effects play at a stored bank rate" / 22,050 Hz default | no rate is stored; pitch is computed per trigger |
 | Sustain steps follow the unbounded wait formula | captured envelope words need the 0x8000 cap |
-| Stage rows "core routing + master" and "reverb" | withdrawn when the core stage was removed (section 7); to be re-measured when it is rebuilt |
+| Stage rows "core routing + master" and "reverb" | withdrawn when the core stage was removed (section 7); re-measured when rebuilt (section 7b) |
+| ADPCM prediction truncates (plain `>> 6`) | emulator tap of an isolated voice: it rounds (+32) |
+| Reverb taps floor their sum; EVOL baked into the effect step | per-step input bounds: each product rounds half up; EVOL scales the return when mixed |
+| "A decayed quiet reverb proof certifies the model" | dynamic-range check: it proves addresses and rounding only |
 
 ## 16. Not verified (carry these as open, not as facts)
 
 - PS1→SPU2 correspondence of Gaussian interpolation, ADSR edge cases, sweep volumes, reverb
   equations, the resampling filter and its phase.
-- The whole core stage: mixer order, MMIX/ATTR, master and external-input volumes, routing
-  between cores, clipping points (open work, section 7; the manual is the starting point).
+- Core stage beyond what section 7b measured: external-input volumes and clipping points outside the exercised windows (the manual is the starting point).
 - The hardware key-on sample and startup delay; where a non-looping sample's end stops a voice.
-- ADPCM prediction rounding. Noise generator (no bank used it). Pitch modulation (two tones
+- Noise generator (no bank used it). Pitch modulation (two tones
   needed it; unsupported).
 - The lost same-flush key-off and the 0x8000 envelope cap are emulator measurements.
 - The console's driver-tick phase; the emulator's 127.998 period is the emulator's.

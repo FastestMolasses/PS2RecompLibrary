@@ -425,6 +425,35 @@ the fixed per-frame overhead alone outweighs the saving.
 
 ---
 
+## 11. The live path and its measured energy (2026-12; M1 Pro, paced 59.94 Hz, numbers under load, A/B interleaved)
+
+Evidence: port `docs/PERFORMANCE.md` P30-P32, `docs/GS_GPU_DESIGN.md` 18.8.
+
+1. **Step sequential float sums on the CPU, not in the shader.** When the reference steps an
+   attribute as a sequential float sum (S, T, Q or Z along a row), do not emulate that sum per
+   pixel on the GPU: step it on the CPU with the CPU model's own code and hand the kernel the
+   stepped words (4-12 bytes a pixel). Keep in the kernel only what has an integer closed form
+   (the divide, colour blocks, the fragment pipeline). Every frame was byte-identical on the
+   first run and the kernel lost its two per-pixel loops.
+2. **After any change to the CPU model's rules, check how much the GPU path still takes.** A
+   rule change had silently routed every textured triangle back to one CPU thread; the "GPU
+   path" was judged slow for a week of decisions. Print the spans-on-CPU count in every
+   measurement.
+3. **Pipelining around read-backs needs no new sync** if every game-side memory access already
+   waits for "the running frame": list them once (field readout, store image, uploads, CLUT
+   loads, direct frames) and make the GPU command buffer's completion the end of that frame.
+4. **A prepare-ahead step on another thread must claim its buffer under a lock.** "The worker is
+   past that stage by now" held for 22,000 frames and then deadlocked.
+5. **A replay win is not a live win:** 4.6 ms of CPU per frame in replay became 23 ms per tick
+   live with the same energy as the CPU path until the frame was pipelined and the packing
+   parallelised.
+6. **Measured result (paced):** process 43 mJ per tick on the GPU path against 83 with six CPU
+   workers, the system GPU up 0.85 W (14 mJ a tick): about 30 % less in all. Energy meters are
+   a proxy (section 9). Planted-mutant kernels (one bit of Q, one group, Z + 1) are the test of
+   the frame comparison itself.
+
+---
+
 ## Sources
 
 Port repo (`extermination-port` @ aaa50ba1):
@@ -435,7 +464,7 @@ Port repo (`extermination-port` @ aaa50ba1):
 - `docs/PERFORMANCE.md` (section 4 "L1"/"L2", P16), `docs/STARTUP.md` (the
   `EM_GS_GPU` and `EM_GS_STREAM_DIR` switches)
 
-Project memory: `performance-energy-principle.md`, `finish-line-goal.md`.
+Inbox 2026-12-10 `perf-gpulive`. Project memory: `performance-energy-principle.md`, `finish-line-goal.md`.
 
 The research receipts the design cites (`build/l2_explore_1017/`, `build/gpugs/logs/`)
 are git-ignored scratch in the port repo and were not read for this doc; numbers are

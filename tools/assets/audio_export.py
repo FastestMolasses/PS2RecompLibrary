@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: <decomp>/tools/audio_export.py @ 61be81f3
+# Origin: <decomp>/tools/audio_export.py @ 9877818c
 # Status: reference
 # Adapt: ADPCM decode, interleave detection and WAV writing are generic; cue-table addresses, SShd parsing and sound-id tables are Extermination
 """Extermination (SCUS-97112) audio exporter — SPU2 ADPCM ("VAG") to WAV.
@@ -142,7 +142,13 @@ VOICE_CUE_TABLE = (0x0025E170, 179)     # -> cues 1..178
 
 def decode_adpcm(data: bytes, start_frame: int = 0,
                  n_frames: int | None = None) -> bytes:
-    """Decode SPU2 ADPCM frames to little-endian mono PCM16 bytes."""
+    """Decode SPU2 ADPCM frames to little-endian mono PCM16 bytes.
+
+    The prediction rounds, (hist1 * c1 + hist2 * c2 + 32) >> 6: measured against
+    an emulator's audio tap over an isolated original voice (Extermination port,
+    2026-12-07). It truncated before, so every sample with a nonzero prediction
+    could be a few LSB off. Predictors above 4 and shifts above 12 are clamped as
+    before (not measured)."""
     if n_frames is None:
         n_frames = len(data) // FRAME - start_frame
     hist1 = hist2 = 0
@@ -163,7 +169,7 @@ def decode_adpcm(data: bytes, start_frame: int = 0,
             nib = byte & 0xF if (i & 1) == 0 else byte >> 4
             if nib > 7:
                 nib -= 16
-            s = (nib << (12 - shift)) + ((hist1 * c1 + hist2 * c2) >> 6)
+            s = (nib << (12 - shift)) + ((hist1 * c1 + hist2 * c2 + 32) >> 6)
             s = -32768 if s < -32768 else (32767 if s > 32767 else s)
             hist2, hist1 = hist1, s
             struct.pack_into("<h", out, w, s)

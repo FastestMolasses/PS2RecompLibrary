@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/spu2_stage_state.py @ a5c94ce1
+# Origin: extermination-port/tools/spu2_stage_state.py @ 61ae64aa
 # Status: reference
-# Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): the IOP oracle, --iso/--iop defaults. Method: record initial register words RAW by public register name; decode nothing a permitted source does not document.
+# Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): the IOP oracle, --iso/--iop defaults. Method: record initial register words by public register name and decode the mixer registers (MMIX, ATTR, AVOL/BVOL, EEA) per the SPU2 Overview manual.
 """Normalize private original-initialization evidence for offline DSP stages.
 
-Only public register addresses (the PS2SDK register map) and the existing
-original-instruction oracle are used. No guessed reset constants or emulator
-implementation is involved. Words are recorded raw, by register name and
-offset only: the bit layout of MMIX and ATTR, the meaning of the external-input
-volumes and the mixer order are not decoded in this copy. Register decodes written
-from Sony's SPU2 manual were removed from the source tool under a source rule that
-has since been withdrawn; adding them back (citing manual and section) is open work
-(knowledge/ps2/spu2_audio.md section 7).
+Only public register addresses and the existing original-instruction oracle
+are used, with the MMIX / ATTR / AVOL / BVOL / EEA decodes from Sony's SPU2
+Overview manual (a permitted source: cite manual and section). No guessed reset
+constants or emulator implementation is involved.
 The asymmetric set-switch probe establishes mask halfword ordering using the
 user's resident original LIBSD; raw register values remain private files.
 """
@@ -28,6 +24,7 @@ from spu2_stage_compare import private_destination
 from test_iop_stream_reference import DECOMP, DriverOracle, iso_file
 
 MAP_SOURCE = "https://ps2dev.github.io/ps2sdk/spu2regs_8h.html"
+MANUAL_SOURCE = "Sony SPU2 Overview Manual (cite the version you hold)"  # the port names a third-party copy by URL; not kept here
 
 
 def mask_order(oracle):
@@ -71,20 +68,23 @@ def normalize(registers, receipt):
             "core": core,
             "master": [half(params), half(params + 2)],
             "effect_return": [half(params + 4), half(params + 6)],
-            # AVOL/BVOL, MMIX and ATTR by PS2SDK name: raw, not interpreted.
-            "avol_raw": [half(params + 8), half(params + 10)],
-            "bvol_raw": [half(params + 12), half(params + 14)],
-            "mmix_raw": half(switch + 0x198),
-            "attr_raw": half(switch + 0x19a),
+            "input_a": [half(params + 8), half(params + 10)],
+            "input_b": [half(params + 12), half(params + 14)],
+            "mmix": half(switch + 0x198),
+            "attributes": half(switch + 0x19a),
             "pmon": mask(switch + 0x180), "non": mask(switch + 0x184),
             "dry_left": mask(switch + 0x188), "dry_right": mask(switch + 0x190),
             "wet_left": mask(switch + 0x18c), "wet_right": mask(switch + 0x194),
             "effect_start": address(effect),
-            # EEA_HI by PS2SDK name, raw; its encoding is not decoded here.
-            "effect_end_raw": half(effect + 0x5c),
+            # The newer public hardware layout names only one EEA halfword;
+            # +0x33e is not a second address half. Keep the encoded page raw.
+            "effect_end_page": half(effect + 0x5c),
+            "effect_end": (None if half(effect + 0x5c) is None else
+                           ((half(effect + 0x5c) & 0x3f) << 16) | 0xffff),
         })
-    return {"schema": "spu2-normalized-initial-state-v2", "cores": cores,
+    return {"schema": "spu2-normalized-initial-state-v1", "cores": cores,
             "map_source": MAP_SOURCE,
+            "mixing_source": {"source": MANUAL_SOURCE, "pages": [32, 33, 34, 35, 51]},
             "source_scenario": ("conditional post-movie original master restore; not a live capture"
                                 if receipt.get("master_restore") else
                                 "original initialization only"),

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_memcard.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_memcard.h @ 61ae64aa
  * Status: reference
  * Adapt:  The host-card design (a card = a host folder, one pending command, the answer at the next
  *         Sync, fail-stop on every case no recording shows) carries over. Game-specific: the nine
@@ -40,10 +40,13 @@
  * card, the only value on which the card check moves on (a fresh,
  * unformatted card in the fork answers 0, docs/SAVE_GAME.md section 6.2). The
  * free count (only the save mode's card check asks it, on a card without the
- * game's directory) is 8000, an empty formatted card's answer (docs/SAVE_GAME.md
- * section 5). A slot other than 0, a port
- * other than 0 / 1 or a missing directory faults: no recording shows what the
- * card server returns then. The store of a result goes to the caller (the
+ * game's directory) is 8000, an empty formatted card's answer, or the host
+ * volume's free KiB when that is lower (docs/SAVE_GAME.md section 5). A slot
+ * other than 0, a port
+ * other than 0 / 1 faults: no recording shows what the card server returns
+ * then. A missing slot directory is a card taken out, answered as the fork
+ * measured it (-11 and zero words; docs/SAVE_GAME.md section 5, "A card taken
+ * out"); the card put back answers -1 once, a card new to the port. The store of a result goes to the caller (the
  * binder writes the words at the addresses the original passes).
  *
  * One storage for the card helpers' globals 001FE9A0 / 001FECB0 / 001FE920
@@ -94,8 +97,21 @@ extern "C" {
  * GetDir with mode != 0 or of a directory that is missing. A descriptor is
  * the lowest free of 0..2 (the server's handle table; the recording that
  * checks it is docs/SAVE_GAME.md section 8's next step: section 6.2's
- * wrote no save). Open does not
+ * wrote no save); when all three are in use, one a host failure left (the
+ * game drops it) is reused. Open does not
  * truncate; Write and Read move the descriptor's offset.
+ *
+ * Host failures are not refusals: an Open, Mkdir, Write, Read or Close the
+ * host cannot do (the folder not writable, the disk full, an I/O error)
+ * completes with the result -1, so the game's own failure path runs; a host
+ * write that stops part way is retried and then answered -1, never with a
+ * short count (on which the original's save writer waits for ever;
+ * docs/SAVE_GAME.md section 5, "Host failures").
+ *
+ * A card taken out (the slot's folder removed while the game runs) is not a
+ * refusal either: GetDir completes with -12, as the fork measured; an Open or
+ * Mkdir, and a Write or Read on a file opened before, with -1. The folder made
+ * again is the card put back.
  *
  * GetDir: a name without a wildcard stores its one entry when it exists
  * (the result 1) and nothing when it does not (0); `D/pattern` lists "."
@@ -131,6 +147,13 @@ void em_memcard_set_read_only(int on);
  * 0; Format: busy for 133 Syncs, then -2; a file command faults. Off by
  * default; kept across em_memcard_reset. */
 void em_memcard_set_fresh(uint32_t until, uint32_t (*counter)(void));
+/* Test input only (em_frontend's EM_TEST_CARD_OUT / EM_TEST_CARD_FREE_KIB,
+ * read where it reads EM_TEST_MEMCARD_ROOT; tools/test_card_check_screens.py):
+ * both cards out from the boot (the boot check makes no slot folder, so both
+ * ports answer a card taken out), and the host free space taken as `kib` KiB
+ * (-1: the volume's own). Off by default; kept across em_memcard_reset. */
+void em_memcard_set_test_out(int on);
+void em_memcard_set_test_free_kib(int32_t kib);
 
 /* A word the SDK stores through a pointer its caller passed. */
 typedef struct {
@@ -187,6 +210,13 @@ int em_memcard_call(uint32_t target, const uint64_t *a, unsigned na, const EmMem
 /* Back to the boot state (no command pending, no port asked, no descriptor
  * open: the host files are closed, the globals as the boot leaves them). */
 void em_memcard_reset(void);
+/* Host quitting (main.c's quit gate, docs/MACOS_APP.md): 1 while the card is
+ * being changed, that is a descriptor is open or a Mkdir / write Open /
+ * Write was issued less than `quiet_ms` ago (a save is several commands
+ * over several frames), so that quitting waits for the save to finish
+ * instead of leaving a partial save; 0 otherwise and after a card fault.
+ * Reads the state only; nothing the game computes depends on it. */
+int em_memcard_changing(unsigned quiet_ms);
 /* The last fault text, or NULL. */
 const char *em_memcard_fault(void);
 

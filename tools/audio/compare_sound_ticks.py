@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/compare_sound_ticks.py @ 6f123884
+# Origin: extermination-port/tools/compare_sound_ticks.py @ 61ae64aa
 # Status: reference
 # Adapt: EXTERMINATION PATHS/ADDRESSES INSIDE (the sibling decomp checkout, its build/ folders, EE addresses of the game's sound tables): SND_SPANS, VOICE_FIELDS, the key list, the fork python path. Method: pair port and original by the game's own tick counter and compare the sound state and every exchange after normalising history (voice numbers, serials, sample addresses).
 """The port's EE sound state and RPC 0x64 exchanges against the original's, tick by tick.
@@ -29,7 +29,11 @@ Compared at each loop top (the game code's outputs; the IOP's are the ENVX):
                      D_0027F7C0 against the port's SFX commands and its stream
                      queue (the stream commands are taken out of the original's
                      queue in order; what is left must be the SFX driver's
-                     commands 1, 3, 5, 6, 0xA..0xD and equal the SFX side's)
+                     commands 1, 3, 5, 6, 0xA..0xD and equal the SFX side's);
+                     a movie's tick (hundreds of fields: the dump keeps the
+                     first 32 exchanges and the last 8 with commands) compares
+                     its exchanges with commands, head and tail, against the
+                     original's first and last ones with commands
 
 The voice numbers, the global serial and the sample addresses are history,
 not this window's code: 00117428 takes the next free voice from the cursor
@@ -47,11 +51,10 @@ compared through that map (EON / NON on the mapped voices' bits only: the
 other bits are the history's), each voice record's serial (+0x0A) by its
 difference from the first row's global serial, and command 5's address
 (the port names the sample, the original its SPU2 address) by a one-to-one
-map learned over the window. The stream voices' age (+0x1C) and bank handle
-(+0x22) count from each run's boot and are left out, and so are the free
-records (state 0, no owner): what a voice's last life left, or the boot (the
-original's never-keyed voices hold bank handle 0 where the port's hold
-0xFFFF: SOUND_SECOND_HALF.md "Open").
+map learned over the window. The stream voices' age (+0x1C) counts from each
+run's boot and is left out (their bank handle +0x22 is compared: 0 in both
+since lane SOUND-7, SOUND_SECOND_HALF.md 5.4), and so are the free records
+(state 0, no owner): what a voice's last life left, or the boot.
 
 Nothing original is printed beyond compared values. Exit 0 when every key is
 equal at every paired tick (or with --report-only).
@@ -250,7 +253,7 @@ def norm_voices(vo, vm=None, ser0=0):
             continue    # a free record: its fields are what its last life (or the boot) left
         f[4] = (f[4] - ser0) & 0xFFFF
         if f[6] == 3:
-            f[4] = f[7] = f[16] = None
+            f[4] = f[7] = None
         out[vm(v) if vm else v] = f
     return out
 
@@ -283,6 +286,15 @@ def compare(port_path, orig_dir, report_only=False, quiet=False, max_lines=40):
             px = [x for x in p['x'] if not x[3]]
             dropped = any(x[3] for x in p['x'])
             ok_n = len(px) == len(mine) and not dropped
+            tail = [x for x in p['x'] if x[3] == -1]
+            if dropped and tail:
+                # a movie's tick (hundreds of fields; the dump keeps the first 32 exchanges and the
+                # last 8 that carried commands): the exchanges with commands, head and tail, against
+                # the original's first and last ones with commands
+                head = [x for x in px if x[1] or x[2]]
+                mo = [m for m in mine if m]
+                ok_n = len(mo) >= len(head) + len(tail)
+                px, mine = head + tail, (mo[:len(head)] + mo[len(mo) - len(tail):]) if ok_n else mine
             sfx_ok = str_ok = ok_n
             if ok_n:
                 for (_, psfx, pstr, _, *_more), oq in zip(px, mine):

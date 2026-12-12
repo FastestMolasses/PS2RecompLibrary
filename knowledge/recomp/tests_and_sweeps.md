@@ -189,6 +189,30 @@ performs.
 - Bridges (`tests/*_bridge.c`) expose internals of a module to a Python reference
   test; they are part of that test, not fixtures.
 
+## 8b. Test-process lessons (2026-12)
+
+- **Asset reference tests must not need a capture-built tree:** derive the capture facts in the
+  test from the captures it loads and pin a digest of them, or it fails on the assets players
+  actually get. A freshness code hash must not include the checkout's folder name; hash only the
+  code a step reaches (a static import closure that follows lazy imports flagged ~4x too many
+  steps). A native builder that only writes leaves orphans over an older tree: install into a
+  fresh folder or sweep orphans.
+- **Quick-mode case selection can silently drop new cases:** run a mutant. A test that classifies
+  every `getenv`'d debug variable needs an entry for each new one. Size instruction-coverage
+  checks by symbol sizes, not the object's .text (alignment padding). A dwell/review list goes
+  stale whenever lanes add since-boot clocks: check the oldest commit before bisecting.
+- **Serialize target families that share a build directory** (config key `serial_prefixes` in the
+  library sweep) and lower the default job count to the cores the last minute's load leaves idle.
+- **Bisect a sweep failure** with `git bisect run --first-parent` over the merges and a script
+  that extracts only the disputed count; a failure filed under the last lane to touch the area
+  was another lane's. Bisecting across tool changes: build old commits in a separate worktree with
+  current assets and cards symlinked, and confirm the checkout really moved (a plain checkout
+  silently aborts when copied tool files are in the way).
+- **Before acting on a failure list that has stood for weeks,** check whether it ever passed.
+- **A run with a private patched build beside a long regression** needs a second worktree that
+  symlinks the assets and start saves; a scouting run must never write into a kept capture's
+  folder.
+
 ## 9. Build hygiene the tests depend on
 
 - Zero warnings; `-ffp-contract=off` everywhere (no fused multiply-add).
@@ -230,3 +254,4 @@ performs.
   `docs/PIPELINE_PERF.md` (timings table, P3).
 - Project memory: `tests-headless-short-first-level.md`, `no-long-tests-by-default.md`,
   `legacy-suite-needs-skip-startup.md`, `mutation-sweeps-bounded.md`.
+- Decomp inbox 2026-12-07/08 `asset-tests`, `fin-caps3`, `fin-caps1`, `gs-model7`, `baseline-zero`.

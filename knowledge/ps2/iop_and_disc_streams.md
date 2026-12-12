@@ -367,6 +367,39 @@ on all 674,917 ticks.
   refill *request* timing follows the driver tick's phase, section 9). Until that is
   explained the lanes' read timing is not counted as original, only the compared rows.
 
+## 7b. Drive latency is a function of where the head is (2026-12)
+
+Evidence: port `docs/FINISH_LINE.md` sections 85-86, `tools/` drive-table replay.
+
+- **Symptom of a drive-timing cause:** every scripted event after some point comes exactly one
+  frame early (or late) while rand() and the frame counters stay equal. Look for a wait on an
+  I/O-ready byte (a stream or load flag) before hunting code: sample the original's read
+  sequencer at each loop top, replay its per-read drive timing into the port and the run goes
+  row-exact (a seek-length model's one-field spread was the whole cause in one case).
+- **A latency that looks random can be head position, counted over EVERY reader of the drive.**
+  Screen-module header reads took 1 or 6 polls with no pattern in idle time or distance from the
+  loader's own previous read, yet 247 of 248 follow from the distance to where the last read of
+  any kind ended (the music stream's refills included): merge all readers' reads in time order
+  before calling a latency noise. The chunk read right after the header depended only on its
+  size (254 of 254). (Emulator measurement; the emulator's drive model, not a console.)
+- **Do not fit a band to one failing far seek:** the emulator's 6 or 7 polls for a far seek
+  followed neither distance, target, head nor idle gap over 868 recorded far reads. Replay the
+  recording for that comparison instead (the drive-replay switch stays a comparison aid).
+- A module read's drive time depends on the drive's state (the same header 1 or 6 fields), so
+  record a capture's own reads with inline probes, not a fixed table.
+- **A never-reset UI animation that pauses while its page module loads** turns each load's length
+  into a rand() draw thousands of frames later: compare the per-visit busy-flag windows (port vs
+  original) before tracing callers; a HUD/status animation driven by a clock that resets when the
+  screen opens differs whenever module loads run at host speed (write the clock into the
+  constructed original capture instead).
+- A load's end is quantized by its disc reads: to move it onto the other frame index sweep the
+  idle ticks before it (one extra tick may be absorbed, two moved it three).
+- At host disc speed a capture comparison across a door into another area parts at the arrival:
+  re-align on each side's own control row after every load (a `--resync`-style option) and give
+  every closed-loop walk a stall rule that starts counting after the first movement.
+- Music-stream refills follow disc timing too: for a tick-paired sound comparison across a load
+  replay the recorded drive timing (a comparison aid, not the default).
+
 ## 8. Voice latency: when a voiced line starts, and why
 
 Measured chain from "the message service pushes a voice cue" to the key-on **[Ex]**:
@@ -592,3 +625,4 @@ instead of a save state's IOP RAM
   `tools/export_spu2_effects.py` @ bf0e9d25
 - project memory: `faithful-experience-not-hardware.md`, `frame-timing-before-video.md`,
   `sony-manuals-allowed.md` (it replaced `no-leaked-docs.md`)
+- Decomp inbox 2026-12-10 `fin-k01`, `fin-a04c`; port `docs/FINISH_LINE.md` sections 84-86.

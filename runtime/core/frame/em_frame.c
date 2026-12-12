@@ -1,8 +1,9 @@
 /*
- * Origin: extermination-port/src/game/em_frame.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_frame.c @ 61ae64aa
  * Status: reference
  * Adapt:  See em_frame.h. Depends on this game's fade, pad-read and startup translations (game/em_fade.h,
- *         game/em_startup_load_gaps.h) and on the contracts in runtime/include. The reusable parts are
+ *         game/em_startup_load_gaps.h) and on the contracts in runtime/include. The host quit gate (em_frame_set_quit_gate: a card write finishes before the quit) and the pulled-out
+ *         controller answers (pad_presence) are reusable; so are
  *         em_frame_step's structure, frame_pace_ntsc (absolute deadlines, no catch-up burst, headless runs
  *         unpaced) and em_frame_run's EM_FRAME_TIMING columns.
  * (PS2RecompLibrary copy: not compiled or tested here. #include paths are the port's
@@ -67,6 +68,9 @@ static struct {
     EmPadUnpack  pad_block;   /* 0x00810E70 block + 0x00810E40 analog bytes */
     uint8_t     *pad_head;    /* D_00810E40..69 (em_pad_actuator's block) */
     uint8_t      pad_2A[6];   /* D_00810E6A..6F: +0x2A, 001B5F40's read-time mode id */
+    int          pad_out;     /* the controller pulled out (libpad answers 0) */
+    int          pad_analog;  /* the controller's mode is analog (id 7); a pad put back starts digital (4) */
+    int          gp_attached; /* the real controller attached on the previous step C */
     uint8_t      raw[8];      /* this step's native libpad read buffer */
     EmScreenFade screen_fade;         /* 001AEBE0: letterbox bars */
     EmTransitionFade transition;     /* 001AEE70: full-screen effect */
@@ -76,6 +80,9 @@ static struct {
     bool         movie_suspended;     /* main iteration stopped at phase M */
     bool         movie_frame;         /* this iteration's movie returned (em_frame_movie_frame) */
     bool         suspended_draw_transition;
+    /* The sound service's field ran ahead of the field toggle (the arming
+     * step's first 001009C8 exchange): the step after the movie skips it. */
+    bool         sound_field_ahead;
     /* the frame's 2D layer, drawn by the GPU overlay pass at the frame's
      * end unless slot 1 put it into the GS field (EmFrameSlot1) */
     EmFrameSlot1 slot1;
@@ -138,6 +145,32 @@ void em_frame_init(EmWindow *win, EmGfx *gfx)
 }
 
 void em_frame_request_quit(void)        { s_frame.quit = true; }
+
+/* The host's quit and its gate (em_frame_set_quit_gate); host only. */
+static int (*s_quit_gate)(void *);
+static void *s_quit_gate_context;
+static bool s_host_quit;
+static uint32_t s_host_quit_wait;
+
+void em_frame_set_quit_gate(int (*gate)(void *context), void *context)
+{
+    s_quit_gate = gate;
+    s_quit_gate_context = context;
+}
+
+static void host_quit_request(void) { s_host_quit = true; }
+
+/* After step C's events: a host quit becomes the quit unless the gate holds
+ * it (then it is asked again at each step C). */
+static void host_quit_gate(void)
+{
+    if (!s_host_quit || s_frame.quit) return;
+    if (s_quit_gate && s_host_quit_wait < 600u && s_quit_gate(s_quit_gate_context)) {
+        if (s_host_quit_wait++ == 0) printf("quit: waiting for the memory card to finish\n");
+        return;
+    }
+    s_frame.quit = true;
+}
 
 void em_frame_fade_start(int dir, int speed)
 {
@@ -340,6 +373,12 @@ void em_frame_scene_input(EmSceneState *scene)
     scene->d810E70 = s_frame.pad_block.held;
     scene->d810E50 = s_frame.pad_head ? s_frame.pad_head[0x10] : 0;   /* 001B5F40's phase byte */
 }
+void em_frame_scene_input_hold(EmSceneState *scene, uint32_t bits)
+{
+    if (scene)
+        scene->d810E70 |= bits;
+}
+
 EmWindow *em_frame_window(void)         { return s_frame.win; }
 EmGfx    *em_frame_gfx(void)            { return s_frame.gfx; }
 uint32_t  em_frame_counter(void)        { return s_frame.counter; }
@@ -465,12 +504,27 @@ static void pad_image_store(const uint8_t image[EM_SLG_PAD_SIZE])
     u->repeat_timer = (int16_t)half(image + 0x3A);
 }
 
-/* libpad (the platform pad boundary). The native pad is a connected
- * DualShock on port 0, slot 0: scePadGetState answers 6 (stable). The pad
+/* libpad (the platform pad boundary). The native pad is a DualShock 2 on
+ * port 0, slot 0. Connected, scePadGetState answers 6 (stable); the pad
  * block starts in the state libpad's negotiation leaves (em_pad_actuator.h:
- * phase 4, mode id 7), so 001B5F40's phases 0..2 (the mode queries
- * 00110E58, the main-mode set 00110F60, the actuator alignment 001110B0)
- * are never reached; they fault if they are. */
+ * phase 4, mode id 7).
+ *
+ * A pulled-out pad (docs/FIDELITY_FEATURES.md "A controller pulled out"): the
+ * Mac's controller detached on this step answers 0 (disconnected) from this
+ * frame on, as the original's settled answer with port 1 empty (the fork,
+ * decomp build/fork_refs/pad_pull/absent: 6 once, 7 for 10 frames, then 0;
+ * the game's 001B5F40 resets the phases on 7 and on 0 alike); 001B5F40 then
+ * resets its phases and the reads stop. It is put back when a controller
+ * attaches or a mapped key is pressed (the keyboard takes over), and answers
+ * as the fork's DualShock 2 put back (pad_pull/back) without libpad's
+ * busy frames (state 5) and its 52-frame detection, at the host's
+ * speed: state 6; 00110E58 mode 1 (the current id) 4, a fresh pad being
+ * digital, until the main-mode set 00110F60(1, 3) answers 1 and makes it 7;
+ * mode 2 (the extended id) 0 (the game keeps the id from mode 1 when it is 0
+ * or the same; not measured); mode 4 (the table's count, a3 -1) 2 (only its
+ * nonzero is tested; not measured); the actuator alignment 001110B0 1. The
+ * phases then run 0, 1, 0, 2, 4 on four frames as on the fork (0, 1, 0, 2,
+ * 4 with busy frames between). */
 static int pad_00110B80(void *ctx, int32_t port, int32_t slot, int32_t *ret)
 {
     (void)ctx;
@@ -479,33 +533,58 @@ static int pad_00110B80(void *ctx, int32_t port, int32_t slot, int32_t *ret)
                 (int)port, (int)slot);
         return -1;
     }
-    *ret = 6;
+    *ret = s_frame.pad_out ? 0 : 6;
     return 0;
 }
 
-static int pad_negotiation(const char *what)
+static int pad_refused(const char *what, int32_t port, int32_t slot)
 {
-    fprintf(stderr, "em_frame: 001B5F40 reached %s: the libpad negotiation is not modelled "
-                    "(the native pad starts in phase 4)\n", what);
+    fprintf(stderr, "em_frame: %s on port %d slot %d, which the native pad does not answer\n", what, (int)port,
+            (int)slot);
     return -1;
 }
 
 static int pad_00110E58(void *ctx, int32_t port, int32_t slot, int32_t a2, int32_t a3, int32_t *ret)
 {
-    (void)ctx; (void)port; (void)slot; (void)a2; (void)a3; (void)ret;
-    return pad_negotiation("00110E58");
+    (void)ctx;
+    if (port != 0 || slot != 0 || s_frame.pad_out) return pad_refused("00110E58", port, slot);
+    if (a2 == 1 && a3 == 0) *ret = s_frame.pad_analog ? 7 : 4;
+    else if (a2 == 2 && a3 == 0) *ret = 0;
+    else if (a2 == 4 && a3 == -1) *ret = 2;
+    else return pad_refused("00110E58 with a mode other than (1, 0), (2, 0), (4, -1)", port, slot);
+    return 0;
 }
 
 static int pad_00110F60(void *ctx, int32_t port, int32_t slot, int32_t a2, int32_t a3, int32_t *ret)
 {
-    (void)ctx; (void)port; (void)slot; (void)a2; (void)a3; (void)ret;
-    return pad_negotiation("00110F60");
+    (void)ctx;
+    if (port != 0 || slot != 0 || s_frame.pad_out || a2 != 1 || a3 != 3)
+        return pad_refused("00110F60 (other than the analog lock (1, 3))", port, slot);
+    s_frame.pad_analog = 1;
+    *ret = 1;
+    return 0;
 }
 
 static int pad_001110B0(void *ctx, int32_t port, int32_t slot, uint8_t *data, int32_t *ret)
 {
-    (void)ctx; (void)port; (void)slot; (void)data; (void)ret;
-    return pad_negotiation("001110B0");
+    (void)ctx; (void)data;
+    if (port != 0 || slot != 0 || s_frame.pad_out) return pad_refused("001110B0", port, slot);
+    *ret = 1;
+    return 0;
+}
+
+/* The controller pulled out or put back, from the real pad's attachment:
+ * see the libpad comment above. */
+static void pad_presence(void)
+{
+    const int attached = em_input_gamepad_attached();
+    if (s_frame.gp_attached && !attached && !s_frame.pad_out) {
+        s_frame.pad_out = 1;
+        s_frame.pad_analog = 0;
+    } else if (s_frame.pad_out && (attached || em_input_keyboard_active())) {
+        s_frame.pad_out = 0;
+    }
+    s_frame.gp_attached = attached;
 }
 
 /* 001B5940(out, pad, analog): em_pad_unpack over the image's fields with
@@ -535,15 +614,17 @@ static int frame_input_read(void)
         if (!s_frame.input_scripted) em_input_handle_event(&ev);
         switch (ev.type) {
             case EM_EVENT_QUIT:
-                s_frame.quit = true;
+                host_quit_request();
                 break;
             case EM_EVENT_KEY_DOWN:
-                if (ev.key == EM_KEY_ESCAPE) s_frame.quit = true;
+                if (ev.key == EM_KEY_ESCAPE) host_quit_request();
                 break;
             default:
                 break;
         }
     }
+    /* Ungated, a host quit stops the loop after this step, as it always did. */
+    host_quit_gate();
 
     EmPadState pad;
     em_input_pad(&pad);
@@ -558,6 +639,7 @@ static int frame_input_read(void)
         return -1;
     }
     em_pad_raw(&pad, s_frame.raw);
+    pad_presence();
     static const EmSlgPadWorkers workers = {NULL, pad_00110B80, pad_00110E58, pad_00110F60,
                                             pad_001110B0, pad_001B5940};
     uint8_t image[EM_SLG_PAD_SIZE];
@@ -614,8 +696,27 @@ int em_frame_step(void)
      * display handler 00206030, the field's movie sound). */
     if (s_frame.movie_suspended && s_frame.movie_vblank)
         s_frame.movie_vblank(s_frame.movie_vblank_user, (int)s_frame.field, vblank);
-    /* The handler's D_00810E90 and the IOP's field (em_stream_live_field). */
-    if (s_frame.sound.field && s_frame.sound.field(s_frame.sound.context) < 0) {
+    /* The handler's D_00810E90 and the IOP's field (em_stream_live_field).
+     * An ordinary step's field toggle stands for its own P vblank, which
+     * in the original comes after the iteration's steps B..K; the field's
+     * exchange carries what those steps queued, so it runs here, at the
+     * next step's top, and is the previous toggle's. While 00203350 holds
+     * the iteration, every vblank's exchange runs before the work that
+     * follows the wait it ends, so a movie step's exchange is its own
+     * toggle's: the arming step runs the first 001009C8 wait's exchange
+     * after the movie's prologue (below), and the step after the movie
+     * has none here: the original's P found 00203350's last vblank
+     * pending, its exchange already made, and the next iteration's top
+     * runs in that field; the next exchange (001F9BF0's commands) follows
+     * that top (SOUND_SECOND_HALF.md 5 item 11; decomp
+     * build/sndpics/orig, every movie end). */
+    if (s_frame.sound_field_ahead && !s_frame.movie_suspended) {
+        s_frame.sound_field_ahead = false;
+        if (s_frame.sound.top && s_frame.sound.top(s_frame.sound.context) < 0) {
+            s_frame.quit = true;
+            return 0;
+        }
+    } else if (s_frame.sound.field && s_frame.sound.field(s_frame.sound.context) < 0) {
         s_frame.quit = true;
         return 0;
     }
@@ -694,6 +795,18 @@ int em_frame_step(void)
          * 001D1AE0 before 001D2300 kicks it as the movie frame (render
          * flag 4). The GS frame drops the recorded world draws. */
         em_gfx_gs_world_drop(s_frame.gfx);
+        /* 00203350's first 001009C8 wait returns on this step's vblank
+         * (em_movie_field_begin); that vblank's exchange carries what the
+         * iteration queued before it: the steps' commands and the movie's
+         * sound prologue 001FBC50 / 001F9B20 (the original's first
+         * exchange after the movie iteration's loop top). */
+        if (s_frame.sound.field) {
+            if (s_frame.sound.field(s_frame.sound.context) < 0) {
+                s_frame.quit = true;
+                return 0;
+            }
+            s_frame.sound_field_ahead = true;
+        }
     }
 movie_phase:
     if (s_frame.movie_suspended) {

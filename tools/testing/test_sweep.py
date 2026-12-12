@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/test_sweep.py @ aaa50ba1
+# Origin: extermination-port/tools/test_sweep.py @ 61ae64aa
 # Status: needs-config (untested on a second game)
 # Adapt: put the per-project tables in [tool.test_sweep] (pattern, baseline, args, fixtures, commands, skip, timeouts, env, after); see tools/testing/README.md.
 """Run every reference oracle (tools/test_*_reference.py) in quick mode and report rot.
@@ -24,7 +24,7 @@ EM_TEST_FULL / PS2_TEST_FULL are never set here: this is the quick mode
 (knowledge/recomp/tests_and_sweeps.md). Nothing
 opens a window.
 """
-import argparse, concurrent.futures as cf, glob, json, os, re, subprocess, sys, time
+import argparse, concurrent.futures as cf, glob, json, os, re, subprocess, sys, threading, time
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), 'common'))
@@ -43,6 +43,9 @@ PATTERN = SWEEP.get('pattern', 'tools/test_*_reference.py')   # the oracle tests
 #   skip      name -> reason                                  needs local data the repo cannot ship
 #   timeouts  name -> seconds                                 quick runs that exceed the default cap
 #   env       NAME -> value                                   extra environment for every test
+#   serial_prefixes [prefix, ...]                             jobs whose name starts with one of these never run at
+#                                                             the same time (they share a build directory or a
+#                                                             port; two at once clobber each other)
 #   after     [argv...]                                       a warning-only command run at the end
 ARGS = {name: [(suffix, list(extra)) for suffix, extra in jobs] for name, jobs in SWEEP.get('args', {}).items()}
 FIXTURES = dict(SWEEP.get('fixtures', {}))
@@ -51,6 +54,7 @@ SKIP = dict(SWEEP.get('skip', {}))
 TIMEOUTS = dict(SWEEP.get('timeouts', {}))
 ENV = {str(k): str(v) for k, v in SWEEP.get('env', {}).items()}
 AFTER = list(SWEEP.get('after', []))
+SERIAL_PREFIXES = tuple(SWEEP.get('serial_prefixes', ()))
 SEVERITY = {'PASS': 0, 'SKIP': 0, 'FAIL': 1, 'TIMEOUT': 2, 'BUILD': 3}
 
 BUILD_RE = re.compile(r"Undefined symbols|ld: |linker command failed|error: |"
@@ -65,7 +69,19 @@ def classify(rc, out):
     return 'FAIL'
 
 
+# Jobs that share build directories (a family of make targets that rebuild the same
+# binary: the source project's level-smoke family) run one at a time.
+SERIAL_LOCK = threading.Lock()
+
+
 def run_one(name, cmd, cap, logdir):
+    if SERIAL_PREFIXES and name.startswith(SERIAL_PREFIXES):
+        with SERIAL_LOCK:
+            return run_one_locked(name, cmd, cap, logdir)
+    return run_one_locked(name, cmd, cap, logdir)
+
+
+def run_one_locked(name, cmd, cap, logdir):
     env = dict(os.environ)
     for key in ('EM_TEST_FULL', 'PS2_TEST_FULL'):
         env.pop(key, None)

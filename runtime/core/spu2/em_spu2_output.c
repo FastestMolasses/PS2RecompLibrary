@@ -1,7 +1,7 @@
 /*
- * Origin: extermination-port/src/game/em_spu2_output.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_spu2_output.c @ 61ae64aa
  * Status: reference
- * Adapt:  map your driver's commands in em_spu2_output_command; EM_SPU2_OUTPUT_TEST is the comparison-only switch. No core stage (see the knowledge doc).
+ * Adapt:  map your driver's commands in em_spu2_output_command; EM_SPU2_OUTPUT_TEST is the comparison-only switch. em_spu2_output_core is the configured core stage (dry + effect return, then main volume); the full two-core stage lives in the port's em_spu2_core/em_spu2_live, not copied here.
  */
 #include "game/em_spu2_output.h"
 
@@ -114,9 +114,29 @@ int em_spu2_output_step(EmSpu2Output *o, int16_t dry[2][2],
     return 0;
 }
 
+void em_spu2_output_core(EmSpu2Reverb *effect, EmSpu2Volume master[2],
+                          const int16_t dry[2], const int16_t wet[2],
+                          int16_t out[2])
+{
+    int16_t returning[2] = {0, 0};
+    if (effect) em_spu2_reverb_process(effect, wet, returning);
+    for (unsigned side = 0; side < 2; ++side)
+        out[side] = em_spu2_apply_gain(
+            em_spu2_clamp((int32_t)dry[side] + returning[side]),
+            em_spu2_volume_step(&master[side]));
+}
+
 int em_spu2_output_render(EmSfxDriver *driver, float *out, unsigned frames,
                            unsigned rate, uint64_t first_frame,
                            const uint32_t (*pending)[4], unsigned pending_count)
+{
+    return em_spu2_output_render_bus(driver, out, NULL, frames, rate, first_frame, pending,
+                                     pending_count);
+}
+
+int em_spu2_output_render_bus(EmSfxDriver *driver, float *out, int32_t (*bus)[2][2][2],
+                              unsigned frames, unsigned rate, uint64_t first_frame,
+                              const uint32_t (*pending)[4], unsigned pending_count)
 {
     /* Owned by the game thread. Reset follows the existing render clock;
      * there is no change to driver initialization or shutdown. */
@@ -133,12 +153,12 @@ int em_spu2_output_render(EmSfxDriver *driver, float *out, unsigned frames,
     }
     next_frame = first_frame + frames;
     if (!enabled)
-        return em_sfx_driver_render(driver, out, frames, rate);
+        return em_sfx_driver_render_into(driver, out, bus, frames, rate);
     if (rate != 48000 || probe.noise) {
         fprintf(stderr, "spu2 output: unsupported probe rate or noise routing\n");
         abort();
     }
-    const int produced = em_sfx_driver_render(driver, NULL, frames, rate);
+    const int produced = em_sfx_driver_render_into(driver, NULL, bus, frames, rate);
     for (unsigned f = 0; f < frames; ++f) {
         int16_t dry[2][2], wet[2][2];
         if (em_spu2_output_step(&probe, dry, wet, NULL, NULL) < 0) abort();

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_sfx_bank.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_sfx_bank.h @ 61ae64aa
  * Status: reference
  * Adapt:  Extermination's SFX registry (EMSR v2), its translated sequencer/allocator and the port's SPU2 voice model (ADSR, Q14 volumes, loop replay). The voice model and the registry loader pattern are the reusable parts.
  */
@@ -129,9 +129,11 @@ int32_t em_sfx_ladder(const EmSfxRegistry *registry, int center, int note,
  * direction, release (linear/exponential) to zero; rate r = shift*4+step,
  * a step every 1 << max(0, shift-11) samples of max(0, 11-shift)-scaled
  * size, x4 wait above 0x6000 on an exponential rise, level-scaled steps on
- * an exponential fall. The wait saturates at 0x8000 samples (the 15-bit
- * counter the captured sustain feedback shows). NOT compared with SPU2
- * output: no capture exists. */
+ * an exponential fall. The wait saturates at 0x8000 samples. The rate
+ * counter is emptied by a key-on, a key-off or a step, not by a phase
+ * change. Compared with the fork's per-core voice sums and ENVX reads
+ * sample for sample (docs/SPU2_OUTPUT.md "The envelope steps first",
+ * "Loops, releases and the sustain"; make test-spu2-sfx-voices). */
 enum { EM_SFX_ENV_OFF = 0, EM_SFX_ENV_ATTACK, EM_SFX_ENV_DECAY,
        EM_SFX_ENV_SUSTAIN, EM_SFX_ENV_RELEASE };
 typedef struct {
@@ -211,6 +213,7 @@ typedef struct {
     uint32_t cursor;      /* D_0027F740+0x30 allocation cursor             */
     uint32_t serial;      /* D_0027F740+0x34 key-on serial                 */
     uint64_t effect, effect_sent, noise, noise_sent, key_on, key_off;
+    uint64_t eon;         /* the SPU2's effect send (VMIXEL / VMIXER) as command 0xC applied it */
     unsigned no_voice;    /* key-ons 00117428 refused (-1)                 */
     unsigned slide_unknown; /* slide steps on a voice whose key-on carried no
                            * product (a slide a hard stop froze, resumed
@@ -273,6 +276,16 @@ void em_sfx_driver_tick(EmSfxDriver *driver, EmSfxCommandSink sink,
  * Returns the voice frames produced (summed over voices). */
 int em_sfx_driver_render(EmSfxDriver *driver, float *out, unsigned frames,
                          unsigned device_rate);
+/* The same voices at 48 kHz as integer sums for the SPU2 core stage (em_spu2_core.h):
+ * bus[f][core][0 dry, 1 wet][side] += each voice's output (after ENVX and its volume), voices
+ * 0..23 on core 0 and 24..47 on core 1 (SPU2 Overview 1.1.1), every voice dry (the original's
+ * initialization sets VMIXL / VMIXR to all 24 voices on both cores) and the EON voices wet.
+ * Advances the voices exactly as em_sfx_driver_render at 48000 does. */
+int em_sfx_driver_render_bus(EmSfxDriver *driver, int32_t (*bus)[2][2][2], unsigned frames);
+/* Both at once (either may be NULL): the float output and the buses from one pass (bus only at
+ * 48000). */
+int em_sfx_driver_render_into(EmSfxDriver *driver, float *out, int32_t (*bus)[2][2][2],
+                              unsigned frames, unsigned device_rate);
 /* ENVX the reaper sees (the D_002817C0 feedback model). */
 int32_t em_sfx_driver_envx(const EmSfxDriver *driver, int voice);
 /* 1 while any track is allocated or any SPU voice still sounds. */

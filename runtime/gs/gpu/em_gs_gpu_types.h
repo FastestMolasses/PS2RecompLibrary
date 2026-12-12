@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gs/gpu/em_gs_gpu_types.h @ aaa50ba1
+ * Origin: extermination-port/src/gs/gpu/em_gs_gpu_types.h @ 61ae64aa
  * Status: generic
  * Adapt:  Records shared by the packer (C) and the tile kernel (MSL). Keep 8-byte fields first
  *         so both languages lay them out alike.
@@ -51,33 +51,41 @@ typedef struct {
 
 /* One primitive. kind 0: a sprite (x0..x1 by y0..y1, U16 per column at
  * tab[tab_u + x - x0], V16 per row at tab[tab_v + y - y0]); kind 1: a
- * triangle (rows y0..y1 at rows[tab_u + y - y0]). */
+ * triangle (rows y0..y1 at rows[tab_u + y - y0]). A textured triangle's
+ * texel coordinates follow the CPU model's two rules (em_gs_raster.c
+ * stq_row_uv; GS_EXACT.md 4.5, 4.7), tmode saying which: GT_AFFINE, 16.16
+ * fixed point from the row's start (GRow.aw) in groups of four, all in
+ * integers; GT_STEP, the row's S, T, Q in binary32 blocks of 1 << tshift
+ * pixels, stepped by the packer with the model's own code and read from
+ * the stq buffer (GRow.stq), the kernel dividing. The stq buffer
+ * holds the triangles' per-pixel row data: those blocks and the rows' Z. */
+#define GT_NONE 0u
+#define GT_AFFINE 1u
+#define GT_STEP 2u
 typedef struct {
-    u64 zstep;              /* triangle: the model's binary64 dZ/dx              */
-    u64 ra, rv;             /* triangle STQ: the area's reciprocal (Recip)       */
-    i64 unx, uny, vnx, vny, area;   /* triangle UV: the planes' numerators, A    */
+    i64 ag4[2];             /* GT_AFFINE: U, V group steps                        */
+    i64 alane[14];          /* GT_AFFINE: [axis * 7 + k + 3], the lane offsets k = -3..3 */
     u32 kind, state;
     i32 x0, x1, y0, y1;
     u32 rgba, f, z;         /* sprite / flat colour; sprite fog weight and Z     */
     u32 tab_u, tab_v;
     i32 cstep[4], fstep;    /* triangle colour and fog: block steps, lanes 1..3  */
     i32 cl[12], fl[3];
-    i32 X0, Y0, dY20, dX20, dX10, dY10;
-    i32 La; u32 sA;
-    u32 vm[9]; i32 ve[9];   /* triangle STQ: [channel * 3 + vertex] significand, exponent */
-    u32 vsc;                /* 3 bits each: sign, class                          */
-    u32 nonfinite;          /* bit c: channel c has a non-finite vertex value    */
-    i32 ua0, va0;
-    u32 pad[2];
+    u32 tmode; i32 tshift;
 } GPrim;
 
 /* One row of a triangle: lo..hi drawn (lo > hi: none), the colour and fog
- * row starts (their low 32 bits), the model's binary64 Z row start. */
+ * row starts (their low 32 bits); pixel x's Z (the model's z_pix, at most
+ * 2^32 - 1), stepped along the row by the packer with the model's own
+ * code, at stq[zw + x - lo];
+ * GT_AFFINE: the row's U and V starts (16.16); GT_STEP: the row's first
+ * word in the stq buffer, block kb's lane j of attribute a (S, T, Q) at
+ * stq + (kb * 3 + a << tshift) + j, the blocks aligned to window x. */
 typedef struct {
-    u64 zrow;
+    i64 aw[2];
     i32 lo, hi;
     i32 cacc[4], facc;
-    u32 pad;
+    u32 stq, zw, pad;
 } GRow;
 
 /* The tile: GS_TILE x GS_TILE pixels (a threadgroup). */

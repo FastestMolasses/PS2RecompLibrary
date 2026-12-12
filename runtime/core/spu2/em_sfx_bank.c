@@ -1,10 +1,12 @@
 /*
- * Origin: extermination-port/src/game/em_sfx_bank.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_sfx_bank.c @ 61ae64aa
  * Status: reference
- * Adapt:  everything named 001xxxxx is Extermination's sound driver; keep apply() (driver command -> voice registers), the envelope and em_sfx_driver_render as the starting voice model.
+ * Adapt:  everything named 001xxxxx is Extermination's sound driver; keep apply() (driver command -> voice registers), the envelope and em_sfx_driver_render as the starting voice model. Needs em_spu2_gauss.h (copied here) and, in em_sfx_bank.c, em_file_map.h (the port's read-only file mapping, not copied: replace em_file_map_open/close with any whole-file read).
  */
 #include <stdatomic.h>
 #include "game/em_sfx_bank.h"
+#include "game/em_spu2_gauss.h"
+#include "em_file_map.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,15 +99,37 @@ static int emsr_op_valid(const EmSfxRegistry *registry, const EmSfxOp *op,
     }
 }
 
+/* The registry file's bytes and the read position (em_sfx_registry_load). */
+typedef struct {
+    const uint8_t *data;
+    size_t size, at;
+} EmsrCursor;
+
+/* The next n bytes into b: 1, or 0 when the file ends first (a short read). */
+static int emsr_take(EmsrCursor *c, unsigned char *b, size_t n)
+{
+    if (c->size - c->at < n) return 0;
+    memcpy(b, c->data + c->at, n);
+    c->at += n;
+    return 1;
+}
+
 int em_sfx_registry_load(EmSfxRegistry *registry, const char *path)
 {
     if (!registry || !path) return 0;
-    FILE *file = fopen(path, "rb");
-    if (!file) return 0;
+    /* The whole file as bytes, parsed from memory: the records are a few
+     * bytes each and the samples one halfword each, and one library read
+     * per record made the area load wait about 1.4 s on a 74 MiB registry
+     * (docs/PERFORMANCE.md P22). The same checks in the same order. */
+    EmFileMap map;
+    if (em_file_map_open(&map, path) != 0) return 0;
+    EmsrCursor cur = {map.data, map.size, 0};
+    EmsrCursor *file = &cur;
     EmSfxRegistry next = {0};
+    uint32_t *seen = NULL, seen_mask = 1023u;
     unsigned char b[32];
     int valid = 0;
-    if (fread(b, 1, 24, file) != 24 || memcmp(b, "EMSR", 4) ||
+    if (!emsr_take(file, b, 24) || memcmp(b, "EMSR", 4) ||
         read32(b + 4) != 2 || (read32(b + 20) && read32(b + 20) != EM_SFX_PAN_TABLE)) goto done;
     next.pan_count = read32(b + 20);
     next.sample_count = read32(b + 8);
@@ -118,17 +142,22 @@ int em_sfx_registry_load(EmSfxRegistry *registry, const char *path)
     next.samples = calloc(next.sample_count, sizeof *next.samples);
     next.ladder = calloc(next.ladder_count, sizeof *next.ladder);
     if (!next.entries || !next.samples || !next.ladder) goto done;
+    /* the entries read so far, by (id, area, sub): index + 1, 0 = empty;
+     * at least twice the entries, so a probe always ends */
+    while (seen_mask + 1u < 2u * next.entry_count) seen_mask = 2u * seen_mask + 1u;
+    seen = calloc((size_t)seen_mask + 1u, sizeof *seen);
+    if (!seen) goto done;
     for (unsigned i = 0; i < next.ladder_count; ++i) {
-        if (fread(b, 1, 2, file) != 2) goto done;
+        if (!emsr_take(file, b, 2)) goto done;
         next.ladder[i] = read16(b);
     }
     for (unsigned i = 0; i < next.pan_count; ++i) {
-        if (fread(b, 1, 2, file) != 2) goto done;
+        if (!emsr_take(file, b, 2)) goto done;
         next.pan_table[i] = read16(b);
     }
     for (unsigned i = 0; i < next.entry_count; ++i) {
         EmSfxEntry *entry = &next.entries[i];
-        if (fread(b, 1, 16, file) != 16) goto done;
+        if (!emsr_take(file, b, 16)) goto done;
         entry->id = read32(b);
         entry->area = (int16_t)read16(b + 4);
         entry->sub = (int16_t)read16(b + 6);
@@ -147,14 +176,24 @@ int em_sfx_registry_load(EmSfxRegistry *registry, const char *path)
             if (entry->count || !entry->reason || entry->bank ||
                 entry->reason > EMSR_MAX_REASON) goto done;
         } else goto done;
-        for (unsigned j = 0; j < i; ++j)
-            if (next.entries[j].id == entry->id &&
-                next.entries[j].area == entry->area &&
-                next.entries[j].sub == entry->sub) goto done;
+        /* No two entries share (id, area, sub): looked up in a table of
+         * the entries read so far (the scan over all of them was quadratic,
+         * about 0.6 s for 34,500 entries; the same verdict). */
+        {
+            uint32_t h = (entry->id * 0x9E3779B1u) ^ ((uint32_t)(uint16_t)entry->area * 0x85EBCA6Bu) ^
+                         ((uint32_t)(uint16_t)entry->sub * 0xC2B2AE35u);
+            for (h &= seen_mask;; h = (h + 1u) & seen_mask) {
+                const uint32_t e = seen[h];
+                if (!e) break;
+                if (next.entries[e - 1u].id == entry->id && next.entries[e - 1u].area == entry->area &&
+                    next.entries[e - 1u].sub == entry->sub) goto done;
+            }
+            seen[h] = i + 1u;
+        }
         unsigned key_ons = 0;
         for (unsigned j = 0; j < entry->count; ++j) {
             EmSfxOp *op = &entry->ops[j];
-            if (fread(b, 1, 32, file) != 32) goto done;
+            if (!emsr_take(file, b, 32)) goto done;
             op->tick = read16(b);
             op->kind = b[2];
             op->note = b[3];
@@ -207,7 +246,7 @@ int em_sfx_registry_load(EmSfxRegistry *registry, const char *path)
     }
     for (unsigned i = 0; i < next.sample_count; ++i) {
         EmSfxSample *sample = &next.samples[i];
-        if (fread(b, 1, 8, file) != 8) goto done;
+        if (!emsr_take(file, b, 8)) goto done;
         sample->frames = read32(b);
         sample->loop_start = read32(b + 4);
         if (!sample->frames || sample->frames > EMSR_MAX_FRAMES ||
@@ -218,15 +257,17 @@ int em_sfx_registry_load(EmSfxRegistry *registry, const char *path)
                                                 : sample->frames - sample->loop_start);
         sample->pcm = malloc(total * sizeof *sample->pcm);
         if (!sample->pcm) goto done;
-        for (uint32_t j = 0; j < total; ++j) {
-            if (fread(b, 1, 2, file) != 2) goto done;
-            sample->pcm[j] = (int16_t)read16(b);
-        }
+        if ((file->size - file->at) / 2u < total) goto done;
+        const uint8_t *pcm = file->data + file->at;
+        for (uint32_t j = 0; j < total; ++j)
+            sample->pcm[j] = (int16_t)read16(pcm + 2u * j);
+        file->at += (size_t)total * 2u;
     }
-    if (fgetc(file) != EOF || ferror(file)) goto done;
+    if (file->at != file->size) goto done;
     valid = 1;
 done:
-    fclose(file);
+    em_file_map_close(&map);
+    free(seen);
     if (!valid) {
         em_sfx_registry_free(&next);
         return 0;
@@ -367,11 +408,28 @@ void em_sfx_envelope_key_off(EmSfxEnvelope *envelope)
 {
     if (envelope->phase == EM_SFX_ENV_OFF) return;
     envelope->phase = EM_SFX_ENV_RELEASE;
-    envelope->counter = 0;
+#ifndef EM_SFX_MUTATE_KOFF_CARRY
+    envelope->counter = 0;              /* measured: AREA18's rate-14 releases */
+#endif
     if (envelope->level <= 0) {
         envelope->level = 0;
         envelope->phase = EM_SFX_ENV_OFF;
     }
+}
+
+/* The rate counter: each sample adds 0x8000 / cycles (cycles is a power of two up to 0x8000), and a
+ * step is due when it reaches 0x8000, which empties it. Measured on the fork (lane SOUND-6,
+ * docs/SPU2_OUTPUT.md "Loops, releases and the sustain"): only a key-on or a step empties it, not
+ * a phase change, and the decay phase counts its sample before it compares the level with the
+ * sustain level. So a voice whose attack ends at the sustain level (ADSR1 0x80FF) carries one
+ * decay sample's 0x800 into the sustain, whose first rate-0x7F step then comes 30,720 samples
+ * later, not 32,768. */
+static int envelope_due(EmSfxEnvelope *envelope, uint32_t cycles)
+{
+    envelope->counter += 0x8000u / cycles;
+    if (envelope->counter < 0x8000u) return 0;
+    envelope->counter = 0;
+    return 1;
 }
 
 void em_sfx_envelope_step(EmSfxEnvelope *envelope)
@@ -383,8 +441,7 @@ void em_sfx_envelope_step(EmSfxEnvelope *envelope)
     case EM_SFX_ENV_ATTACK:
         envelope_rate((a1 >> 8) & 0x7F, 0, a1 >> 15, envelope->level,
                       &cycles, &step);
-        if (++envelope->counter < cycles) return;
-        envelope->counter = 0;
+        if (!envelope_due(envelope, cycles)) return;
         envelope->level += step;
         if (envelope->level >= 0x7FFF) {
             envelope->level = 0x7FFF;
@@ -393,28 +450,24 @@ void em_sfx_envelope_step(EmSfxEnvelope *envelope)
         return;
     case EM_SFX_ENV_DECAY: {
         const int32_t target = ((a1 & 0xF) + 1) << 11;
-        if (envelope->level <= target) {
-            envelope->phase = EM_SFX_ENV_SUSTAIN;
-            envelope->counter = 0;
-            return;
-        }
         envelope_rate(((a1 >> 4) & 0xF) << 2, 1, 1, envelope->level,
                       &cycles, &step);
-        if (++envelope->counter < cycles) return;
-        envelope->counter = 0;
-        envelope->level += step;
-        if (envelope->level < 0) envelope->level = 0;
+        if (envelope_due(envelope, cycles)) {
+            envelope->level += step;
+            if (envelope->level < 0) envelope->level = 0;
+        }
         if (envelope->level <= target) {
             envelope->phase = EM_SFX_ENV_SUSTAIN;
-            envelope->counter = 0;
+#ifdef EM_SFX_MUTATE_SUSTAIN_FRESH
+            envelope->counter = 0;          /* the port before 2026-12-07 */
+#endif
         }
         return;
     }
     case EM_SFX_ENV_SUSTAIN:
         envelope_rate((a2 >> 6) & 0x7F, (a2 >> 14) & 1, a2 >> 15,
                       envelope->level, &cycles, &step);
-        if (++envelope->counter < cycles) return;
-        envelope->counter = 0;
+        if (!envelope_due(envelope, cycles)) return;
         envelope->level += step;
         if (envelope->level < 0) envelope->level = 0;
         if (envelope->level > 0x7FFF) envelope->level = 0x7FFF;
@@ -422,8 +475,7 @@ void em_sfx_envelope_step(EmSfxEnvelope *envelope)
     case EM_SFX_ENV_RELEASE:
         envelope_rate((a2 & 0x1F) << 2, 1, (a2 >> 5) & 1, envelope->level,
                       &cycles, &step);
-        if (++envelope->counter < cycles) return;
-        envelope->counter = 0;
+        if (!envelope_due(envelope, cycles)) return;
         envelope->level += step;
         if (envelope->level <= 0) {
             envelope->level = 0;
@@ -466,7 +518,14 @@ void em_sfx_driver_init(EmSfxDriver *driver, const EmSfxRegistry *registry,
     driver->registry = registry;
     for (unsigned i = 0; i < EM_SFX_VOICES; ++i) {
         EmSfxVoice *voice = &driver->voices[i];
-        voice->owner = voice->bank = 0xFFFF;
+        /* The boot state: owner +0x06 = 0xFFFF and +0x4E = 0x78, but the bank
+         * handle +0x22 (and +0x24 / +0x26) stays 0. Only 00118EC0's reap
+         * writes 0xFFFF there, so a never-keyed record and the stream voices
+         * 0..3 hold 0 in every original capture (SOUND_SECOND_HALF.md 5.4).
+         * It matters for 001195A8: a bank free of handle 0 is refused while
+         * the stream voices (state 1) hold it. */
+        voice->owner = 0xFFFF;
+        voice->bank = 0;
         voice->base = 0x78;
         if (stream_voices >> i & 1) {
             voice->state = 1;
@@ -626,7 +685,10 @@ static void apply(EmSfxDriver *driver, int command, int index, uint32_t a,
             if (voice->envelope.phase == EM_SFX_ENV_OFF) voice->on = 0;
         }
         break;
-    default:           /* 0xC effect send, 0xD noise: dry native output */
+    case 0xC:          /* EON: the voices' effect send (VMIXEL / VMIXER) */
+        driver->eon = mask;
+        break;
+    default:           /* 0xD noise: dry native output */
         break;
     }
 }
@@ -1051,6 +1113,15 @@ void em_sfx_driver_tick(EmSfxDriver *driver, EmSfxCommandSink sink,
     }
 }
 
+/* The voice volume word as a Q15 gain: em_sfx_volume_gain's value doubled to
+ * an integer (the signed 15-bit value x 2). */
+static int16_t volume_q15(uint16_t word)
+{
+    int32_t value = word & 0x7FFF;
+    if (value & 0x4000) value -= 0x8000;
+    return em_spu2_sat16(value * 2);
+}
+
 static int16_t source_at(const EmSfxSample *sample, uint64_t position)
 {
     if (position < sample->frames) return sample->pcm[position];
@@ -1058,8 +1129,30 @@ static int16_t source_at(const EmSfxSample *sample, uint64_t position)
     return sample->pcm[sample->frames + (position - sample->frames) % body];
 }
 
+enum { EM_SFX_END_LEAD = 16 };   /* source samples before a non-looping sample's end */
+
+static int render_voices(EmSfxDriver *driver, float *out, int32_t (*bus)[2][2][2],
+                         unsigned frames, unsigned device_rate);
+
 int em_sfx_driver_render(EmSfxDriver *driver, float *out, unsigned frames,
                          unsigned device_rate)
+{
+    return render_voices(driver, out, NULL, frames, device_rate);
+}
+
+int em_sfx_driver_render_bus(EmSfxDriver *driver, int32_t (*bus)[2][2][2], unsigned frames)
+{
+    return render_voices(driver, NULL, bus, frames, 48000);
+}
+
+int em_sfx_driver_render_into(EmSfxDriver *driver, float *out, int32_t (*bus)[2][2][2],
+                              unsigned frames, unsigned device_rate)
+{
+    return render_voices(driver, out, device_rate == 48000 ? bus : NULL, frames, device_rate);
+}
+
+static int render_voices(EmSfxDriver *driver, float *out, int32_t (*bus)[2][2][2],
+                         unsigned frames, unsigned device_rate)
 {
     if (!driver || !device_rate || device_rate > 384000) return 0;
     const uint64_t denominator = 4096u * (uint64_t)device_rate;
@@ -1070,12 +1163,20 @@ int em_sfx_driver_render(EmSfxDriver *driver, float *out, unsigned frames,
         const EmSfxSample *sample = voice->sample;
         const int loops = sample->loop_start != EMSR_NO_LOOP;
         const uint16_t pitch = voice->pitch > 0x3FFF ? 0x3FFF : voice->pitch;
-        const float left = em_sfx_volume_gain(voice->volume[0]);
-        const float right = em_sfx_volume_gain(voice->volume[1]);
+        const int16_t left = volume_q15(voice->volume[0]);
+        const int16_t right = volume_q15(voice->volume[1]);
         for (unsigned f = 0; f < frames && voice->on; ++f) {
             /* The level used for output frame n is ENVX after
-             * floor(n * 48000 / rate) SPU samples since key-on. */
+             * floor((n + 1) * 48000 / rate) SPU samples since key-on: the envelope steps before
+             * the sample it scales (AREA11's two-voice key-on on core 1: every output sample and
+             * every ENVX read the driver makes equal the fork's; docs/SPU2_OUTPUT.md "The
+             * envelope steps first"). Until 2026-12-07 after n steps (one sample late: exact on
+             * the title voice, whose attack and level hide it; one LSB off on a fast attack). */
+#ifndef EM_SFX_MUTATE_ENV_LATE
+            const uint64_t due = (voice->frames + 1) * 48000u / device_rate;
+#else
             const uint64_t due = voice->frames * 48000u / device_rate;
+#endif
             while (voice->steps < due && voice->envelope.phase != EM_SFX_ENV_OFF) {
                 em_sfx_envelope_step(&voice->envelope);
                 voice->steps++;
@@ -1086,22 +1187,46 @@ int em_sfx_driver_render(EmSfxDriver *driver, float *out, unsigned frames,
                 break;
             }
             const uint64_t index = voice->phase / denominator;
-            if (!loops && index >= sample->frames) {
+            /* The non-loop end (ENDX, ENVX 0): on the first output sample whose source index,
+             * counted from the KON, reaches the sample's length minus 16. Measured on the fork's
+             * per-voice end events (docs/SPU2_OUTPUT.md "The non-loop end"; SOUND_SECOND_HALF.md
+             * 5 item 8): AREA18's 0x7E6 at pitches 0x540 and 0x3EE, three repetitions each, and a
+             * looping sample's ENDX at the same place. Until 2026-12-07 the index passing the
+             * last sample (16 source samples later: one driver tick late in AREA18). */
+            if (!loops && index + EM_SFX_END_LEAD >= sample->frames) {
                 voice->on = 0;             /* non-loop end: ENVX 0 */
                 voice->envelope.level = 0;
                 voice->envelope.phase = EM_SFX_ENV_OFF;
                 break;
             }
-            if (out) {
-                const uint64_t next = !loops && index + 1 >= sample->frames
-                                    ? sample->frames - 1 : index + 1;
-                const float a = source_at(sample, index), b = source_at(sample, next);
-                const float fraction =
-                    (float)((double)(voice->phase % denominator) / (double)denominator);
-                const float value = (a + (b - a) * fraction) / 32768.0f *
-                                    ((float)voice->envelope.level / 32768.0f);
-                out[2 * f] += value * left;
-                out[2 * f + 1] += value * right;
+            /* The SPU2 Gaussian over source samples index..index+3 at the
+             * pitch counter's 12-bit fraction, then ENVX and the voice volume
+             * as floored Q15 products (em_spu2_gauss.h). Measured over an
+             * isolated original voice (docs/SPU2_OUTPUT.md "Voice path"): the
+             * window one sample earlier is refused by the capture. The end
+             * rule above takes a non-looping voice off before its window
+             * reaches the last sample (the index + 3 guard stays for safety).
+             * Linear in float until 2026-12-07. */
+            if ((out || bus) && (loops || index + 3 < sample->frames)) {
+                int16_t window[4];
+                for (unsigned k = 0; k < 4; ++k)
+                    window[k] = source_at(sample, index + k);
+                const uint32_t fraction =
+                    (uint32_t)((voice->phase % denominator) / device_rate);
+                const int16_t interpolated = em_spu2_interp4(window, fraction);
+                const int16_t value = em_spu2_q15(interpolated, (int16_t)voice->envelope.level);
+                const int16_t side[2] = {em_spu2_q15(value, left), em_spu2_q15(value, right)};
+                if (out) {
+                    out[2 * f] += (float)side[0] / 32768.0f;
+                    out[2 * f + 1] += (float)side[1] / 32768.0f;
+                }
+                if (bus) {
+                    const unsigned core = i < 24 ? 0 : 1;
+                    for (unsigned k = 0; k < 2; ++k) {
+                        bus[f][core][0][k] += side[k];
+                        if (driver->eon >> i & 1) bus[f][core][1][k] += side[k];
+                    }
+                }
             }
             produced++;
             voice->phase += 48000u * (uint64_t)pitch;

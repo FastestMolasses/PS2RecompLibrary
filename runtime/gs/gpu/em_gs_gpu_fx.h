@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gs/gpu/em_gs_gpu_fx.h @ aaa50ba1
+ * Origin: extermination-port/src/gs/gpu/em_gs_gpu_fx.h @ 61ae64aa
  * Status: generic
  * Adapt:  The exact arithmetic layer: fp64-free integer formulations of the CPU model's
  *         binary64/binary32 steps, one source for C and MSL. Self-contained; reusable in any
@@ -28,7 +28,8 @@
  *         model's RN32 equals RN32 of it; otherwise FX-E decides.
  *   fx_stq_div  stq_div exactly: correctly rounded binary32 S/Q, then the
  *         floor and the +-2^40 clamp.
- *   fx_zpix     the Z step RN64(zrow + RN64(k * zstep)), floor, clamp. */
+ *   fx_zpix     the Z step: RN64(zrow + lane), then RN64(+ zg4) once per
+ *               block; floor, clamp (em_gs_raster.c z_row / z_pix). */
 #ifndef EM_GS_GPU_FX_H
 #define EM_GS_GPU_FX_H
 
@@ -261,13 +262,26 @@ FX UD ud_unpack64(u64 b)
     return d;
 }
 
-/* min(floor(RN64(zrow + RN64(k * zstep))), 2^32 - 1), 0 when <= 0;
- * k = x - xd in 0..2047 (k * 53-bit significand fits 64 bits) */
-FX u32 fx_zpix(u64 zrow_b, u64 zstep_b, u32 k)
+/* a finite binary32 as binary64 (exact) */
+FX UD ud_of_f32(u32 b)
 {
-    UD zr = ud_unpack64(zrow_b), zs = ud_unpack64(zstep_b);
-    UD p = (k == 0 || zs.m == 0) ? ud_zero() : ud_round(zs.m * (u64)k, zs.e, zs.s);
-    UD zz = ud_add(zr, p);
+    UF u = uf_unpack(b);
+    UD d;
+    if (u.cls != 1u) { d.m = 0; d.e = 0; d.s = 0; return d; }
+    d.m = ((u64)u.m) << 29; d.e = u.e - 29; d.s = u.s;
+    return d;
+}
+
+/* min(floor(v), 2^32 - 1), 0 when <= 0, with v = RN64(zrow + lane) and then
+ * v = RN64(v + zg4) once per block, kb times (em_gs_raster.c z_row / z_pix:
+ * the four lanes stepped block by block); kb = blocks after the row's start
+ * block, lane the binary32 offset */
+FX u32 fx_zpix(u64 zrow_b, u64 zg4_b, u32 kb, u32 lane_b)
+{
+    UD zs = ud_unpack64(zg4_b);
+    UD zz = ud_add(ud_unpack64(zrow_b), ud_of_f32(lane_b));
+    if (zs.m != 0)
+        for (u32 k = 0; k < kb; k++) zz = ud_add(zz, zs);
     if (zz.m == 0 || zz.s) return 0;
     if (zz.e >= 0) return 0xFFFFFFFFu;     /* >= 2^52 */
     i32 sh = -zz.e;

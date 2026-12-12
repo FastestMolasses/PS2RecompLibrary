@@ -275,7 +275,7 @@ def encode_adpcm(pcm: bytes, original: bytes, *, fast=False, reset_first=False) 
                 # neighbouring quantizers with the actual decoded feedback.
                 h1, h2, peak = hist1, hist2, 0
                 for value in target:
-                    peak = max(peak, abs(value - ((h1 * c1 + h2 * c2) >> 6)))
+                    peak = max(peak, abs(value - ((h1 * c1 + h2 * c2 + 32) >> 6)))
                     h2, h1 = h1, value
                 step_bits = max(0, ((peak + 6) // 7 - 1).bit_length())
                 center = max(0, min(12, 12 - step_bits))
@@ -285,7 +285,7 @@ def encode_adpcm(pcm: bytes, original: bytes, *, fast=False, reset_first=False) 
                 nibbles = []
                 step = 1 << (12 - shift)
                 for value in target:
-                    prediction = (h1 * c1 + h2 * c2) >> 6
+                    prediction = (h1 * c1 + h2 * c2 + 32) >> 6  # rounds, like the decoder
                     nibble = max(-8, min(7, (value - prediction + step // 2) // step))
                     decoded = max(-32768, min(32767, nibble * step + prediction))
                     error += (value - decoded) ** 2

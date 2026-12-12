@@ -1,7 +1,7 @@
 # ============================================================================
 # Makefile.reference - the Extermination native port's Makefile, kept whole
 #
-# Origin: extermination-port/Makefile @ 6f123884
+# Origin: extermination-port/Makefile @ 61ae64aa
 # Status: reference
 # Adapt:  Keep the patterns listed below; replace the source list (COMMON) and
 #         every test target with your game's. Nothing was stripped; lines that
@@ -67,6 +67,21 @@
 # 8. iOS as a static library of the same sources with one -Dmain=<name> for
 #    the file that holds main(); the app project links it.
 #
+# 9. A generated include in build/gen (CFLAGS carries -Ibuild/gen): the
+#    required-asset list is a text file turned into a C string list by one
+#    sed rule (ASSET_REQUIRED_INC), and the objects that include it depend on
+#    it. Keeps a data check in C without a hand-copied table.
+#
+# 10. A player build beside the developer build: `make app` compiles the same
+#    source list into its own object folder for a minimum OS version and chosen
+#    architectures, wraps it as an .app (Info.plist from a template, ad-hoc
+#    signed, plutil / codesign checks), and `app-zip` refuses a build that still
+#    links the developer stub of the first-launch asset builder (ASSETBUILD=
+#    native|stub chooses the builder sources). Sources of a native asset
+#    builder are a wildcard list minus its CLI, shared by the game, the
+#    stand-alone `em-assets` tool and a parity test that pins each Python
+#    exporter to the native step proven against it.
+#
 # Game-specific (replace): the COMMON list, every test-* / export-* /
 # verify-* target after the build rules, the level-smoke variables, the
 # GPU-GS experiment targets at the end.
@@ -89,6 +104,7 @@ test-%: SHELL = $(CURDIR)/tools/quiet_shell
 endif
 
 BIN     := build/extermination
+.DEFAULT_GOAL := all
 # -ffp-contract=off: no fused multiply-add anywhere (docs/PERFORMANCE.md
 # "Progress", P1). Each a * b + c rounds the product and the sum separately,
 # as the source is written and as the PS2's EE FPU and VU (which have no
@@ -105,17 +121,24 @@ BIN     := build/extermination
 # costs the game thread about 0.3 ms a tick, LTO the GS workers about 0.2
 # ms), and -mcpu=apple-m1 is already Apple clang's default for arm64 macOS.
 # The reference tests build their libraries with -O2: change them with it.
-CFLAGS  := -O2 -ffp-contract=off -Wall -Wextra -Isrc
+CFLAGS  := -O2 -ffp-contract=off -Wall -Wextra -Isrc -Ibuild/gen
+# The required-asset list compiled into the data check (src/em_data_root.c):
+# tools/asset_required.txt as C strings.
+ASSET_REQUIRED_INC := build/gen/em_asset_required.inc
+$(ASSET_REQUIRED_INC): tools/asset_required.txt
+	@mkdir -p $(@D)
+	sed -n 's#^\(assets/[^ "\\]*\)$$#"\1",#p' $< > $@.tmp && mv $@.tmp $@
 # >>> [GAME-SPECIFIC] the shared source list: contracts and services first matter
 # >>> less than keeping ONE list for every platform. Replace with your files.
 COMMON  := src/main.c src/em_model.c src/em_input.c src/em_settings.c \
+           src/em_data_root.c src/em_disc_check.c \
            src/game/em_area15_route.c src/game/em_area08_route.c src/game/em_area07_route.c src/game/em_area07_probe.c \
            src/game/em_area03_route_misc.c src/game/em_area03_route_turret.c \
            src/game/em_area03_arrival_actors.c src/game/em_area03_arrival_probe.c \
            src/game/em_player_target_live.c src/game/em_level14_port_boot.c src/game/em_level14_port_grip.c src/game/em_level14_port_creature.c src/game/em_level10_port_boot.c src/game/em_level11_port_boot.c src/game/em_level12_port_boot.c src/game/em_level13_port_boot.c src/game/em_level15_creatures.c src/game/em_level15_fountain.c src/game/em_level15_motion.c src/game/em_level16_creature.c src/game/em_level16_beast.c src/game/em_level16_boot.c src/game/em_level17_boot.c src/game/em_area17_creature.c src/game/em_area17_creature_moves.c src/game/em_area17_creature_parts.c src/game/em_area17_creature_spit.c src/game/em_area17_creature_haze.c src/game/em_area16_water.c src/game/em_area21_boot.c src/game/em_area21_boot_small.c src/game/em_area21_creature_b.c src/game/em_area21_creature_b_moves.c src/game/em_area21_creature_b_parts.c src/game/em_area21_creature_c.c src/game/em_area21_creature_c_moves.c src/game/em_area21_creature_c_parts.c src/game/em_area00s2_creature.c src/game/em_area00s2_creature_moves.c src/game/em_area00s2_creature_parts.c src/game/em_area14_overlay.c src/game/em_area17_overlay.c src/game/em_area17_overlay_npc.c src/game/em_area16_overlay.c src/game/em_area16_overlay_b.c src/game/em_area16_overlay_c.c src/game/em_area16_overlay_d.c src/game/em_area16_overlay_e.c src/game/em_area16_overlay_f.c src/game/em_area20_overlay.c src/game/em_level15_perception.c src/game/em_level15_particles.c src/game/em_level15_support.c src/game/em_level9_port_anim.c src/game/em_level9_port_area13.c src/game/em_level9_port_exit.c src/game/em_level9_port_turret.c src/game/em_level11_port_area13.c src/game/em_level11_port_creature.c src/game/em_level11_port_creature_b.c src/game/em_level12_port_creature.c src/game/em_level13_port_creature.c src/game/em_level14_port_area15.c src/game/em_level10_port_area19.c src/game/em_level12_port_area19.c src/game/em_level13_port_area19.c src/game/em_level14_port_area19.c src/game/em_area19_route_flame.c src/game/em_area19_route_turret.c src/game/em_area01_hull_live.c src/game/em_area01_transition_services.c \
            src/game/em_area21_overlay.c src/game/em_area21_overlay_cannon.c src/game/em_area21_owners.c src/game/em_area21_doors.c src/game/em_area21_groups.c src/game/em_area21_use.c \
-           src/game/em_fade.c src/game/em_fade_packets.c src/game/em_startup.c src/game/em_frontend.c src/game/em_startup_audio.c \
-           src/game/em_movie_field.c src/game/em_movie_sound.c \
+           src/game/em_fade.c src/game/em_fade_packets.c src/game/em_startup.c src/game/em_frontend.c src/game/em_title_gs.c src/game/em_startup_audio.c \
+           src/game/em_movie_field.c \
            src/game/em_task.c src/game/em_frame.c src/game/em_game.c src/game/em_player_frame.c src/game/em_render_frame.c src/game/em_game_selftest.c src/game/em_props.c src/game/em_scene.c src/game/em_camera.c src/game/em_player_damage.c src/game/em_player.c src/game/em_player_heading.c src/game/em_player_motor.c src/game/em_script.c src/game/em_area11_opening.c \
            src/game/em_opening_runtime.c src/game/em_cinematic_camera.c src/game/em_random.c src/game/em_opening_control_test.c src/game/em_door_sweep_test.c src/game/em_aim_fire_test.c src/game/em_level_smoke_test.c src/game/em_new_game_switch.c src/game/em_start_at.c \
            src/game/em_opening_face.c src/game/em_lighting.c \
@@ -125,7 +148,7 @@ COMMON  := src/main.c src/em_model.c src/em_input.c src/em_settings.c \
            src/game/em_collision.c src/game/em_actor_collision.c src/game/em_coll_probe_original.c src/game/em_coll_grid_hull.c src/game/em_coll_move_original.c \
            src/game/em_coll_segment_walkers.c src/game/em_coll_list_passes.c src/game/em_coll_list_passes_walkers.c \
            src/game/em_collision_world.c src/game/em_player_hull_shove.c src/game/em_sdk_soft_float.c src/game/em_effect_original.c src/game/em_door.c src/game/em_door_candidate.c src/game/em_door_original.c src/game/em_door_original_runtime.c src/game/em_door_transit.c src/game/em_door_program.c src/game/em_area11_door.c src/game/em_bgm.c \
-           src/game/em_sfx.c src/game/em_sfx_bank.c src/game/em_spu2_dsp.c src/game/em_spu2_reverb.c src/game/em_spu2_effects.c src/game/em_spu2_output.c src/game/em_pickup.c src/game/em_pickup_owner.c src/game/em_pickup_program.c src/game/em_pickup_motion.c src/game/em_pickup_items_original.c src/game/em_roger.c \
+           src/game/em_sfx.c src/game/em_sfx_bank.c src/game/em_spu2_dsp.c src/game/em_spu2_reverb.c src/game/em_spu2_effects.c src/game/em_spu2_output.c src/game/em_spu2_core.c src/game/em_spu2_live.c src/game/em_pickup.c src/game/em_pickup_owner.c src/game/em_pickup_program.c src/game/em_pickup_motion.c src/game/em_pickup_items_original.c src/game/em_roger.c \
            src/game/em_face_slot.c \
            src/game/em_examine.c src/game/em_panel.c src/game/em_panel_program.c src/game/em_panel_runtime.c src/game/em_battery_ui.c src/game/em_battery_page_live.c src/game/em_status_page_record.c src/game/em_camera_retarget.c \
            src/game/em_camera_rotation.c src/game/em_camera_live.c src/game/em_camera_commit_original.c \
@@ -218,11 +241,33 @@ COMMON  := src/main.c src/em_model.c src/em_input.c src/em_settings.c \
 # ---------------------------------------------------------------- macOS
 # (the GPU GS model, EM_GS_GPU=1, an experiment: docs/GS_GPU_DESIGN.md section 18)
 GS_GPU_LIVE_SRC := src/gs/gpu/em_gs_gpu_pack.c src/gs/gpu/em_gs_gpu.m src/gs/gpu/em_gs_gpu_live.m
+# The asset builder behind the first-launch setup (em_data_install.c).
+#   ASSETBUILD=native (default) the native builder of src/assetbuild/ (docs/NATIVE_ASSETS.md:
+#                               its library sources, without the stub and the em_assets CLI);
+#                               it covers all 244 recipe steps (2026-12-07)
+#   ASSETBUILD=stub             the developer stub that runs tools/setup_assets.py
+# ASSETBUILD_SRC may still be set directly.
+NATIVE_ASSETS_LIB := $(filter-out src/assetbuild/em_assets_stub.c src/assetbuild/em_assets_cli.c,\
+                     $(wildcard src/assetbuild/*.c src/assetbuild/steps/*.c src/assetbuild/checks/*.c \
+                                src/assetbuild/ee/*.c))
+ASSETBUILD ?= native
+ifeq ($(ASSETBUILD),native)
+ASSETBUILD_SRC ?= $(NATIVE_ASSETS_LIB)
+else ifeq ($(ASSETBUILD),stub)
+ASSETBUILD_SRC ?= src/assetbuild/em_assets_stub.c
+else
+$(error ASSETBUILD must be stub or native, not $(ASSETBUILD))
+endif
+ifneq ($(findstring em_assets_stub,$(ASSETBUILD_SRC)),)
+ASSETBUILD_DEFS := -DEM_ASSETS_STUB
+endif
 ifeq ($(UNAME),Darwin)
 CC        := clang
+CFLAGS    += $(ASSETBUILD_DEFS)
 SRC       := $(COMMON) \
              src/platform/mac/em_platform_mac.m src/platform/mac/em_gamepad_mac.m \
              src/platform/mac/em_movie_mac.m \
+             src/platform/mac/em_app_mac.m src/em_data_install.c $(ASSETBUILD_SRC) \
              src/gfx/metal/em_gfx_metal.m \
              src/audio/mac/em_audio_mac.c $(GS_GPU_LIVE_SRC)
 FRAMEWORKS := -framework Cocoa -framework GameController -framework Metal -framework QuartzCore \
@@ -243,7 +288,7 @@ LINUX_GFX := src/gfx/vulkan/em_gfx_vk.c
 ifeq ($(HEADLESS),1)
 LINUX_GFX := src/gfx/offscreen/em_gfx_offscreen.c
 endif
-SRC       := $(COMMON) \
+SRC       := $(COMMON) src/em_app_console.c \
              src/platform/linux/em_movie_cache.c \
              src/platform/linux/em_platform_linux.c \
              src/platform/linux/em_gamepad_linux.c \
@@ -258,6 +303,7 @@ LINUX_OBJ := $(SRC:%.c=$(LINUX_OBJ_DIR)/%.o)
 $(BIN): $(LINUX_OBJ)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LINUX_OBJ) $(LDFLAGS) -o $@
+$(LINUX_OBJ_DIR)/src/em_data_root.o: $(ASSET_REQUIRED_INC)
 $(LINUX_OBJ_DIR)/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
@@ -287,6 +333,7 @@ MAC_OBJ := $(SRC:%=$(MAC_OBJ_DIR)/%.o)
 $(BIN): $(MAC_OBJ)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(MAC_OBJ) $(LDFLAGS) -o $@
+$(MAC_OBJ_DIR)/src/em_data_root.c.o: $(ASSET_REQUIRED_INC)
 $(MAC_OBJ_DIR)/%.c.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
@@ -295,7 +342,7 @@ $(MAC_OBJ_DIR)/%.m.o: %.m Makefile
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 -include $(MAC_OBJ:.o=.d)
 else
-$(BIN): $(SRC) $(wildcard src/*.h src/game/*.h src/game/*.inc)
+$(BIN): $(SRC) $(wildcard src/*.h src/game/*.h src/game/*.inc) $(ASSET_REQUIRED_INC)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(SRC) $(LDFLAGS) -o $(BIN)
 endif
@@ -303,6 +350,84 @@ endif
 
 run: $(BIN)
 	$(BIN)
+
+# ---------------------------------------------------------------- macOS app
+# build/Extermination.app: the player's build (docs/MACOS_APP.md). The same
+# sources as $(BIN), compiled for a minimum macOS and chosen architectures
+# into their own objects. The app keeps its data (the game data made from the
+# player's disc, the saves, the log) in ~/Library/Application Support/
+# Extermination (src/em_data_root.h) and runs the first-launch setup when it
+# is missing.
+#   make app                              this Mac's architecture, ad-hoc signed
+#   make app APP_ARCHS="arm64 x86_64"     universal
+#   make app-zip                          build/Extermination-<version>-macos.zip
+#   make test-app                         the bundle's headless checks (~15 s)
+# Signing with a Developer ID and notarizing: tools/macos/sign_and_notarize.sh
+# (needs the user's Apple Developer account; never run by CI).
+ifeq ($(UNAME),Darwin)
+APP_NAME      := Extermination
+APP           := build/$(APP_NAME).app
+APP_ARCHS     ?=
+APP_MIN_MACOS ?= 11.0
+APP_VERSION   ?= 0.1.0
+# (immediate: a recipe's quiet shell, test-*, must not wrap these)
+APP_BUILD     := $(or $(APP_BUILD),$(shell git rev-list --count HEAD 2>/dev/null || echo 0))
+APP_COMMIT    := $(or $(APP_COMMIT),$(shell git rev-parse --short HEAD 2>/dev/null || echo unknown))
+APP_BUNDLE_ID ?= com.exterminationport.game
+APP_SIGN      ?= -
+APP_ARCH_TAG  := $(if $(strip $(APP_ARCHS)),$(subst $(eval) ,-,$(strip $(APP_ARCHS))),native)
+APP_OBJ_DIR   := build/app-obj-$(APP_ARCH_TAG)$(if $(ASSETBUILD_DEFS),,-native-builder)
+APP_CFLAGS    := $(CFLAGS) -mmacosx-version-min=$(APP_MIN_MACOS) $(foreach a,$(APP_ARCHS),-arch $(a))
+APP_OBJ       := $(SRC:%=$(APP_OBJ_DIR)/%.o)
+APP_EXE       := $(APP_OBJ_DIR)/$(APP_NAME)
+APP_ZIP       := build/$(APP_NAME)-$(APP_VERSION)-macos.zip
+
+$(APP_OBJ_DIR)/src/em_data_root.c.o: $(ASSET_REQUIRED_INC)
+$(APP_OBJ_DIR)/%.c.o: %.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(APP_CFLAGS) -MMD -MP -c $< -o $@
+$(APP_OBJ_DIR)/%.m.o: %.m Makefile
+	@mkdir -p $(@D)
+	$(CC) $(APP_CFLAGS) -MMD -MP -c $< -o $@
+-include $(wildcard $(APP_OBJ:.o=.d))
+$(APP_EXE): $(APP_OBJ)
+	$(CC) $(APP_CFLAGS) $(APP_OBJ) $(LDFLAGS) -o $@
+
+.PHONY: app app-zip test-app
+app: $(APP_EXE) tools/macos/Info.plist.in
+	@rm -rf $(APP)
+	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
+	cp $(APP_EXE) $(APP)/Contents/MacOS/$(APP_NAME)
+	sed -e 's/@BUNDLE_ID@/$(APP_BUNDLE_ID)/' -e 's/@VERSION@/$(APP_VERSION)/' -e 's/@BUILD@/$(APP_BUILD)/' \
+	    -e 's/@COMMIT@/$(APP_COMMIT)/' -e 's/@MIN_MACOS@/$(APP_MIN_MACOS)/' tools/macos/Info.plist.in \
+	    > $(APP)/Contents/Info.plist
+	plutil -lint $(APP)/Contents/Info.plist
+	printf 'APPL????' > $(APP)/Contents/PkgInfo
+	codesign --force --sign $(APP_SIGN) $(if $(filter-out -,$(APP_SIGN)),--options runtime --timestamp,) $(APP)
+	codesign --verify --strict $(APP)
+	@echo "app: $(APP) ($(APP_ARCH_TAG), macOS $(APP_MIN_MACOS)+, builder: $(ASSETBUILD_SRC))"
+
+# The release zip. Refused while the first-launch setup links the stub
+# builder (it needs this checkout and Python: a player's machine has
+# neither) unless APP_ALLOW_STUB=1 (CI's test artifact).
+app-zip: app
+ifneq ($(ASSETBUILD_DEFS),)
+ifneq ($(APP_ALLOW_STUB),1)
+	@echo "app-zip: the setup still links the stub builder ($(ASSETBUILD_SRC)); a player cannot make the game data with it. Build with ASSETBUILD=native, the default (or APP_ALLOW_STUB=1 for a test build)." >&2; exit 1
+endif
+endif
+	@rm -f $(APP_ZIP)
+	ditto -c -k --sequesterRsrc --keepParent $(APP) $(APP_ZIP)
+	@echo "app-zip: $(APP_ZIP)"
+
+# Headless checks of the bundle: it detects itself, its data folder goes to
+# the (scratch) home's Application Support, the setup's checks and a whole native
+# setup (the stub's dry run in an ASSETBUILD=stub build) install the data there,
+# and the New Game control test passes from it. Never opens a window.
+# tools/test_macos_app.py.
+test-app: app
+	python3 tools/test_macos_app.py --app $(APP)
+endif
 
 # >>> [PATTERN, platform-specific] iOS static library (pattern 8).
 # ---------------------------------------------------------------- iOS
@@ -319,7 +444,7 @@ IOS_MIN    := 17.0
 IOS_DIR    := build/ios/$(IOS_SDK)
 IOS_TRIPLE := arm64-apple-ios$(IOS_MIN)$(if $(filter iphonesimulator,$(IOS_SDK)),-simulator,)
 IOS_CC     := xcrun --sdk $(IOS_SDK) clang -target $(IOS_TRIPLE)
-IOS_SRC    := $(COMMON) \
+IOS_SRC    := $(COMMON) src/em_app_console.c \
               src/platform/ios/em_platform_ios.m \
               src/platform/mac/em_gamepad_mac.m src/platform/mac/em_movie_mac.m \
               src/gfx/metal/em_gfx_metal.m \
@@ -335,6 +460,7 @@ $(IOS_LIB): $(IOS_OBJ)
 	xcrun --sdk $(IOS_SDK) libtool -static -o $@ $(IOS_OBJ)
 
 $(IOS_DIR)/obj/src/main.c.o: IOS_DEFS := -Dmain=em_port_main
+$(IOS_DIR)/obj/src/em_data_root.c.o: $(ASSET_REQUIRED_INC)
 
 $(IOS_DIR)/obj/%.o: %
 	@mkdir -p $(@D)
@@ -351,6 +477,26 @@ test-input: tests/input_test.c src/em_input.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) tests/input_test.c src/em_input.c -o build/input_test
 	./build/input_test
+
+# The first-launch disc check (em_disc_check.c): synthetic images and the
+# SHA-1 vectors; the decomp's disc image too when it is there.
+.PHONY: test-disc-check
+test-disc-check: tests/disc_check_test.c src/em_disc_check.c src/em_disc_check.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/disc_check_test.c src/em_disc_check.c -o build/disc_check_test
+	./build/disc_check_test
+
+# The macOS window layer's input with a hidden window and synthesized key
+# events (keys by position, the modifiers, the shell's quit, Escape).
+ifeq ($(UNAME),Darwin)
+.PHONY: test-mac-platform
+test-mac-platform: tests/mac_platform_test.m src/platform/mac/em_platform_mac.m src/em_data_root.c \
+                   $(ASSET_REQUIRED_INC)
+	@mkdir -p build
+	$(CC) $(CFLAGS) tests/mac_platform_test.m src/platform/mac/em_platform_mac.m src/em_data_root.c \
+	    -framework Cocoa -framework QuartzCore -o build/mac_platform_test
+	./build/mac_platform_test
+endif
 
 # OS-free task table checks: registration, promotion, dispatch ordering,
 # current-task replacement, and the original's preserved trailing bytes.
@@ -371,6 +517,26 @@ test-fade: tests/fade_test.c src/game/em_fade.c src/game/em_fade.h \
 
 clean:
 	rm -rf build
+
+# Native asset builder (docs/NATIVE_ASSETS.md): the game's files from the player's disc image with
+# no Python. `make em-assets` builds build/em_assets; `make assets DISC=/path/to/game.iso` runs it
+# into assets/ (ELF=... gives a pinned boot ELF for a disc image whose SCUS_971.12 was rebuilt).
+NATIVE_ASSETS_HDR := $(wildcard src/assetbuild/*.h src/assetbuild/steps/*.h src/assetbuild/ee/*.h)
+build/em_assets: $(NATIVE_ASSETS_LIB) src/assetbuild/em_assets_cli.c $(NATIVE_ASSETS_HDR)
+	@mkdir -p build
+	$(CC) -O2 -ffp-contract=off -Wall -Wextra -Isrc/assetbuild $(NATIVE_ASSETS_LIB) src/assetbuild/em_assets_cli.c \
+	    -o $@ -lm
+
+.PHONY: em-assets assets
+em-assets: build/em_assets
+assets: build/em_assets
+	build/em_assets --disc "$(DISC)" --out assets $(if $(ELF),--elf "$(ELF)")
+
+# Fails when a Python exporter the recipe runs changed after its native step was last proven
+# (tools/assetbuild/exporter_pins.json; docs/NATIVE_ASSETS.md "Proof"). Under a second.
+.PHONY: test-asset-parity
+test-asset-parity:
+	python3 tools/assetbuild/check_exporter_pins.py
 
 .PHONY: test-startup test-movie-export test-startup-audio test-movie-field
 
@@ -1025,6 +1191,20 @@ test-message-capture: $(BIN)
 test-replay-audio:
 	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/replay_audio_test.c -o build/replay_audio_test && ./build/replay_audio_test
 
+# 00203350's sound prologue 001F9B20 and epilogue 001F9BF0 (docs/SOUND_SECOND_HALF.md 5
+# item 10): the original instructions against em_stream_lanes_original, and the g75 movie's
+# fork capture (about 1 s).
+.PHONY: test-movie-sound-reference
+test-movie-sound-reference:
+	python3 tools/test_movie_sound_reference.py
+
+# The RPC 0x64 exchanges around a movie (docs/SOUND_SECOND_HALF.md 5 item 11): the live
+# em_frame.c with the frame stubs against the rule the original's movie-end captures show
+# (the epilogue after the next loop top; about 1 s).
+.PHONY: test-movie-exchange-order
+test-movie-exchange-order:
+	python3 tools/test_movie_exchange_order.py
+
 .PHONY: test-stream-lanes
 test-stream-lanes:
 	mkdir -p build && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/stream_lanes_test.c src/game/em_stream_lanes_original.c -o build/stream_lanes_test && ./build/stream_lanes_test
@@ -1219,7 +1399,7 @@ test-vu-page-host-differential:
 # The Metal pixel path of em_gfx_gs_opaque over a captured static run
 # against the GS pixel model (the original microcode's triangles).
 .PHONY: test-static-world-gpu
-test-static-world-gpu:
+test-static-world-gpu: $(ASSET_REQUIRED_INC)
 	python3 tools/test_static_world_gpu.py
 
 .PHONY: test-render-context-live-reference
@@ -1237,6 +1417,15 @@ test-status-ui-leftovers-reference:
 .PHONY: test-startup-load-gaps-reference
 test-startup-load-gaps-reference:
 	python3 tools/test_startup_load_gaps_reference.py
+
+# The boot's screens (docs/FINISH_LINE.md section 8.1): the original boot task
+# 001AB7E0 from step 1 (001AB9D0, 001ABC60, 001ABE10) frame by frame against
+# em_startup's boot flow: calls, the screen drawn, the countdowns; the task
+# table reset 001AB650; the boot reset 001AB430's stores (and the fork's boot
+# RAM, decomp build/fork_refs/boot_card/snap).
+.PHONY: test-boot-screens-reference
+test-boot-screens-reference:
+	python3 tools/test_boot_screens_reference.py
 
 # The GLUE rows (docs/GLUE_ORIGINAL.md): the original 001FC280 against
 # em_glue_001FC280 (0015CF90 and 001B1190 are test-census-unverified-reference's).
@@ -1417,6 +1606,15 @@ test-fb2-pixels-area01: $(BIN)
 test-gs-raster-reference:
 	python3 tools/test_gs_raster_reference.py
 
+# The model's in-game residue (docs/GS_EXACT.md 7 "The in-game replay"): the
+# original's GS stream of each kept dump (decomp build/gspics, software
+# renderer) through the model in one GIF call and one flush, against the fork's
+# finished field; the pixels off and their last writers, pinned. Default: three
+# dumps; EM_TEST_FULL=1: every pinned dump. Missing dumps are skipped.
+.PHONY: test-gs-replay-residue
+test-gs-replay-residue:
+	python3 tools/gs_replay_residue.py
+
 # The Original profile's GS memory (GS_EXACT.md section 9): the library image
 # and the area load's uploads through the C model against the disc model.
 .PHONY: test-gs-memory-reference
@@ -1480,6 +1678,29 @@ test-gs-world:
 	mkdir -p build/gs_world_test && $(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=thread -Isrc \
 	    tests/gs_world_test.c src/gs/em_gs_world.c src/gs/em_gs_raster.c src/gs/em_gs_frame.c -lm \
 	    -o build/gs_world_test/gs_world_test && TSAN_OPTIONS=halt_on_error=1 ./build/gs_world_test/gs_world_test
+
+# The CPU GS model's four-pixel blocks (em_gs_raster.c section 9c,
+# PERFORMANCE.md L1 / P25): a random sweep drawn by the scalar loops, by the
+# blocks and by the blocks under EM_GS_SPEC_CHECK must leave the same memory
+# and counters, with the layer's native forms and with its generic forms
+# (EM_TEST_FULL=1: 600 batches each).
+GS_SIMD_TEST_CC = $(CC) -std=c11 -O2 -g -Wall -Wextra -Werror -Wpedantic -ffp-contract=off \
+	    -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc tests/gs_simd_test.c src/gs/em_gs_raster.c -lm
+.PHONY: test-gs-simd
+test-gs-simd:
+	mkdir -p build/gs_simd_test && $(GS_SIMD_TEST_CC) -o build/gs_simd_test/gs_simd_test && \
+	    $(GS_SIMD_TEST_CC) -DEM_GS_SIMD_GENERIC -o build/gs_simd_test/gs_simd_test_generic && \
+	    ./build/gs_simd_test/gs_simd_test && ./build/gs_simd_test/gs_simd_test_generic
+
+# The frames dumped on this machine (EM_GS_STREAM_DIR; build/gpugs/streams, none: skipped) replayed through the
+# CPU model three ways (the generic path, the loops a pixel at a time, the loops' blocks): each must leave the
+# memory the live frame left. Prints ms a frame and ns a pixel for each form (PERFORMANCE.md P25).
+.PHONY: gs-cpu-replay test-gs-cpu-replay
+gs-cpu-replay:
+	@mkdir -p build/gs_cpu_replay && $(CC) -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -Isrc \
+	    tests/gs_cpu_replay.c src/gs/gpu/em_gs_gpu_pack.c -lm -o build/gs_cpu_replay/gs_cpu_replay
+test-gs-cpu-replay: gs-cpu-replay
+	@python3 tools/test_gs_cpu_replay.py
 
 # The CPU GS model's separable address tables (em_gs_raster.c section 1b,
 # PERFORMANCE.md M1): the table sums the drawing path uses against
@@ -1730,11 +1951,19 @@ test-load-reference:
 # The memory-card screen past the slot choice (docs/SAVE_GAME.md section 6):
 # em_card_original against the original instructions over the opt_07 and
 # dmg_05 recordings' RAM, single calls and whole card screens (loads, saves,
-# the error screens), every reachable branch outcome (about 20 s; EM_TEST_FULL=1 the
+# the error screens), the boot's card check 0022A460 frame by frame (section
+# 6.9), every reachable branch outcome (about 20 s; EM_TEST_FULL=1 the
 # exhaustive sweep, about 19 min).
 .PHONY: test-card-screen-reference
 test-card-screen-reference:
 	python3 tools/test_card_screen_reference.py
+
+# The boot's card check on its no-card and cards-full screens in the live
+# port (both cards out; empty cards on a nearly full host volume): drawn,
+# captured, Cross on the first choice ends the check (docs/SAVE_GAME.md 6.9).
+.PHONY: test-card-check-screens
+test-card-check-screens: $(BIN)
+	python3 tools/test_card_check_screens.py
 
 # The options binding (em_options_live) on the card screen past the slot
 # choice against the original code, both over the host memory card
@@ -2692,6 +2921,12 @@ test-level-shadow-receivers-reference:
 test-area03-assets-reference:
 	python3 tools/test_area03_assets_reference.py
 
+# The shared texture store gives every catalog's version-1 bytes (docs/PERFORMANCE.md P36);
+# --old DIR compares with a tree from before the store.
+.PHONY: test-texture-store
+test-texture-store:
+	python3 tools/test_texture_store.py
+
 .PHONY: test-level-world-textures-reference
 test-level-world-textures-reference:
 	python3 tools/test_level_texture_page_reference.py
@@ -2713,6 +2948,17 @@ test-spu2-output:
 	python3 tools/test_spu2_effects_export.py
 	python3 tools/test_spu2_output_compare_unit.py
 
+# The reverb model against the original's effect memory (fork capture; docs/SPU2_OUTPUT.md "Step 3").
+.PHONY: test-spu2-reverb-memory
+test-spu2-reverb-memory:
+	$(QUIET) python3 tools/test_spu2_reverb_memory_reference.py
+
+# The SPU2 voice path against the original's mixed output over an isolated voice
+# (docs/SPU2_OUTPUT.md "Voice path"; needs decomp build/fork_refs/spu2_voice/title_cursor).
+.PHONY: test-spu2-voice
+test-spu2-voice:
+	$(QUIET) python3 tools/test_spu2_voice_reference.py
+
 test-spu2-output-compare:
 	@test -n "$(SPU2_COMPARE_MANIFEST)" || { echo "set SPU2_COMPARE_MANIFEST to a private capture manifest"; exit 2; }
 	python3 tools/test_spu2_output_compare.py --manifest "$(SPU2_COMPARE_MANIFEST)" --report build/spu2-output/compare-report.json
@@ -2730,24 +2976,19 @@ test-level5-shared-audio-reference:
 test-level15-shared-services-reference:
 	python3 tools/test_level15_shared_services_reference.py
 
-.PHONY: test-level14-shared-player-reference test-level14-player-frame-reference test-level14-player-frame-strict
+.PHONY: test-level14-shared-player-reference test-level14-player-frame-reference
 test-level14-shared-player-reference:
 	python3 tools/test_level14_shared_player_reference.py --suite closure
 	python3 tools/test_level14_shared_player_reference.py --suite ladder
 	python3 tools/test_level14_shared_player_reference.py --suite major2
 	python3 tools/test_level14_shared_player_reference.py --suite heal
 
-# Expected-failure check: passes only while the strict 0015BCF0 oracle rejects
-# the unfixed production owner with exactly the pinned failure signature
-# (per-signature case counts plus a per-case digest over all 1,384 cases); any
-# new owner regression, partial fix or full match fails it. It then runs two
-# sensitivity controls (an injected owner regression must be rejected; the
-# private proposal, when present, must be rejected as matching). The strict
-# oracle itself (exits nonzero until main applies the proposal) is opt-in and
-# in no aggregate.
+# The strict 0015BCF0 oracle: the complete original wrapper against the live
+# owner's frame (call order, boundary arguments, every actor byte at each
+# boundary and at return, the hip/Euler/busy publication), all 1,384 cases.
+# The expected-failure wrapper that pinned the old owner's failure signature
+# was retired when the owner matched (docs/LEVEL_ORACLE_AUDIT.md, FINISH_LINE 81).
 test-level14-player-frame-reference:
-	python3 tools/test_level14_player_frame_expected_failure.py
-test-level14-player-frame-strict:
 	python3 tools/test_level14_player_frame_reference.py
 
 # Explicit offline comparison tooling checks; no device/emulator is started.
@@ -2784,3 +3025,57 @@ gs-gpu-replay: build/gs_gpu_replay $(GS_GPU_DIR)/em_gs_gpu.metallib
 test-gs-gpu: gs-gpu-replay
 	@python3 tools/test_gs_gpu.py
 
+
+# The stream voices' Gaussian walk against the fork-proven voice model (docs/SPU2_OUTPUT.md
+# "The live voice path"); the model's window one sample earlier must be caught.
+.PHONY: test-spu2-stream-voice
+test-spu2-stream-voice:
+	@mkdir -p build
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc tests/spu2_stream_voice_test.c src/game/em_stream_lanes_original.c src/game/em_sfx_bank.c src/game/em_spu2_voice.c src/game/em_spu2_dsp.c -o build/spu2_stream_voice_test
+	./build/spu2_stream_voice_test
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -ffp-contract=off -Isrc -DEM_SPU2_MUTATE_WINDOW tests/spu2_stream_voice_test.c src/game/em_stream_lanes_original.c src/game/em_sfx_bank.c src/game/em_spu2_voice.c src/game/em_spu2_dsp.c -o build/spu2_stream_voice_mutant
+	./build/spu2_stream_voice_mutant
+
+# The effect input downsampler against the original's effect memory (docs/SPU2_OUTPUT.md
+# "Step 3: the input path"): every bounded step of seven tick intervals; the floored sum must fail.
+.PHONY: test-spu2-effect-input
+test-spu2-effect-input:
+	$(QUIET) python3 tools/spu2_effect_input.py
+
+# The effect's whole loop against the original (docs/SPU2_OUTPUT.md "Step 3: the output path"):
+# its memory at 23 reads and the mixed output (dry + return) over 18,420 samples, both sides.
+.PHONY: test-spu2-effect-output
+test-spu2-effect-output:
+	$(QUIET) python3 tools/test_spu2_effect_output_reference.py
+
+# The two-core stage over AREA18 gameplay against the original (docs/SPU2_OUTPUT.md "Step 4"):
+# AREA18 and AREA11: both cores' effect memory at every read, the output on every sample, EVOL
+# from its write's sample.
+.PHONY: test-spu2-core-gameplay
+test-spu2-core-gameplay:
+	$(QUIET) python3 tools/test_spu2_core_gameplay_reference.py
+
+# The stream backend's voices against the original's core 0 voice sum over AREA18
+# (docs/SPU2_OUTPUT.md "Core 0's stream voices"): 103,306 samples, the stream's DMAs rebuilt.
+.PHONY: test-spu2-stream-voices
+test-spu2-stream-voices:
+	$(QUIET) python3 tools/test_spu2_stream_voices_reference.py
+
+# The movie's sound through the stage's sound data input against the original's output over a
+# cold boot's E900 movie (docs/SPU2_OUTPUT.md "The startup and movie routing"): 8,848,866 samples.
+.PHONY: test-spu2-movie-route
+test-spu2-movie-route:
+	$(QUIET) python3 tools/test_spu2_movie_route_reference.py
+
+# The movie's sound path (the IOP driver's PCM input commands, its channel-1 callback and record
+# mixer, the Auto DMA, the EE feed 002065D0) against the original's core 1 input over the same boot,
+# and the eight kept movie ends' offsets at the stop (docs/IOP_STREAM.md "The PCM input path").
+.PHONY: test-iop-pcm-input
+test-iop-pcm-input:
+	$(QUIET) python3 tools/test_iop_pcm_input_reference.py
+
+# The port's SFX voices against the original's core 1 voice sums and ENVX over AREA11
+# (docs/SPU2_OUTPUT.md "The envelope steps first"): 199,402 samples, 24,528 ENVX reads.
+.PHONY: test-spu2-sfx-voices
+test-spu2-sfx-voices:
+	$(QUIET) python3 tools/test_spu2_sfx_voices_reference.py

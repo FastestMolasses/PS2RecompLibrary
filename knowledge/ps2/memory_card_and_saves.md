@@ -462,6 +462,19 @@ one byte); record the equivalent mutants that survive and why.
 - **Format on the host card faults** by design. If your game formats as part of a normal
   first save on real hardware you need a recording of a successful Format first.
 
+## 11b. Host-failure and quit behaviour (2026-12)
+
+- A host disk or permission failure should run the GAME'S OWN failure path, not a fail-stop; a
+  card taken out answers as an empty slot; free space reports the host volume's when smaller.
+- A host quit must wait (capped) for the card to be quiet; track card changes with a counter.
+- A re-inserted card answers -1 on its first GetInfo: a harness that skips the game's own card
+  check must issue that GetInfo itself. Measure a game's no-card answers with the fork's card
+  re-seat.
+- A save-card start misses what a save does not carry (hazard phase counters in RAM, creatures,
+  drain timers): compare against the ORIGINAL loading the same card, not against the recording.
+- Original SDK card code run from the ELF alone needs a boot RAM snapshot; a boot card check's
+  no-card and cards-full screens are translated like any other screen.
+
 ## 12. Overturned or corrected claims
 
 - "The card answered type 3 on some calls and 2 on others" -> the screen polls the two
@@ -505,3 +518,4 @@ one byte); record the equivalent mutants that survive and why.
   re-seat")
 - project memory: `area-start-switch.md`, `human-play-recording.md`,
   `keep-all-recordings.md`, `sony-manuals-allowed.md` (it replaced `no-leaked-docs.md`)
+- Decomp inbox 2026-12-07 `macos-complete-4/5`, `fin-caps3`, `beats`.

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_frame.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_frame.h @ 61ae64aa
  * Status: reference
  * Adapt:  The frame loop's contract for one game: its lettered main-loop steps as installable hooks (each
  *         named by the original call site and callee), the field/buffer-index bytes, the blocking-movie
@@ -75,6 +75,12 @@ int em_frame_step(void);
 
 /* Ask the loop to stop after the current frame completes. */
 void em_frame_request_quit(void);
+/* A quit the host asked for (the window's close, the app's Quit, Escape in
+ * a checkout) takes effect at the next step unless `gate` answers nonzero
+ * ("not now": main.c's memory card check, so that a save in progress
+ * finishes first); a gate that keeps answering nonzero is overruled after
+ * about 10 s. Faults quit at once regardless. NULL: no gate (the default). */
+void em_frame_set_quit_gate(int (*gate)(void *context), void *context);
 
 /* Host pacing only: 1 runs the frames without the NTSC wait (as
  * EM_UNCAPPED=1 does), 0 paces them again from now. EM_START_AT's boot
@@ -114,6 +120,11 @@ uint16_t em_frame_d810E6A(void);
  * this frame's step C and before any original code reads the words; no
  * other module writes them. */
 void em_frame_scene_input(EmSceneState *scene);
+
+/* Test-only input injection (the attract run's EM_ATTRACT_EXIT_AT): ORs `bits`
+ * into the scene's held word for the current tick. It lives here with the other
+ * writers of the pad words; it is not an original write. */
+void em_frame_scene_input_hold(EmSceneState *scene, uint32_t bits);
 
 /* Loop environment accessors for game code (the engine reaches its
  * equivalents through globals). */
@@ -322,7 +333,9 @@ void em_frame_loop_top(uint16_t *d810E80, uint16_t *d810E88, uint64_t *vblanks);
 void em_frame_flip_field(void);
 
 /* The sound service: `field` runs at the top of every em_frame_step (one
- * NTSC field: the vblank handler's D_00810E90 and the IOP's field work),
+ * NTSC field: the vblank handler's D_00810E90 and the IOP's field work;
+ * around a movie: once more in the arming step, after the movie's start,
+ * and not in the step after the movie: SOUND_SECOND_HALF.md 5 item 11),
  * `step_h` at main-loop step H (0x1AAF64, 001FB100's lane service 001F9CF0),
  * after the transition (G) and before step I, skipped while D_00821058 == 1
  * (em_frame_movie_active). The game installs em_stream_live's; -1 is a
@@ -331,6 +344,11 @@ typedef struct {
     int (*field)(void *context);
     int (*step_h)(void *context);
     void *context;
+    /* Optional: the step after a movie runs no field (the arming step ran
+     * the first 001009C8 wait's exchange after the movie's prologue; every
+     * movie step's field is its own vblank's), so its loop-top sound sample
+     * is taken by this instead (em_stream_live_top_sample). */
+    int (*top)(void *context);
 } EmFrameSoundService;
 void em_frame_set_sound_service(const EmFrameSoundService *service);
 

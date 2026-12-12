@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gfx/metal/em_gfx_metal.m @ 8817249c
+ * Origin: extermination-port/src/gfx/metal/em_gfx_metal.m @ 61ae64aa
  * Status: reference
  * Adapt:  The only complete backend (macOS + iOS). Reusable as is: device/layer setup,
  *         offscreen frame target + present_commit (take a drawable only at commit), headless
@@ -4866,6 +4866,29 @@ int em_gfx_gs_gif_frame(EmGfx *g, const void *gif, size_t bytes, uint64_t displa
     if (gsw_slot(g) < 0) return -1;
     if (em_gs_world_gif_frame(g->gsw, gif, bytes, display_frame, display_scissor) < 0) return gsw_check(g);
     g->gswShow = true;
+    return 0;
+}
+
+/* em_gfx_gs_memory_gif: a frame without a picture of its own, its list's
+ * GIF data on the model's memory alone (em_gs_world_gif_memory). */
+static bool frame_drew_picture(const EmGfx *g);
+int em_gfx_gs_memory_wanted(EmGfx *g)
+{
+    return g && g->gswOn && g->gsw && !frame_drew_picture(g);
+}
+
+int em_gfx_gs_memory_gif(EmGfx *g, const void *gif, size_t bytes)
+{
+    if (!em_gfx_gs_memory_wanted(g)) return 1;
+    gsw_complete(g);
+    if (g->gswWhy[0]) return -1;
+    /* a frame that shows its buffer's kept field again (em_gfx_gs_head):
+     * that buffer's colour stays the kept field's */
+    const struct EmGfxScanBuf *b = g->scanShow ? &g->scanBuf[g->scanShow - 1] : NULL;
+    const int keep = b && b->field;
+    if (em_gs_world_gif_memory(g->gsw, gif, bytes, keep ? b->fbp : 0u,
+                               keep ? (uint32_t)(b->frame >> 16) & 0x3Fu : 0u, keep ? b->rows : 0u) < 0)
+        return gsw_check(g);
     return 0;
 }
 

@@ -192,6 +192,29 @@ Metal backend (`gfx/metal/em_gfx_metal.m`):
 Frameworks linked: Cocoa, GameController, Metal, QuartzCore, AudioToolbox,
 AVFoundation, CoreMedia, CoreVideo.
 
+### 7b. The macOS app as a product (2026-12; port `docs/MACOS_APP.md`)
+
+Generic pieces are in `runtime/platform/em_data_root.c`, `runtime/platform/mac/em_platform_mac.m`,
+`em_mac_shell.h`, `em_app_mac.m` (reference) and `tools/macos/`. Status: built and exercised on
+macOS (Apple silicon) only; an x86_64 slice runs under Rosetta, which is a free fidelity check.
+
+- **Per-user data root** (bundle -> Application Support, env override, else the checkout), a
+  required-file list and a format stamp; build into a temp folder and swap by rename. Disc check:
+  ISO9660 -> `SYSTEM.CNF` -> pinned boot ELF hash, with a distinct message per wrong case.
+- **Rebuild its own data** by finishing the game's normal quit and re-exec'ing itself with a
+  one-shot env flag cleared on read (works headless). A flock lock opened with `O_CLOEXEC` is
+  released across the `execv` and retaken cleanly (one copy per data folder survives a restart).
+- **Input:** map letters/digits by physical key code, not characters (AZERTY/QWERTZ/Dvorak break
+  WASD otherwise); on focus loss release every held key and read the pad as neutral (GCController
+  stops in the background, key-ups go to other windows).
+- **Command key:** keep only Cmd-Q (confirmed); no Command key for Hide/Minimize when the game
+  uses Command as a key. **Every quit path** (Dock, logout, Cmd-Q) waits (capped, ~10 s) on
+  memory-card writes or a half save results.
+- **Testing:** APFS `clonefile` makes multi-GB test installs nearly free; an offscreen NSView
+  snapshot needs a forced NSAppearance or text renders invisible. Display kept awake while
+  playing, remembered full-screen choice. Signing/notarization (`tools/macos/sign_and_notarize.py`,
+  credentials from the environment only) is untested without a developer account.
+
 ## 8. iOS (iPhone, controller only)
 
 The game code, input model, Metal renderer, pad backend and movie decoder are the
@@ -447,3 +470,4 @@ No build-system dependency beyond `make` and the platform compiler.
 - `extermination-port/tools/ios/build.sh`, `tools/platforms/Containerfile`,
   `tools/worktree_link.py` (header comments)
 - decomp `CLAUDE.md` (environment, test and window rules)
+- Decomp inbox 2026-12-07 `macos-app`, `macos-complete-2/3`; port `docs/MACOS_APP.md`.

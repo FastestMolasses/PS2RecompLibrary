@@ -299,10 +299,72 @@ Rules and findings:
 - **[Meas] A busy machine distorts everything.** The same run had 0-23 ticks over the
   period on a quiet machine and 78-740 on a busy one. Record load with every run;
   prefer main-thread CPU time to wall time on a shared machine.
-- **Energy was never measured directly** in the source project (it needs privileged
-  tools); CPU time over all threads at paced speed was the stand-in. The protocol is
-  in [gs_on_gpu.md](gs_on_gpu.md) section 9. **unverified** on any device other than
-  the development machine; a phone build was measured only by a 3-worker proxy.
+- **Energy** was first only CPU time over all threads at paced speed; since round 2
+  (section 7b) a proxy without sudo exists. The protocol is in
+  [gs_on_gpu.md](gs_on_gpu.md) section 9. **unverified** on any device other than the
+  development machine; a phone build was measured only by a 3-worker proxy.
+
+---
+
+## 7b. Round 2 on a finished port (2026-12; M1 Pro; numbers under load, A/B interleaved)
+
+Lessons from a second performance round after every feature was done. Evidence: port
+`docs/PERFORMANCE.md` section 8 and Progress P20-P39.
+
+1. **Re-baseline after feature work, before optimizing anything.** The largest cost was a
+   regression, not a hot loop: a late feature (subtitle glyph uploads in the GS stream) made
+   29 % of all frames wait for the workers and run their last packets on the game thread.
+   Handing that tail to the worker that ends the frame took those frames from 14.9 to 9.0 ms
+   and missed 60 Hz periods from 164-255 per scene to 0. Split per-frame timings by a feature
+   flag (text on screen or not): scene means hide it.
+2. **Check what a "flush because memory may have changed" actually depends on.** A flushed
+   table depended on two monotone flag tables, not on memory; keeping it was provably exact
+   (-1.2 ms of game thread per frame). Prove such a claim with a build flag that recomputes on
+   every hit and aborts on a difference (16.9 M hits equal).
+3. **Sample the longest tick, not only the mean.** One area-load tick took 1.6 s: 1.35 s was a
+   loader doing one fread per 2-byte sample (37.8 M calls) plus an O(n^2) duplicate check over
+   34,500 entries. Parse from a mapping with a hash table: 20 ms. Removing the freads alone
+   left 700 ms: measure after each step.
+4. **mmap big read-only packs** instead of malloc+fread (resident size at first frame 574 ->
+   98 MiB, launch 182 -> 131 ms, same bytes); keep a heap fallback for hosts without mmap
+   (library `runtime/` `em_file_map`-style mapper; generic, not copied yet).
+5. **Energy without sudo on macOS:** `proc_pid_rusage` `ri_energy_nj` plus IOReport GPU energy
+   sampled at 10 Hz in a paced headless run is a usable proxy; say it is a proxy. Worker count
+   barely moved energy per frame (6 workers 84.5 mJ, 2 workers 80.2 mJ, both holding 59.94 Hz):
+   "fewest workers that hold the period" is a ~5 % lever; the rasterizer's total work is two
+   thirds of it.
+6. **One software-GS worker on the caller's thread is the worst shape.** Giving the single
+   worker its own thread (frame drawn beside the game thread) took 24.8 -> 18.2 ms per tick with
+   identical picture hashes; 2 workers held 60 Hz where 1 could not. A "cores minus three"
+   default starves 4-core hosts. Write the worker count as a pure function of (performance,
+   efficiency, online) cores so a test pins every host class: the default became the fewest
+   workers that hold the period with margin (3 on >= 4 performance cores; a single worker gets
+   its own thread wherever a second core exists; per-pixel cost rises with the worker count,
+   and ticks were already set by the game thread).
+7. **Exact SIMD, byte for byte** (approved by the owner once the picture stays exact; see
+   [../ps2/gs_exact.md](../ps2/gs_exact.md) section "Exact SIMD span loops"): 1.6x on the span
+   loops, workers' CPU -30 %, energy per tick -18 %.
+8. **A GPU model that wins in replay can lose live** (4.6 ms CPU per frame in replay, 23 ms per
+   tick live, equal energy) until the frame is pipelined and packing is parallel: measure the
+   live path, not the kernel ([gs_on_gpu.md](gs_on_gpu.md) section 11).
+9. **Memory-mapped sound registry / pack load from memory**: a registry parsed whole from memory
+   with a hash duplicate check cut a 74 MiB load from ~1.4 s; a sound registry can be built from
+   memory without a second file read.
+10. **Asset size (texture-level dedup).** Per-variant texture packs (area x costume) are mostly
+    the same textures: deduplicate at the texture (content) level, not by 4 KiB blocks
+    (1,528 MiB of catalogs held 94 MiB of distinct textures but 794 MiB of distinct blocks,
+    because no texture starts on a block boundary). Do it as ONE last build step that rewrites
+    every pack as a small index (the old entry verbatim plus the texels' offset in a shared
+    store, the old file size, the store's relative path and an 8-byte store id), not by
+    changing every exporter: earlier steps, proofs and pins stay untouched, the step reads
+    either version (re-runnable), and keeping every old byte makes the exactness proof a
+    byte-for-byte rebuild of each old file. Map the store once per run and check the id at each
+    index load (catalog load 0.9 -> 0.27 ms warm).
+11. **Before removing an "unread" output, check readers with an `open()` interposer on a RENDERED
+    run**: headless no-render runs skip whole classes of reads (every world texture catalog), so a
+    no-render `open()` log under-reports (see [../assets/disc_only_assets.md](../assets/disc_only_assets.md)).
+12. **Process.** A shell batch that waits with `pgrep -f other.sh` matches its own launcher's
+    command line and never starts: wait on a PID, or chain batches in one script.
 
 ---
 
@@ -310,8 +372,8 @@ Rules and findings:
 
 | Item | Decision | Why |
 |---|---|---|
-| SIMD in the exact rasterizer loops | declined by the owner | not needed on the development machine after scalar work; weeks of work, medium-high risk; ask before reopening |
-| Exact GS on the GPU | approved as an experiment/demo; must stay pixel-identical | cuts CPU time 5-7x per frame in the demo, wall time worse than six workers, energy unmeasured ([gs_on_gpu.md](gs_on_gpu.md)) |
+| SIMD in the exact rasterizer loops | declined at first; **approved 2026-12-10 if the picture stays byte-exact** and done (section 7b item 7) | first round: weeks of work, medium-high risk; second round: generic vectors + a proof kit made it cheap |
+| Exact GS on the GPU | approved; must stay pixel-identical; live path measured 2026-12 (about 30 % less energy than six CPU workers) | demo: 5-7x less CPU per frame, wall time worse than six workers; live: see [gs_on_gpu.md](gs_on_gpu.md) section 11 |
 | Skipping or cheapening an original effect pass | Enhanced/GPU renderer only | changes the picture |
 | Decoupling drawing from the tick, frame skipping | Enhanced only | the original never shows a skipped frame |
 | Lower or dynamic internal resolution | Enhanced only | changes the picture |
@@ -341,5 +403,6 @@ Rules and findings:
 - Port `docs/PERFORMANCE.md` (sections 1, 3-7, Progress P1-P5, P8-P10, P16, P18, P19,
   the review appendix), `Makefile` (CFLAGS comment, `INC=1` rules),
   `src/game/em_frame.c` (pacing, timing probe), `src/game/em_fast.h`, `CLAUDE.md`.
+- Port `docs/PERFORMANCE.md` section 8 and Progress P20-P39 (round 2), decomp inbox lines 2026-12-10 `perf-plan`, `perf-assetsize`, `perf-gpulive`, `perf-cpugs`.
 - Decomp `docs/PIPELINE_PERF.md` (sections 1-9).
 - Project memory `performance-energy-principle`, `finish-line-goal`.

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gs/gpu/em_gs_gpu_pack.h @ aaa50ba1
+ * Origin: extermination-port/src/gs/gpu/em_gs_gpu_pack.h @ 61ae64aa
  * Status: generic
  * Adapt:  Packer API: a parsed frame (EmGsList) to kernel records, with the per-reason CPU
  *         fallback counts.
@@ -28,15 +28,23 @@ enum { EM_GS_GPU_WHY_KIND, EM_GS_GPU_WHY_FRAME, EM_GS_GPU_WHY_Z, EM_GS_GPU_WHY_T
 
 typedef struct {
     uint32_t *src;                     /* each packed primitive's index in the list */
-    GPrim *prims; GState *states; GRow *rows; int64_t *tab; uint32_t *clut, *tile_off, *tile_list;
+    GPrim *prims; GState *states; GRow *rows; int64_t *tab; uint32_t *clut, *tile_off, *tile_list, *stq;
     EmGsGpuStep *steps;
-    uint32_t nprims, nstates, nrows, ntab, nclut, ntile_off, ntile_list, nsteps;
-    uint32_t cprims, cstates, crows, ctab, cclut, ctile_off, ctile_list, csteps;
+    uint32_t nprims, nstates, nrows, ntab, nclut, ntile_off, ntile_list, nsteps, nstq;
+    uint32_t cprims, cstates, crows, ctab, cclut, ctile_off, ctile_list, csteps, cstq;
     /* the route: primitives and spans given to the kernel / left to the CPU
      * model, the latter by reason */
     uint32_t gpu_prims, gpu_spans, cpu_prims, cpu_spans, dispatches, why[EM_GS_GPU_WHY_N];
+    uint32_t tri_mode[3];              /* packed triangles by texel rule (GT_NONE, GT_AFFINE, GT_STEP) */
     int failed;                        /* no memory */
     uint32_t first_span;               /* the spans before it are drawn already (set by the caller; 0) */
+    /* The triangles' rows are filled after the frame's route and tiles are
+     * known, each triangle on its own (pack_fill): by `threads` threads
+     * (set by the caller; 0 or 1: the caller's alone). The same bytes for
+     * every count. */
+    uint32_t threads;
+    void *pool;
+    double fill_ns;                    /* the fill's wall time in the last pack */
 } EmGsGpuPack;
 
 /* Packs l (its storage in k is kept and reused). 0, or -1 (no memory). */

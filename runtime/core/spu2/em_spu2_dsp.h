@@ -1,7 +1,7 @@
 /*
- * Origin: extermination-port/src/game/em_spu2_dsp.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_spu2_dsp.h @ 61ae64aa
  * Status: generic
- * Adapt:  nothing. Public-documentation model (PSX-SPX); NOT certified against SPU2 output (knowledge/ps2/spu2_audio.md).
+ * Adapt:  nothing. Public-documentation model (PSX-SPX) for the Gaussian/ADSR/volume primitives; the Gaussian and Q15 stages were later measured against the SPU2 voice path (see em_spu2_gauss.h; knowledge/ps2/spu2_audio.md).
  */
 #ifndef EM_SPU2_DSP_H
 #define EM_SPU2_DSP_H
@@ -53,7 +53,7 @@ typedef struct {
     uint32_t counter;
 } EmSpu2Volume;
 
-/* Voice volume registers, in the public PSX-SPX fixed/sweep volume format.
+/* Use the same primitive for voice and core master volume registers.
  * Initialize the struct to zero. Direct writes take effect on step, so a
  * direct write immediately replaced by a sweep does not set a start level.
  * A sweep write preserves the current level and fractional counter. */

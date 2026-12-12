@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_module_loader.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_module_loader.h @ 61ae64aa
  * Status: reference
  * Adapt:  The SDK-leaf interface (EmModuleLoaderSdk), the views, the hooks (chain / area chain / bank /
  *         area-done / read) and the memory accessors are the reusable shape. Function addresses,
@@ -199,6 +199,27 @@ void em_module_loader_set_area_done_hook(EmModuleLoader *ml, EmModuleLoaderAreaD
  * takes the measured seek (docs/IOP_STREAM.md "Drive model"). */
 typedef void (*EmModuleLoaderReadHook)(void *ctx, uint32_t lsn, uint32_t sectors, const EmTask *record);
 void em_module_loader_set_read_hook(EmModuleLoader *ml, EmModuleLoaderReadHook hook, void *ctx);
+/* The drive's head for the measured drive's screen-module rule (below): 1
+ * with *sector = the sector after the PS2 drive's last read (a stream
+ * read's or a loader read's: em_stream_live_drive_head), 0 when it is not
+ * known. Unset: never known. */
+typedef int (*EmModuleLoaderHeadHook)(void *ctx, uint32_t *sector);
+void em_module_loader_set_head_hook(EmModuleLoader *ml, EmModuleLoaderHeadHook hook, void *ctx);
+/* The measured drive's screen-module rule (lane FIN-A04C, docs/MODULE_LOADER.md
+ * 1.7): a read of a screen-module load (the record's +8 == 0, a module from
+ * EM_MODULE_LOADER_SCREEN_FIRST to _LAST: the status pages and the other
+ * screens; not the game module or the attachment modules 0x32 .. 0x35, which
+ * load inside an area load) that neither the replay nor the MEASURED table
+ * covers takes
+ *  - its header (INDEX.IDX sector = the module, one sector): a near value when
+ *    the head lies within EM_MODULE_LOADER_HEADER_NEAR sectors of it, else a far one
+ *    (measured per drive model; the library keeps placeholders)
+ *    (a far seek, and an unknown head);
+ *  - its chunk (DATA.DAT, a measured sector count): that count's busy fields.
+ * Any other read stays at host speed and counts as unmeasured. */
+#define EM_MODULE_LOADER_HEADER_NEAR 0u   /* placeholder: the near-seek distance, measured per drive model */
+#define EM_MODULE_LOADER_SCREEN_FIRST 0x1Eu
+#define EM_MODULE_LOADER_SCREEN_LAST 0x31u
 /* 001FB370's binding (unset: reaching it faults). */
 void em_module_loader_set_bank_hook(EmModuleLoader *ml, EmModuleLoaderBankHook hook, void *ctx);
 /* D_00264890[0..4] from the pack (the sound-bank buckets' SPU bases). */

@@ -214,6 +214,70 @@ translated + oracle-tested + *called live* + *reached by a compared recording*.
 **Tell-tale**: when everything is green and the game is visibly wrong, the tests are
 checking the port against itself.
 
+### 3b. Translation defect classes found late (2026-12, port finish-line lanes)
+
+Each hid behind green tests; each is a rule for the next port. Evidence: decomp inbox lines
+`fin-caps4/6/14/16/18`, `baseline-zero`, `lside-fix`, `chain-fix`; port `docs/FINISH_LINE.md`.
+
+- **A working copy stored back at the end must be published before any callee that reads the
+  global** where the original's store comes first (a stale flag word made a spawn call pick an
+  extra actor; nothing faulted, only the actor count showed it).
+- **A gate the original reads as a live memory byte** during an object walk must not be replaced
+  by a dispatch variant derived from that byte at the frame's start: a script earlier in the same
+  walk can set it a tick sooner (symptom: a 1e-3 float drift growing over thousands of frames;
+  bisect with RAM captures at spaced rows, fit the switch tick in a few lines of float32).
+- **One original word in two storages** (a record field and a pose host's copy): every original
+  routine that writes the record must write the record, not only the cache, and every host
+  refresh that borrows a field for its own step must put it back when the original it stands for
+  does not write it. A same-frame reader (a camera ceiling probe) sees the borrowed value. Find it
+  with an emulator write watch (PC and return address) armed on the frame, then print the same
+  points in a scratch port build.
+- **Storage between stages:** a word that has its one storage elsewhere between engine stages (a
+  stage loads it into the record and stores it after) must be written THERE by a writer running
+  between stages, or the next load erases the write (a hit set the flag but never damaged).
+- **Values copied from a per-call original read into a load-time asset** (a weather flag word
+  baked into a scene manifest) are right on the exported visit and wrong on another visit: bind
+  the original's live read. A callback-words store (a +0x34-style contact slot) needs a route
+  audit (grep stores of address constants).
+- **A value the translation reads but nothing assigns** (always 0) and **a value computed but
+  dropped by the commit step ("no port storage")** are the two classes of false port.
+- **Callee reorder claims** ("neither reads what the other writes") are claims: an oracle with
+  symmetric scripted callee writes catches every reorder whether or not the real callees commute;
+  restore the original order instead of proving commutation. A long continuous comparison exact on
+  position, heading, rand and vitals says nothing about call order or scratch publication (a
+  zeroed Euler X/Z at a scratch vector passed 676k exact ticks).
+- **Caches keyed by original address that hold host pointers into a loader's storage** must not
+  outlive it (a reload gets fresh memory; the cache reads freed bytes); a side beat that enters a
+  screen, leaves and re-enters is the test that finds it.
+- **A shared memory map that latches a miss as the caller's fault** poisons a caller that asks
+  first and falls back to its own words: ask without latching, or clear only the miss you caused.
+- **Check every translated store reaches the record later original routines read** (a byte kept
+  only in a port-side copy left a pose-table index at 0); animation state leaks into other systems
+  (the selected clip moves the hip, which feeds camera and collision probes).
+- **Do not trust an expected-failure wrapper that pins a whole signature**: re-run a strict
+  oracle's long-standing failure list two by two (old/new owner x old/new harness): one of six
+  "confirmed" defects was the bridge's own gap. Observation patches kept as doc diffs rot:
+  regenerate from a patched scratch copy with `diff -u` and keep each observation point's meaning.
+- **Hooks that host libm on both sides prove nothing** about values (host sinf/atan2f/sqrtf differ
+  from the EE SDK by 1 ulp on real cases): answer hooks with a translation proven against the
+  original instructions and check with a last-bit mutation. A host I/O short count can hang
+  original code: retry the remainder, then report failure. Overlays share addresses: count an
+  overlay row only for a test naming it. A sitecustomize fetch tracer proves an oracle really
+  executed the original entry. A boot/flow oracle should hook every callee and feed both sides the
+  same scripted inputs, comparing the drawn-screen hint per frame; prove a dispatch arm
+  unreachable by scanning every setter call site in ELF + overlays and resolving the argument
+  register within the call's block. A scripted callee boundary (v0 only, no stores) can stand for
+  an untranslated UI screen. Original SDK card code run from the ELF alone needs a boot RAM
+  snapshot.
+- **Static proofs for "does anything wait for a button?":** list the script handler table, check
+  each handler and direct callees for pad reads, scan every script record for the one variant
+  whose wait is not timed.
+- **Before closing doors (or any entry path) as a class,** list every reader of the entry byte: a
+  shared path proven equal does not cover rooms whose overlay or boot code reads it.
+- **Post-movie / blocking-call frame ownership:** after a blocking call that consumed the vblank
+  the original's loop reaches its next top in the same field, so a port starting every step on a
+  new field adds one field after it.
+
 ## 4. Auditing claims (procedure)
 
 1. Extract every claim mechanically (case-insensitive) with the function it cites and
@@ -332,3 +396,4 @@ Related: capture recipes in `knowledge/emulator/`; port layering in
 - Project memory: `port-claims-unreliable.md`, `label-is-not-evidence.md`,
   `first-level-fidelity-priority.md`, `mutation-sweeps-bounded.md`,
   `faithful-experience-not-hardware.md`, `port-two-profiles.md`.
+- Decomp inbox 2026-12-07/08 `fin-caps*`, `baseline-zero`, `lside-fix`, `macos-complete-4/5`.

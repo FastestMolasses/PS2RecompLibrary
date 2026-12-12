@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_card_original.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_card_original.h @ 61ae64aa
  * Status: reference
  * Adapt:  One game's card screen (card check, slot list, confirmation, error screens) translated
  *         function by function over an address-keyed memory model (em_area01_ui.h, not copied). Use it
@@ -63,12 +63,39 @@
  *                 2): the two ports polled in turn for a card of type 2
  *   00226D50(m)   error screen 3 (the enumeration's 3: the card refused)
  *
+ * The boot's card check, once a frame from 001AB9D0 state 3 (the record
+ * D_00810040 too; section 6.9):
+ *
+ *   0022A460(a0)  m[0] 0 the record's set-up, 1 the step m[1]: 0 GetInfo
+ *                 on both ports 00229770, 1 the directory and free-count
+ *                 checks 00229C00, 2 the no-card screen 00229C90; 3 done
+ *                 (1)
+ *   00229770(m)   GetInfo on port 0, port 1, then the verdict
+ *   00229C00(m)   m[3]: the directories 00229A70, done, 00229A00
+ *   00229A70(m)   GetDir of the game's directory on port 0, port 1
+ *   00229A00(m)   m[5]: the free counts 00229960, done, the cards-full
+ *                 screen 0022A020
+ *   00229960(m)   each port's free count against 00228320
+ *
+ *   00229C90(m)   the no-card screen (no PS2 card in either slot): the
+ *                 window, Yes / No, the two ports polled in turn; m[0] = 0
+ *                 (the check again) when a PS2 card answers
+ *   0022A020(m)   the cards-full screen (no game directory and neither
+ *                 card with room): the same window and choice, each port's
+ *                 flag m+0x28 / m+0x2C kept from its GetInfo
+ *
+ * The host cards the boot makes always answer a formatted PS2 card, so
+ * 00229C90 is reached only with both cards taken out; 0022A020 when
+ * neither card holds the game's directory and the host volume has less
+ * free space than a new one needs (section 6.9).
+ *
  * Callees run as their translations: 001FCBD0, 001FE9A0, 001FECB0,
  * 001FE8D0, 00225CF0, 00225A20, 00226010, 002256E0, 00225700
  * (em_options_original), 002283B0, 00228A90, 00229680, 00228B60, 001FEC20
  * (em_save_original). Every other original is reached through
  * EmArea01Ui.call by its address: the cues 0020CD40 / 60 / A0, the text
- * 001CC1E0 / 001FC770, sprintf 00122D10, 00121A28, the libmc SDK.
+ * 001CC1E0 / 001FC770, the draws 00207D00 / 00207E40 / 00207F80, sprintf
+ * 00122D10, 00121A28, the libmc SDK.
  *
  * Memory, frames, the fail-stop latch: the AREA01 UI lane's
  * (em_area01_ui.h). Oracle: tools/test_card_screen_reference.py. */
@@ -103,6 +130,15 @@ int em_card_00227270(EmArea01Ui *s, uint32_t *result);
 int em_card_00226B90(EmArea01Ui *s, uint32_t m, uint32_t *result);
 int em_card_002267A0(EmArea01Ui *s, uint32_t m, uint32_t *result);
 int em_card_00226D50(EmArea01Ui *s, uint32_t m, uint32_t *result);
+/* The boot's card check (docs/SAVE_GAME.md section 6.9). */
+int em_card_0022A460(EmArea01Ui *s, uint32_t a0, uint32_t *result);
+int em_card_00229770(EmArea01Ui *s, uint32_t m, uint32_t *result);
+int em_card_00229C00(EmArea01Ui *s, uint32_t m, uint32_t *result);
+int em_card_00229A70(EmArea01Ui *s, uint32_t m, uint32_t *result);
+int em_card_00229A00(EmArea01Ui *s, uint32_t m, uint32_t *result);
+int em_card_00229C90(EmArea01Ui *s, uint32_t m, uint32_t *result);
+int em_card_0022A020(EmArea01Ui *s, uint32_t m, uint32_t *result);
+int em_card_00229960(EmArea01Ui *s, uint32_t m, uint32_t *result);
 
 #ifdef __cplusplus
 }

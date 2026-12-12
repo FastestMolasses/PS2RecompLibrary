@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/em_input.c @ aaa50ba1
+ * Origin: extermination-port/src/em_input.c @ 61ae64aa
  * Status: needs-config
  * Adapt:  See em_input.h. Keep the keyboard/gamepad/test-button/filter merge and em_pad_raw; re-
  *         translate em_pad_unpack (dead-zone rings, stick quantization, D-pad exchange, repeat timer)
@@ -65,6 +65,12 @@ static uint16_t key_to_button(int key)
 void em_input_handle_event(const EmEvent *ev)
 {
     if (!ev) return;
+    if (ev->type == EM_EVENT_FOCUS_LOST) {
+        /* The key-ups of keys held now go to another window: release them
+         * all, as the player's hands did (the gamepad overlay is separate). */
+        memset(&s_in, 0, sizeof s_in);
+        return;
+    }
     if (ev->type != EM_EVENT_KEY_DOWN && ev->type != EM_EVENT_KEY_UP) return;
 
     const int down = (ev->type == EM_EVENT_KEY_DOWN);
@@ -103,6 +109,14 @@ void em_input_set_gamepad(const EmPadState *gp)
 {
     if (gp) { s_gp = *gp; s_gp_present = 1; }
     else    { s_gp_present = 0; }
+}
+
+int em_input_gamepad_attached(void) { return s_gp_present; }
+
+int em_input_keyboard_active(void)
+{
+    return s_in.buttons || s_in.lsl || s_in.lsr || s_in.lsu || s_in.lsd || s_in.rsl || s_in.rsr || s_in.rsu ||
+           s_in.rsd;
 }
 
 static uint16_t s_test_buttons;

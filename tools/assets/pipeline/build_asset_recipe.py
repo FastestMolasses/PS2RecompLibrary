@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """build_asset_recipe.py - compose the ordered asset recipe that setup_assets.py runs.
 
-Origin: extermination-recomp/tools/build_asset_recipe.py @ bf0e9d25
+Origin: extermination-recomp/tools/build_asset_recipe.py @ 61ae64aa
 Status: needs-config (the composition rules that were Python constants in the first
         project now live in a committed JSON rules file; tests/test_build_asset_recipe.py
         runs it on a made-up project; untested on a second game)
@@ -27,6 +27,14 @@ The recipe is GENERATED, never edited by hand, from two committed sources:
        extra_outputs {step: [path, ...]}     outputs a step writes that the map does not list
        extra         [{"after": step|null, "steps": [step objects]}]
                      steps only ever run by hand (null: appended at the end)
+       final         [step objects]  the last steps of the recipe, after everything else. A
+                     step object may carry "collect_outputs": {"suffix": ".x", "exclude": [..]}:
+                     its outputs then also list every earlier step's output ending in that
+                     suffix (minus the excluded paths, with the "assets/" prefix removed for
+                     the comparison), so a final step that folds all such files into one
+                     store declares them without a hand-kept list (Extermination example:
+                     the texture-store step that turns every world texture catalog into an
+                     index over one store of distinct texels; port 61ae64aa)
 A step of (2) whose outputs a step of (1) also writes is an error: one file, one writer.
 A step name that appears twice is an error.
 
@@ -70,6 +78,7 @@ def compose(base: list[dict], steps_map: dict, rules: dict, root: Path | None = 
     move_after = rules.get("move_after", {})
     extra_outputs = rules.get("extra_outputs", {})
     extra = rules.get("extra", [])
+    final = rules.get("final", [])
 
     have = {s["name"] for s in base}
     base_outputs = {o for s in base for o in s.get("outputs", [])}
@@ -123,6 +132,15 @@ def compose(base: list[dict], steps_map: dict, rules: dict, root: Path | None = 
         del out[start:at + 1]
         out[[s["name"] for s in out].index(after) + 1:0] = block
     steps = base + out
+    for item in final:
+        item = dict(item)
+        collect = item.pop("collect_outputs", None)
+        if collect:
+            skip = set(collect.get("exclude", []))
+            found = sorted({o for s in steps for o in s.get("outputs", [])
+                            if o.endswith(collect["suffix"]) and o.removeprefix("assets/") not in skip})
+            item["outputs"] = list(item.get("outputs", [])) + found
+        steps.append(item)
     seen = set()
     for s in steps:
         if s["name"] in seen:

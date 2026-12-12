@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gs/gpu/em_gs_gpu.m @ aaa50ba1
+ * Origin: extermination-port/src/gs/gpu/em_gs_gpu.m @ 61ae64aa
  * Status: generic
  * Adapt:  Metal runner of the GPU GS experiment (macOS; shared 4 MiB buffer, one compute
  *         encoder a frame). A Vulkan/D3D12 runner would replace this file only.
@@ -19,7 +19,9 @@
 #define REL(x) [(x) release]
 #endif
 
-enum { B_PRIMS, B_STATES, B_ROWS, B_TAB, B_CLUT, B_TOFF, B_TLIST, B_N };
+enum { B_PRIMS, B_STATES, B_ROWS, B_TAB, B_CLUT, B_TOFF, B_TLIST, B_STQ, B_N };
+/* the kernel's buffer index of each (index 8 is the dispatch record) */
+static const NSUInteger k_slot[B_N] = {1, 2, 3, 4, 5, 6, 7, 9};
 
 struct EmGsGpu {
     id<MTLDevice> dev;
@@ -96,7 +98,8 @@ int em_gs_gpu_draw(EmGsGpu *g, const EmGsGpuPack *k, const EmGsList *l, EmGs *cp
             put(g, B_TAB, k->tab, (size_t)k->ntab * 8u, &t->buffer_bytes) < 0 ||
             put(g, B_CLUT, k->clut, (size_t)k->nclut * 4u, &t->buffer_bytes) < 0 ||
             put(g, B_TOFF, k->tile_off, (size_t)k->ntile_off * 4u, &t->buffer_bytes) < 0 ||
-            put(g, B_TLIST, k->tile_list, (size_t)k->ntile_list * 4u, &t->buffer_bytes) < 0)
+            put(g, B_TLIST, k->tile_list, (size_t)k->ntile_list * 4u, &t->buffer_bytes) < 0 ||
+            put(g, B_STQ, k->stq, (size_t)k->nstq * 4u, &t->buffer_bytes) < 0)
             return -1;
         t->upload_ns = now_ns() - t0;
         const uint32_t n = k->nsteps < max_steps ? k->nsteps : max_steps;
@@ -114,7 +117,7 @@ int em_gs_gpu_draw(EmGsGpu *g, const EmGsGpuPack *k, const EmGsList *l, EmGs *cp
             id<MTLComputeCommandEncoder> en = [cb computeCommandEncoder];
             [en setComputePipelineState:g->pipe];
             [en setBuffer:g->mem offset:0 atIndex:0];
-            for (int b = 0; b < B_N; b++) [en setBuffer:g->buf[b] offset:0 atIndex:(NSUInteger)b + 1];
+            for (int b = 0; b < B_N; b++) [en setBuffer:g->buf[b] offset:0 atIndex:k_slot[b]];
             int first = 1;
             for (; i < n && k->steps[i].gpu; i++) {
                 GDisp d = k->steps[i].disp;

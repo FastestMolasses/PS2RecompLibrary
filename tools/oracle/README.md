@@ -15,10 +15,22 @@ addresses only.
 |---|---|---|---|---|
 | `ee_core.py` | The bounded EE (R5900) interpreter: integer core, 128-bit loads/stores, an MMI subset, COP1 and VU0 macro on the measured float model, hooks, closed world, write recording, pc and branch-outcome coverage, callee-set check | generic (untested on a second game) | ELF bytes or a RAM image + scratchpad, `gp` | Add an instruction when a fail-stop names one (see "Extending") |
 | `oracle_project.py` | Project glue: pinned-ELF reader (hash check), `Capture` / `captures`, `new_ee`, `build_shared` (native side for ctypes, `-ffp-contract=off -Werror`), scratch folders | needs-config | `ps2project.toml`: `[target] gp, boot_elf_sha256`, `[paths] boot_elf, build, references`, `[tool.oracle]` | Fill the config; nothing else |
+| `fetch_trace/sitecustomize.py` | Instruction-fetch tracer: put the folder on PYTHONPATH and set `PS2_FETCH_TRACE` / `PS2_FETCH_TARGETS` (hex address list); every `ee_core.EE` (or any class with `run(self, pc)` binding `load` and `hooks`, or `fetch(self, pc)`) records each target address it fetches, once per process. Answers which original functions a whole reference suite actually executed | needs-config | env variables | Run once here: the self-test with two addresses recorded both. A test that inspects the fetch path itself can fail under it |
 | `selftest_ee_core.py` | Self-test of the interpreter on made-up code assembled in the test (no game data, < 1 s) | generic | none | Add a case when you add an instruction |
 | `examples/example_pure_leaf_reference.py` | Smallest test: one pure leaf, closed world, exhaustive small domain | reference | Extermination ELF + port | Entry, leaf set, native function |
 | `examples/example_sdk_vu0_reference.py` | Pointer-taking routines: guarded window, aliasing cases, quick/full sample, special values in every lane; tests `runtime/eefloat/em_sdk_vu0.h` | reference | Extermination ELF | Addresses of the same leaves in your SDK build |
 | `examples/example_captured_ram_reference.py` | A routine over captured RAM with hooked boundaries and a bridge that `#include`s a whole module to reach its statics; a deliberately narrow claim | reference | Extermination captures + port | Entry, hooks, capture glob, bridge |
+
+Looked at in the port's sync to 61ae64aa and not copied (each is tied to Extermination's
+addresses, captures or fork harness; the method is in the knowledge docs): `scan_model_kinds.py`
+(reads the ELF and overlays for the constants a call site passes), `ee_float_fork_replay.py`
+(re-measures recorded float vectors on the emulator fork through the decomp's session driver),
+`drive_model_fork_check.py` (scores the port's disc-drive model on the fork's per-read tables),
+`pad_pull_capture.py`, `card_missing_capture.py`, `boot_card_capture.py` (original captures of a
+pulled pad, a missing memory card and the boot's card check, each driven through the fork),
+`find_compare.py` (an original capture against the port playing the same job, aligned on a
+control row; `--resync` realigns across area doors), `fine_load_frames.py` and
+`finb_chain_rands.py` (guided-chain frame counts and rand() feeds).
 
 Verified while building this library: `selftest_ee_core.py` passes; the pure-leaf and
 SDK-VU0 examples were run once against the source project's own ELF from a scratch

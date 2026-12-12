@@ -1,7 +1,7 @@
 /*
- * Origin: extermination-port/tests/spu2_dsp_test.c @ aaa50ba1
+ * Origin: extermination-port/tests/spu2_dsp_test.c @ 61ae64aa
  * Status: generic
- * Adapt:  fix the include path. Hand-evaluated cases from public documentation; build the DSP with each EM_SPU2_MUTATE_* define and require a failure.
+ * Adapt:  fix the include path. Hand-evaluated cases from public documentation plus Sony SPU2 Overview 4.1 rate-table rows (manual_rate_cases); build the DSP with each EM_SPU2_MUTATE_* define and require a failure. Ran here: 360 checks, 0 failures.
  */
 #include "game/em_spu2_dsp.h"
 
@@ -152,6 +152,46 @@ static void adsr_cases(void)
     CHECK_EQ(a.level, 5); CHECK_EQ(a.phase, EM_SPU2_ADSR_RELEASE);
 }
 
+/* Sony's SPU2 Overview manual (version 6.0), section 4.1 "Rate Parameter
+ * Table": the time for a volume register sweep (pages 42-43 and 62-63) to
+ * cross its range, per VALUE. Sampled rows 16, 24, .., 80 of 4.1.1 (+lin,
+ * 0 -> 1), 4.1.2 (-lin, 1 -> 0) and 4.1.3 (+exp normal phase, 0 -> 1), in
+ * seconds. The tables are stated to two significant digits, and they count
+ * the steps at 44.1 kHz (the PS1 SPU's rate), not at the 1/48000 s Ts of the
+ * manual's section 1.1.1: the model's step counts divided by 44100 equal
+ * every row of the three tables within their rounding (docs/SPU2_OUTPUT.md
+ * "Step 2"). So this checks the rate -> step parameterization the manual
+ * documents, not the absolute time on the SPU2. The -exp and DR tables are
+ * the continuous ideal and cannot settle the decrement's rounding: not here. */
+static long sweep_steps(uint16_t start, uint16_t control, int up)
+{
+    EmSpu2Volume v = {0};
+    em_spu2_volume_write(&v, start);
+    em_spu2_volume_step(&v);
+    em_spu2_volume_write(&v, control);
+    for (long n = 1; n < 6000000L; ++n) {
+        int16_t g = em_spu2_volume_step(&v);
+        if (up ? g >= 32767 : g <= 0) return n;
+    }
+    return -1;
+}
+
+static void manual_rate_cases(void)
+{
+    static const struct { uint16_t mode, start; int up; double sec[9]; } table[] = {
+        {0x8000, 0x0000, 1, {0.00083, 0.0033, 0.013, 0.053, 0.21, 0.85, 3.4, 14, 54}},
+        {0xA000, 0x3FFF, 0, {0.00073, 0.0029, 0.012, 0.046, 0.19, 0.74, 3.0, 12, 48}},
+        {0xC000, 0x0000, 1, {0.0015, 0.0058, 0.023, 0.093, 0.37, 1.5, 5.9, 24, 95}},
+    };
+    for (unsigned m = 0; m < 3; ++m)
+        for (unsigned k = 0; k < 9; ++k) {
+            unsigned rate = 16 + 8 * k;
+            long steps = sweep_steps(table[m].start, (uint16_t)(table[m].mode | rate), table[m].up);
+            double ratio = steps / 44100.0 / table[m].sec[k];
+            CHECK_EQ(steps > 0 && ratio > 0.95 && ratio < 1.05, 1);
+        }
+}
+
 static void volume_cases(void)
 {
     CHECK_EQ(em_spu2_fixed_volume(0), 0);
@@ -199,6 +239,7 @@ int main(void)
     gaussian_cases();
     adsr_cases();
     volume_cases();
+    manual_rate_cases();
     printf("SPU2 public DSP: %u checks, %u failures\n", checks, failures);
     return failures != 0;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/build_start_saves.py @ 036a5fb9
+# Origin: extermination-port/tools/build_start_saves.py @ 61ae64aa
 # Status: reference
 # Adapt: the method: take a recording's arrival RAM, run the ORIGINAL save writer over it in the instruction
 #        oracle with the host card answering, require the port's translation to write a byte-identical card,

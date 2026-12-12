@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/gfx/d3d12/em_gfx_d3d12.c @ aaa50ba1
+ * Origin: extermination-port/src/gfx/d3d12/em_gfx_d3d12.c @ 61ae64aa
  * Status: reference
  * Adapt:  SKELETON, not implemented: every contract entry returns -1 ("cannot draw exactly") or
  *         does nothing. Useful only as the list of entry points a new backend must provide and
@@ -94,6 +94,9 @@ int em_gfx_gs_gif_frame(EmGfx *gfx, const void *gif, size_t bytes, uint64_t disp
     (void)gfx; (void)gif; (void)bytes; (void)display_frame; (void)display_scissor;
     return -1;
 }
+int em_gfx_gs_memory_gif(EmGfx *gfx, const void *gif, size_t bytes)
+{ (void)gfx; (void)gif; (void)bytes; return 1; }   /* no GS frame model here */
+int em_gfx_gs_memory_wanted(EmGfx *gfx) { (void)gfx; return 0; }
 int em_gfx_gs_store_image(EmGfx *gfx, uint32_t sbp, uint32_t sbw, unsigned spsm, uint32_t ssax, uint32_t ssay,
                           uint32_t rrw, uint32_t rrh, uint8_t *out, size_t cap)
 {

@@ -1,16 +1,16 @@
 /*
- * Origin: extermination-port/tests/spu2_stage_bridge.c @ aaa50ba1
+ * Origin: extermination-port/tests/spu2_stage_bridge.c @ 61ae64aa
  * Status: reference
  * Adapt:  the C side of spu2_stage_compare.py (originally tests/spu2_stage_bridge.c); row layout must match the observer's.
+ *         Carries the single-core stage (spu2_stage_core), the VMIX router (spu2_stage_route_voice) and the two-core
+ *         MMIX chain (spu2_stage_mix), written from Sony's SPU2 Overview manual (sections 2.4-2.6, MMIX register);
+ *         the summation order, inter-core latency and FIR phase are model choices, not silicon-certified.
+ *         Needs em_spu2_dsp.h/.c, em_spu2_reverb.h/.c and em_spu2_effects.h/.c from runtime/core/spu2.
  */
 /* Offline experiment bridge. All inputs come from a private capture manifest;
- * no game preset, routing mask, master volume or timing is inferred here.
- * Voice stages only: core routing, master volume and the core effect stage
- * are not modelled in this copy. Open work, not a decision: the bridge's core
- * stage, VMIX router and two-core MMIX chain, written from Sony's SPU2 manual,
- * were removed under a source rule that has been withdrawn
- * (knowledge/ps2/spu2_audio.md section 7). */
+ * no game preset, routing mask, master volume or timing is inferred here. */
 #include "game/em_spu2_dsp.h"
+#include "game/em_spu2_effects.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -180,4 +180,200 @@ void spu2_stage_pcm(const float *in, size_t frames, unsigned stage, int16_t *out
             out[f * 2 + side] = value >= 32767 ? 32767 : value <= -32768 ? -32768 :
                                 (int16_t)lrintf(value);
         }
+}
+
+typedef struct {
+    uint16_t mode, flags; /* 1=write enable, 2=clear area, 4=apply preset */
+    int16_t effect_return[2];
+    uint16_t master[2];
+} StageCoreFrame;
+
+_Static_assert(sizeof(StageCoreFrame) == 12, "private core schema");
+
+/* The caller must establish initially cleared effect RAM and reset FIR
+ * histories, and supply every core control from that origin. Unknown state
+ * is rejected by the manifest layer instead of becoming a default gain.
+ * Input buses and both outputs are stereo PCM16. No core-to-core routing. */
+int spu2_stage_core(const char *effects_path, unsigned core,
+                    const StageCoreFrame *controls, const int16_t *dry,
+                    const int16_t *wet, size_t frames,
+                    int16_t *master_only, int16_t *with_reverb)
+{
+    if (!effects_path || core > 1 || !controls || !dry || !wet || !frames ||
+        !master_only || !with_reverb) return -1;
+    EmSpu2Effects effects;
+    if (em_spu2_effects_load(&effects, effects_path) < 0) return -1;
+    int16_t *ram = calloc(1048576u, sizeof *ram);
+    if (!ram) return -1;
+    EmSpu2Reverb reverb;
+    EmSpu2Volume master[2] = {{0}};
+    int status = -1;
+    if (em_spu2_reverb_init(&reverb, ram, 1048576u, 0, 1048575u) < 0) goto done;
+    for (size_t f = 0; f < frames; ++f) {
+        const StageCoreFrame *r = controls + f;
+        if (r->mode >= EM_SPU2_EFFECT_MODES || (r->flags & ~7u)) goto done;
+        if (!f || (r->flags & 4u)) {
+            if (em_spu2_effects_apply(&effects, core, r->mode, &reverb) < 0) goto done;
+        } else if (r->mode != controls[f - 1].mode) {
+            goto done; /* Mode changes need an explicit applied-preset event. */
+        }
+        if (r->flags & 2u)
+            memset(ram + reverb.start, 0, (reverb.end - reverb.start + 1u) * sizeof *ram);
+        reverb.write_enabled = (r->flags & 1u) != 0;
+        memcpy(reverb.return_volume, r->effect_return, sizeof reverb.return_volume);
+        int16_t returning[2];
+        em_spu2_reverb_process(&reverb, wet + f * 2, returning);
+        for (unsigned side = 0; side < 2; ++side) {
+            em_spu2_volume_write(&master[side], r->master[side]);
+            int16_t gain = em_spu2_volume_step(&master[side]);
+            master_only[f * 2 + side] = em_spu2_apply_gain(dry[f * 2 + side], gain);
+            with_reverb[f * 2 + side] = em_spu2_apply_gain(
+                em_spu2_clamp((int32_t)dry[f * 2 + side] + returning[side]), gain);
+        }
+    }
+    status = 0;
+done:
+    free(ram);
+    return status;
+}
+
+/* Public SPU2 Overview manual sections 2.4--2.6 and MMIX register p51.
+ * State is original-instruction evidence; no register reset defaults here.
+ * Memory-input PCM is absent from this observer and explicitly zero in this
+ * diagnostic. The caller must retain that limitation in the result. */
+typedef struct {
+    uint32_t dry[2][2], wet[2][2];
+    uint16_t mmix[2], attributes[2], master[2][2];
+    int16_t avol[2][2], bvol[2][2], evol[2][2];
+    uint32_t mode[2], start[2], end[2];
+} StageMixState;
+typedef struct {
+    uint64_t frame;
+    uint32_t core, field;
+    int32_t value;
+    uint32_t reserved;
+} StageMixChange;
+_Static_assert(sizeof(StageMixChange) == 24, "mix change schema");
+
+static int mix_change(StageMixState *state, const StageMixChange *change)
+{
+    if (change->core > 1 || change->reserved) return -1;
+    unsigned c = change->core;
+    switch (change->field) {
+    case 0: case 1:
+        if (change->value < 0 || change->value > 0xffffff) return -1;
+        state->wet[c][change->field] = (uint32_t)change->value;
+        break;
+    case 2: case 3:
+        if (change->value < -32768 || change->value > 32767) return -1;
+        state->evol[c][change->field - 2] = (int16_t)change->value;
+        break;
+    default: return -1;
+    }
+    return 0;
+}
+
+/* Build VMIX-selected buses with wide accumulation, clamp after summation.
+ * This summation precision/order is a model choice, not silicon-certified. */
+int spu2_stage_route_voice(int32_t *buses, const int16_t *voice, size_t frames,
+                           unsigned core, unsigned index, const StageMixState *initial,
+                           const StageMixChange *changes, size_t change_count)
+{
+    if (!buses || !voice || !frames || core > 1 || index >= 24 || !initial ||
+        (!changes && change_count)) return -1;
+    StageMixState state = *initial;
+    size_t next = 0;
+    for (size_t f = 0; f < frames; ++f) {
+        while (next < change_count && changes[next].frame == f)
+            if (mix_change(&state, changes + next++)) return -1;
+        if (next < change_count && changes[next].frame < f) return -1;
+        for (unsigned side = 0; side < 2; ++side) {
+            int16_t sample = voice[f * 2 + side];
+            if ((state.dry[core][side] >> index) & 1u)
+                buses[f * 8 + core * 4 + side] += sample;
+            if ((state.wet[core][side] >> index) & 1u)
+                buses[f * 8 + core * 4 + 2 + side] += sample;
+        }
+    }
+    return next == change_count ? 0 : -1;
+}
+
+/* Mix both cores serially. Core0's current output is CORE1 external input;
+ * inter-core latency, output clipping points and FIR phase are explicit
+ * model choices. RAM/FIR begin at model zero, not a live measured state.
+ * Returning both dry/master and reverb variants makes the increment visible. */
+int spu2_stage_mix(const int32_t *buses, size_t frames,
+                   const StageMixState *initial,
+                   const StageMixChange *changes, size_t change_count,
+                   const char *effects_path, int16_t *master_only,
+                   int16_t *with_reverb)
+{
+    if (!buses || !frames || !initial || (!changes && change_count) ||
+        !effects_path || !master_only || !with_reverb) return -1;
+    if (initial->mmix[0] & 15u) return -1;
+    EmSpu2Effects effects;
+    if (em_spu2_effects_load(&effects, effects_path) < 0) return -1;
+    int16_t *ram = calloc(1048576u, sizeof *ram);
+    if (!ram) return -1;
+    EmSpu2Reverb reverb[2];
+    EmSpu2Volume master[2][2] = {{{0}}};
+    StageMixState state = *initial;
+    int result = -1;
+    size_t next = 0;
+    for (unsigned c = 0; c < 2; ++c) {
+        if (state.mode[c] >= EM_SPU2_EFFECT_MODES ||
+            em_spu2_reverb_init(&reverb[c], ram, 1048576u, 0, 1048575u) ||
+            em_spu2_effects_apply(&effects, c, state.mode[c], &reverb[c]) ||
+            reverb[c].start != state.start[c] || reverb[c].end != state.end[c])
+            goto done;
+    }
+    if (reverb[0].start <= reverb[1].end && reverb[1].start <= reverb[0].end)
+        goto done;
+    for (size_t f = 0; f < frames; ++f) {
+        while (next < change_count && changes[next].frame == f)
+            if (mix_change(&state, changes + next++)) goto done;
+        if (next < change_count && changes[next].frame < f) goto done;
+        int16_t plain[2] = {0}, effect[2] = {0};
+        for (unsigned c = 0; c < 2; ++c) {
+            int16_t dry[2], dry_plain[2], wet[2], returning[2];
+            for (unsigned side = 0; side < 2; ++side) {
+                unsigned direct_bit = side ? 10 : 11;
+                unsigned wet_bit = side ? 8 : 9;
+                unsigned external_dry_bit = side ? 2 : 3;
+                unsigned external_wet_bit = side ? 0 : 1;
+                int32_t d = (state.mmix[c] >> direct_bit) & 1u
+                    ? em_spu2_clamp(buses[f * 8 + c * 4 + side]) : 0;
+                int32_t w = (state.mmix[c] >> wet_bit) & 1u
+                    ? em_spu2_clamp(buses[f * 8 + c * 4 + 2 + side]) : 0;
+                int16_t input = c ? em_spu2_apply_gain(effect[side], state.avol[c][side]) : 0;
+                int16_t input_plain = c ? em_spu2_apply_gain(plain[side], state.avol[c][side]) : 0;
+#ifdef EM_SPU2_STAGE_MUTANT_EXTERNAL_GAIN
+                input = c ? effect[side] : 0;
+                input_plain = c ? plain[side] : 0;
+#endif
+                dry_plain[side] = em_spu2_clamp(d +
+                    (((state.mmix[c] >> external_dry_bit) & 1u) ? input_plain : 0));
+                dry[side] = em_spu2_clamp(d +
+                    (((state.mmix[c] >> external_dry_bit) & 1u) ? input : 0));
+                wet[side] = em_spu2_clamp(w +
+                    (((state.mmix[c] >> external_wet_bit) & 1u) ? input : 0));
+            }
+            reverb[c].write_enabled = (state.attributes[c] & 0x80u) != 0;
+            memcpy(reverb[c].return_volume, state.evol[c], sizeof state.evol[c]);
+            em_spu2_reverb_process(&reverb[c], wet, returning);
+            for (unsigned side = 0; side < 2; ++side) {
+                em_spu2_volume_write(&master[c][side], state.master[c][side]);
+                int16_t gain = em_spu2_volume_step(&master[c][side]);
+                plain[side] = em_spu2_apply_gain(dry_plain[side], gain);
+                effect[side] = em_spu2_apply_gain(
+                    em_spu2_clamp((int32_t)dry[side] + returning[side]), gain);
+            }
+        }
+        memcpy(master_only + f * 2, plain, sizeof plain);
+        memcpy(with_reverb + f * 2, effect, sizeof effect);
+    }
+    if (next == change_count) result = 0;
+done:
+    free(ram);
+    return result;
 }

@@ -1,10 +1,10 @@
 /*
- * Origin: extermination-port/src/game/em_module_loader.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_module_loader.c @ 61ae64aa
  * Status: reference
  * Adapt:  Keep: the pack reader (EMML, our own format), the host drive, regions keyed by original
  *         address with split-on-overlap, the fault latch, the replay table. Replace: the loader
  *         leaves' translations and the state machine they call (em_status_scene_original, not in
- *         the library). STRIPPED in this copy: the MEASURED[] rows (per-read busy fields keyed by
+ *         the library). STRIPPED in this copy: the MEASURED[] rows and the CHUNK_BUSY / HEADER_BUSY_* values of the screen-module drive rule (per-read busy fields keyed by
  *         file-relative disc sectors); regenerate them from your own captures (see the comment).
  * (PS2RecompLibrary copy: not compiled or tested here; it includes game-side headers
  *  (game/em_*.h) that are not all in the library. See knowledge/ps2/overlays_and_module_loading.md.)
@@ -19,6 +19,7 @@
  */
 #include "game/em_module_loader.h"
 #include "game/em_sfx.h"
+#include "em_file_map.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -206,14 +207,32 @@ static const Measured MEASURED[] = {
     {0xFFFFFFFFu, 0u, 0u, 0u},
 };
 
+/* The screen-module rule's chunk table (em_module_loader.h; docs/MODULE_LOADER.md
+ * 1.7): busy fields per DATA.DAT chunk size, from fork recordings of the screen-module
+ * loads' chunk reads (one value per size, every one issued right after its header, a near
+ * seek). The extermination values are stripped (captured data). */
+static const struct {
+    uint32_t sectors, busy;
+} CHUNK_BUSY[] = {
+    /* The measured (chunk size in sectors, busy fields) pairs are not kept in the library: they
+     * are captured values. Measure yours (one value per chunk size) with the drive model; the
+     * zero entry never matches (a read is at least one sector). */
+    {0u, 0u},
+};
+/* The header's two values (the same recordings: 247 of 248 header reads, the
+ * other a far seek of 7). */
+#define HEADER_BUSY_NEAR 0u   /* placeholder: measure it */
+#define HEADER_BUSY_FAR 0u    /* placeholder: measure it */
+
 struct EmModuleLoader {
     EmStatusSceneLoader ld; /* the loader globals (single storage while bound) */
     uint32_t d28A480[2], d28A488[2];
     EmTask *record;
     EmModuleLoaderViews views;
     uint8_t local_bd8, local_gate, local_ca4, local_ca6, local_3B90;
-    /* pack */
-    uint8_t *pack;
+    /* pack: read-only bytes (a mapped file, em_file_map.h) */
+    EmFileMap pack_map;
+    const uint8_t *pack;
     size_t pack_size;
     Range *ranges;
     uint32_t range_count;
@@ -255,6 +274,9 @@ struct EmModuleLoader {
     uint32_t replay_n, replay_served, replay_near, replay_missed;
     EmModuleLoaderReplayCounter replay_counter;
     void *replay_ctx;
+    /* the drive's head for the screen-module rule (em_module_loader_set_head_hook) */
+    EmModuleLoaderHeadHook head_hook;
+    void *head_ctx;
 };
 
 static EmModuleLoader *s_live;
@@ -406,6 +428,36 @@ static int replay_take(EmModuleLoader *ml, uint32_t lsn, uint32_t sectors, uint3
     return 1;
 }
 
+/* The measured drive's screen-module rule (em_module_loader.h): 1 with *busy
+ * for a read of a screen-module load (the record's +8 == 0) the rule covers,
+ * else 0. */
+static int screen_module_busy(EmModuleLoader *ml, uint32_t lsn, uint32_t sectors, uint32_t *busy)
+{
+    const EmTask *rec = ml->record;
+    /* Screen modules only: the status pages and the other screens (0x1E ..
+     * 0x31). The game module and the attachment modules 0x32 .. 0x35 load
+     * inside an area load, whose other reads stay host speed. */
+    if (!rec || rec->user[0] != 0 || rec->user[6] < EM_MODULE_LOADER_SCREEN_FIRST ||
+        rec->user[6] > EM_MODULE_LOADER_SCREEN_LAST)
+        return 0;
+    if (sectors == 1u && lsn == file_base(ml, 0) + rec->user[6]) {
+        uint32_t head;
+        int near_ = 0;
+        if (ml->head_hook && ml->head_hook(ml->head_ctx, &head) == 1)
+            near_ = (lsn > head ? lsn - head : head - lsn) <= EM_MODULE_LOADER_HEADER_NEAR;
+        *busy = near_ ? HEADER_BUSY_NEAR : HEADER_BUSY_FAR;
+        return 1;
+    }
+    if (lsn < file_base(ml, 1))
+        return 0;
+    for (size_t i = 0; i < sizeof CHUNK_BUSY / sizeof CHUNK_BUSY[0]; ++i)
+        if (CHUNK_BUSY[i].sectors == sectors) {
+            *busy = CHUNK_BUSY[i].busy;
+            return 1;
+        }
+    return 0;
+}
+
 static int drive_ready(void *ctx, int32_t mode, int32_t *reply)
 {
     EmModuleLoader *ml = ctx;
@@ -448,6 +500,8 @@ static int drive_read(void *ctx, uint32_t lsn, uint32_t sectors, uint32_t buf,
                 found = 1;
             }
         }
+        if (!found)
+            found = screen_module_busy(ml, lsn, sectors, &busy);
         if (!found)
             ++ml->unmeasured;
     }
@@ -672,36 +726,29 @@ EmModuleLoader *em_module_loader_open(const char *pack_path)
 {
     if (!pack_path)
         return NULL;
-    FILE *f = fopen(pack_path, "rb");
-    if (!f)
+    /* The pack as read-only bytes: only the sectors a load reads become
+     * resident (em_file_map.h). */
+    EmFileMap map;
+    if (em_file_map_open(&map, pack_path) != 0)
         return NULL;
     EmModuleLoader *ml = calloc(1, sizeof *ml);
-    uint8_t *data = NULL;
-    long n = -1;
-    if (ml && fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) >= (long)PACK_HEADER &&
-        fseek(f, 0, SEEK_SET) == 0 && (data = malloc((size_t)n)) &&
-        fread(data, 1, (size_t)n, f) == (size_t)n) {
-        fclose(f);
-        f = NULL;
-    }
-    if (f)
-        fclose(f);
-    if (!ml || !data || n < (long)PACK_HEADER || memcmp(data, "EMML", 4) != 0 ||
+    const uint8_t *data = map.data;
+    if (!ml || map.size < PACK_HEADER || memcmp(data, "EMML", 4) != 0 ||
         u32_at(data + 4) != PACK_VERSION) {
-        free(data);
+        em_file_map_close(&map);
         free(ml);
         return NULL;
     }
-    size_t size = (size_t)n;
+    size_t size = map.size;
     uint32_t count = u32_at(data + 8);
     if (count == 0 || count > (size - PACK_HEADER) / PACK_RANGE) {
-        free(data);
+        em_file_map_close(&map);
         free(ml);
         return NULL;
     }
     Range *ranges = calloc(count, sizeof *ranges);
     if (!ranges) {
-        free(data);
+        em_file_map_close(&map);
         free(ml);
         return NULL;
     }
@@ -711,12 +758,13 @@ EmModuleLoader *em_module_loader_open(const char *pack_path)
         if (sectors == 0 || sectors > MAX_READ_SECTORS || off > size ||
             (size_t)sectors * SECTOR > size - off) {
             free(ranges);
-            free(data);
+            em_file_map_close(&map);
             free(ml);
             return NULL;
         }
         ranges[i] = (Range){lsn, sectors, data + off};
     }
+    ml->pack_map = map;
     ml->pack = data;
     ml->pack_size = size;
     ml->ranges = ranges;
@@ -767,7 +815,7 @@ void em_module_loader_close(EmModuleLoader *ml)
         if (ml->regions[i].bytes && !shared) free(ml->regions[i].base);
     }
     free(ml->ranges);
-    free(ml->pack);
+    em_file_map_close(&ml->pack_map);
     free(ml);
 }
 
@@ -812,6 +860,14 @@ void em_module_loader_set_read_hook(EmModuleLoader *ml, EmModuleLoaderReadHook h
         return;
     ml->read_hook = hook;
     ml->read_ctx = ctx;
+}
+
+void em_module_loader_set_head_hook(EmModuleLoader *ml, EmModuleLoaderHeadHook hook, void *ctx)
+{
+    if (!ml)
+        return;
+    ml->head_hook = hook;
+    ml->head_ctx = ctx;
 }
 
 void em_module_loader_set_bank_hook(EmModuleLoader *ml, EmModuleLoaderBankHook hook, void *ctx)

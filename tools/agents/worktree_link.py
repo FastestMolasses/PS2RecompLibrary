@@ -2,7 +2,7 @@
 """Link a lane's git worktree to the main checkout's ignored, locally generated
 inputs, the way lanes used to do it by hand.
 
-Origin: <port>/tools/worktree_link.py @ aaa50ba1
+Origin: <port>/tools/worktree_link.py @ 61ae64aa
 Status: needs-config (untested on a second game; the linking logic is unchanged,
         the folder names moved to the project config)
 Adapt:  name your ignored input folders in ps2project.toml:

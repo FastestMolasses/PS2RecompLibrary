@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_iop_stream.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_iop_stream.c @ 61ae64aa
  * Status: reference
  * Adapt:  Keep: the half-line clock, the driver-tick grid, RPC-per-field exchange, first-fit IOP heap,
  *         the drive with its two timings and the replay table, the lock-free PCM ring. Replace:
@@ -18,6 +18,8 @@
  * drive and timing models. Comments describe what the original does in
  * words; no instruction stream is reproduced. */
 #include "game/em_iop_stream.h"
+#include "game/em_spu2_gauss.h"
+#include "em_file_map.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -69,6 +71,11 @@ struct EmIopStream {
     void *tap_ctx;
     EmIopSpuVoice spu[EM_IOP_VOICES];
     uint16_t evol[2][2];
+    uint16_t mvol[2][2];      /* MVOLL / MVOLR (command 0x28) */
+    uint16_t bvol[2][2];      /* BVOLL / BVOLR (commands 0x46 / 0x47; 0 from the initialization) */
+    uint16_t mmix[2];         /* MMIX (command 0x4E) */
+    int32_t effect_mode[2];   /* command 0x15's mode, -1 before one */
+    uint16_t core_attr[2];    /* the last libsd 11 entry and value (command 0x15's effect enable) */
     uint8_t trans_busy;
     uint64_t trans_tick;
     /* SPU2 DMA channel 0 (command 0x20's sceSdVoiceTrans): lands in SPU RAM
@@ -76,6 +83,22 @@ struct EmIopStream {
      * command 0x1E registered, at the next driver tick. */
     uint8_t ch0_busy;
     uint64_t ch0_tick;
+    /* SPU2 DMA channel 1's Auto DMA (libsd 18 with mode 0x10, command 0x46):
+     * core 1's sound data input. The input area is a double buffer of 256
+     * samples per channel (SPU2 Overview 2.2.1); at each half boundary the
+     * SPU2 starts playing the half the previous request filled and requests
+     * the next 0x400-byte half of the staging buffer (256 left samples, then
+     * 256 right), whose completion runs the channel's callback (0x580). The
+     * boundaries' phase and the play latency are the fork's (EM_IOP_ADMA_*). */
+    struct {
+        uint8_t on, half;
+        uint32_t callback;            /* the registered callback's .text offset (0x580), 0 none */
+        uint64_t next;                /* the sample of the next half boundary */
+        uint64_t requests, callbacks;
+        uint16_t pos;                 /* the playing half's next sample (256: none) */
+        int16_t play[2][EM_IOP_ADMA_HALF], filled[2][EM_IOP_ADMA_HALF];
+        uint8_t have_filled;
+    } adma;
     /* SIF DMA ids handed out (sceSifSetDma at host speed completes at once)
      * and, with the PS2 disc-drive timing switch, the id whose first
      * sceSifDmaStat has not run yet (0: none; em_iop_stream_sif_set_dma)
@@ -112,6 +135,10 @@ struct EmIopStream {
     struct { EmIopDriveReplayRead *reads; uint32_t n, counter; uint8_t keyed; EmIopDriveReplayStats stats; } replay;
     /* mixer ring */
     float pcm[EM_IOP_PCM_FRAMES * 2];
+    int32_t bus[EM_IOP_PCM_FRAMES][2][2];   /* the same frames per core (dry; em_iop_stream_mix_bus) */
+    int16_t input[EM_IOP_PCM_FRAMES][2];    /* core 1's sound data input per frame (the Auto DMA) */
+    EmIopEvolChange evol_ring[EM_IOP_EVOL_RING]; /* EVOL writes at their ring frame */
+    _Atomic uint64_t evol_write, evol_read;
     _Atomic uint64_t pcm_write, pcm_read;
     _Atomic uint64_t overruns, underruns, bad_rate;
     uint64_t digest;
@@ -147,36 +174,72 @@ static uint16_t voice_reg(int32_t v) { return (uint16_t)(((v % 24) << 1) | (v / 
 
 static const int32_t ADPCM_COEF[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
 
-/* Decode the 16-byte block at p->nax. The rules are the port's existing
- * decoder's (tools/audio_export.py decode_adpcm, used for every exported
- * clip): filter > 4 decodes as 0, shift > 12 as 12, prediction >> 6
- * without rounding, clamp to s16. A loop-start flag (bit 2) sets LSA. */
-static void spu_load_block(EmIopStream *s, EmIopSpuVoice *p)
+/* Decode the 16-byte block at p->nax: the prediction rounds,
+ * (s1 * f0 + s2 * f1 + 32) >> 6, measured against the fork's audio tap over
+ * an isolated original voice (docs/SPU2_OUTPUT.md "Voice path"; until
+ * 2026-12-07 it truncated, as the exporters did). Filter > 4 decodes as 0 and
+ * shift > 12 as 12 (unmeasured), clamp to s16. A loop-start flag (bit 2) sets
+ * LSA. */
+static void adpcm_decode(const uint8_t *b, int32_t *s1, int32_t *s2, int16_t *out, int n)
 {
-    const uint8_t *b = s->spu_ram + (p->nax & (EM_SPU_RAM_SIZE - 16));
     int shift = b[0] & 0xF, filter = b[0] >> 4, i;
     if (filter > 4)
         filter = 0;
     if (shift > 12)
         shift = 12;
-    p->flags = b[1];
-    if (p->flags & 4)
-        p->lsa = p->nax;
-    for (i = 0; i < 28; i++) {
+    for (i = 0; i < n; i++) {
         int nib = (b[2 + (i >> 1)] >> ((i & 1) * 4)) & 0xF;
         int32_t x;
         if (nib > 7)
             nib -= 16;
+#ifndef EM_IOP_MUTATE_TRUNCATE
         x = nib * (1 << (12 - shift)) +
-            ((p->s1 * ADPCM_COEF[filter][0] + p->s2 * ADPCM_COEF[filter][1]) >> 6);
+            ((*s1 * ADPCM_COEF[filter][0] + *s2 * ADPCM_COEF[filter][1] + 32) >> 6);
+#else
+        x = nib * (1 << (12 - shift)) +
+            ((*s1 * ADPCM_COEF[filter][0] + *s2 * ADPCM_COEF[filter][1]) >> 6);
+#endif
         if (x < -32768)
             x = -32768;
         if (x > 32767)
             x = 32767;
-        p->s2 = p->s1;
-        p->s1 = x;
-        p->block[i] = (int16_t)x;
+        *s2 = *s1;
+        *s1 = x;
+        out[i] = (int16_t)x;
     }
+}
+
+static void spu_load_block(EmIopStream *s, EmIopSpuVoice *p)
+{
+    const uint8_t *b = s->spu_ram + (p->nax & (EM_SPU_RAM_SIZE - 16));
+    p->flags = b[1];
+    if (p->flags & 4)
+        p->lsa = p->nax;
+    p->ahead_state = 0;
+    adpcm_decode(b, &p->s1, &p->s2, p->block, 28);
+}
+
+/* The interpolation reads three samples past the current one: near a block's
+ * end, the first three of the block the voice goes to next (spu_block_end's
+ * rule), decoded from the current history without changing the voice. The
+ * block is decoded again when the voice enters it. A non-repeating end has
+ * no next block: the voice is silent from there (the measured end,
+ * docs/SPU2_OUTPUT.md "The non-loop end"). */
+static void spu_look_ahead(EmIopStream *s, EmIopSpuVoice *p)
+{
+    uint32_t next;
+    int32_t s1 = p->s1, s2 = p->s2;
+    if (p->flags & 1) {
+        if (!(p->flags & 2)) {
+            p->ahead_state = 2;
+            return;
+        }
+        next = p->lsa;
+    } else {
+        next = (p->nax + 16) & (EM_SPU_RAM_SIZE - 1);
+    }
+    adpcm_decode(s->spu_ram + (next & (EM_SPU_RAM_SIZE - 16)), &s1, &s2, p->ahead, 3);
+    p->ahead_state = 1;
 }
 
 static void spu_key_on(EmIopStream *s, EmIopSpuVoice *p)
@@ -209,17 +272,37 @@ static void spu_block_end(EmIopStream *s, EmIopSpuVoice *p)
     spu_load_block(s, p);
 }
 
-/* One 48 kHz output sample of every keyed voice (no interpolation: the
- * streams run at pitch 0x1000; SPU2 Gaussian interpolation is not modelled,
- * as for the SFX voices). */
-static void spu_sample(EmIopStream *s, float *l, float *r)
+/* The voice volume word as a Q15 gain: the signed 15-bit value doubled
+ * (em_sfx_volume_gain's value, as an integer). */
+static int16_t volume_q15(uint16_t word)
+{
+    int32_t value = word & 0x7FFF;
+    if (value & 0x4000)
+        value -= 0x8000;
+    return em_spu2_sat16(value * 2);
+}
+
+/* One 48 kHz output sample of every keyed voice: the SPU2 Gaussian over the
+ * current decoded sample and the three after it, at the pitch counter's
+ * fraction, then ENVX (stepped first: output frame n since the key-on uses
+ * ENVX after n + 1 steps, the SFX voices' measured rule, docs/SPU2_OUTPUT.md
+ * "The envelope steps first"; until 2026-12-07 after the sample, which the
+ * stream capture cannot see: its attack lies inside the stream's silent
+ * start) and the voice volume as floored Q15 products
+ * (em_spu2_gauss.h; measured over an isolated original voice,
+ * docs/SPU2_OUTPUT.md "Voice path"; the window one sample earlier is refused
+ * there). The streams run at pitch 0x1000, so the fraction is 0: the
+ * Gaussian's weights over samples pos..pos+2. Until 2026-12-07 the decoded
+ * sample was played as it is. */
+static void spu_sample_bus(EmIopStream *s, int32_t sum[2][2])
 {
     int v;
-    *l = *r = 0.0f;
+    sum[0][0] = sum[0][1] = sum[1][0] = sum[1][1] = 0;
     for (v = 0; v < EM_IOP_VOICES; v++) {
         EmIopSpuVoice *p = &s->spu[v];
         uint32_t step;
-        float x;
+        int16_t window[4], x;
+        int k;
         if (!p->on)
             continue;
         if (p->env.phase == EM_SFX_ENV_OFF) {
@@ -228,10 +311,30 @@ static void spu_sample(EmIopStream *s, float *l, float *r)
         }
         if (s->tap)
             s->tap(s->tap_ctx, v, p->block[p->pos]);
-        x = (float)p->block[p->pos] / 32768.0f * ((float)p->env.level / 32768.0f);
-        *l += x * em_sfx_volume_gain(p->vol[0]);
-        *r += x * em_sfx_volume_gain(p->vol[1]);
+        if (p->pos + 3 >= 28 && !p->ahead_state)
+            spu_look_ahead(s, p);
+        if (p->pos + 3 < 28 || p->ahead_state == 1) {
+            for (k = 0; k < 4; k++) {
+                int at = (int)p->pos + k;
+                window[k] = at < 28 ? p->block[at] : p->ahead[at - 28];
+            }
+#ifndef EM_IOP_MUTATE_ENV_LATE
+            em_sfx_envelope_step(&p->env);
+#endif
+#ifndef EM_IOP_MUTATE_NO_GAUSS
+            x = em_spu2_q15(em_spu2_interp4(window, p->counter), (int16_t)p->env.level);
+#else
+            x = em_spu2_q15(window[0], (int16_t)p->env.level);
+#endif
+            sum[v / 24][0] += em_spu2_q15(x, volume_q15(p->vol[0]));
+            sum[v / 24][1] += em_spu2_q15(x, volume_q15(p->vol[1]));
+        }
+#ifndef EM_IOP_MUTATE_ENV_LATE
+        else
+            em_sfx_envelope_step(&p->env);
+#else
         em_sfx_envelope_step(&p->env);
+#endif
         step = p->pitch > 0x3FFF ? 0x3FFFu : p->pitch;
         p->counter += step;
         while (p->counter >= 0x1000u && p->on) {
@@ -242,8 +345,9 @@ static void spu_sample(EmIopStream *s, float *l, float *r)
     }
 }
 
-/* The ring the audio thread drains; every frame also feeds the digest. */
-static void pcm_push(EmIopStream *s, float l, float r)
+/* The ring the audio thread drains; every frame also feeds the digest. The
+ * frame's per-core sums go beside it (em_iop_stream_mix_bus). */
+static void pcm_push(EmIopStream *s, float l, float r, const int32_t sum[2][2], const int16_t in[2])
 {
     uint64_t w = atomic_load_explicit(&s->pcm_write, memory_order_relaxed);
     uint64_t rd = atomic_load_explicit(&s->pcm_read, memory_order_acquire);
@@ -262,16 +366,95 @@ static void pcm_push(EmIopStream *s, float l, float r)
     }
     s->pcm[(w % EM_IOP_PCM_FRAMES) * 2] = l;
     s->pcm[(w % EM_IOP_PCM_FRAMES) * 2 + 1] = r;
+    memcpy(s->bus[w % EM_IOP_PCM_FRAMES], sum, sizeof s->bus[0]);
+    s->input[w % EM_IOP_PCM_FRAMES][0] = in[0];
+    s->input[w % EM_IOP_PCM_FRAMES][1] = in[1];
     atomic_store_explicit(&s->pcm_write, w + 1, memory_order_release);
+}
+
+/* An EVOL write for the SPU2 core stage, at the ring frame the next sample
+ * takes (the 0x16 command lands between two rendered samples). A full ring
+ * drops the oldest pending change's place: counted as an overrun. */
+static void change_push(EmIopStream *s, int core, uint16_t kind)
+{
+    const uint64_t w = atomic_load_explicit(&s->evol_write, memory_order_relaxed);
+    const uint64_t r = atomic_load_explicit(&s->evol_read, memory_order_acquire);
+    if (w - r >= EM_IOP_EVOL_RING) {
+        atomic_fetch_add_explicit(&s->overruns, 1, memory_order_relaxed);
+        return;
+    }
+    EmIopEvolChange *e = &s->evol_ring[w % EM_IOP_EVOL_RING];
+    e->frame = atomic_load_explicit(&s->pcm_write, memory_order_relaxed);
+    e->core = (uint16_t)core;
+    e->kind = kind;
+    switch (kind) {
+    case EM_IOP_CHANGE_MASTER: e->left = s->mvol[core][0]; e->right = s->mvol[core][1]; break;
+    case EM_IOP_CHANGE_BVOL: e->left = s->bvol[core][0]; e->right = s->bvol[core][1]; break;
+    case EM_IOP_CHANGE_MMIX: e->left = s->mmix[core]; e->right = 0; break;
+    default: e->left = s->evol[core][0]; e->right = s->evol[core][1]; break;
+    }
+    atomic_store_explicit(&s->evol_write, w + 1, memory_order_release);
+}
+
+static void evol_push(EmIopStream *s, int core) { change_push(s, core, EM_IOP_CHANGE_EVOL); }
+
+/* Core 1's sound data input for the next sample (the Auto DMA, EM_IOP_ADMA_*): at a half
+ * boundary the half the last request filled starts to play, the next staging half is moved
+ * into the input area and channel 1's callback runs (the driver's 0x580 refills the half just
+ * moved); the data it mixes plays from the third boundary on. */
+static void adma_sample(EmIopStream *s, int16_t in[2])
+{
+    in[0] = in[1] = 0;
+    if (!s->adma.on)
+        return;
+    if (s->samples == s->adma.next) {
+        const uint8_t *half = s->drv.staging + 0x400u * s->adma.half;
+        int k;
+        s->adma.pos = 0;
+#ifndef EM_IOP_MUTATE_ADMA_EARLY
+        if (s->adma.have_filled)
+            memcpy(s->adma.play, s->adma.filled, sizeof s->adma.play);
+        else
+            memset(s->adma.play, 0, sizeof s->adma.play);
+#endif
+        for (k = 0; k < EM_IOP_ADMA_HALF; k++) {
+            s->adma.filled[0][k] = (int16_t)rd16(half + 2 * k);
+            s->adma.filled[1][k] = (int16_t)rd16(half + 0x200 + 2 * k);
+        }
+        s->adma.have_filled = 1;
+#ifdef EM_IOP_MUTATE_ADMA_EARLY  /* test-only: the half moved now plays at once (512 samples) */
+        memcpy(s->adma.play, s->adma.filled, sizeof s->adma.play);
+#endif
+        s->adma.half ^= 1;
+        s->adma.requests++;
+        s->adma.next += EM_IOP_ADMA_HALF;
+        if (s->adma.callback) {
+            s->adma.callbacks++;
+            if (s->adma.callback != 0x580 || em_iop_stream_drv_pcm_callback(s) < 0) {
+                fault(s, EM_IOP_DRV(0x580), EM_IOP_FAULT_UNSUPPORTED);
+                return;
+            }
+        }
+    }
+    if (s->adma.pos < EM_IOP_ADMA_HALF) {
+        in[0] = s->adma.play[0][s->adma.pos];
+        in[1] = s->adma.play[1][s->adma.pos];
+        s->adma.pos++;
+    }
 }
 
 static void spu_render_to(EmIopStream *s, uint64_t half_line)
 {
     const uint64_t target = half_line * SAMPLES_NUM / SAMPLES_DEN;
-    while (s->samples < target) {
+    while (s->samples < target && !latched(s)) {
         float l, r;
-        spu_sample(s, &l, &r);
-        pcm_push(s, l, r);
+        int32_t sum[2][2];
+        int16_t in[2];
+        adma_sample(s, in);
+        spu_sample_bus(s, sum);
+        l = (float)(sum[0][0] + sum[1][0]) / 32768.0f;
+        r = (float)(sum[0][1] + sum[1][1]) / 32768.0f;
+        pcm_push(s, l, r, (const int32_t (*)[2])sum, in);
         s->samples++;
     }
 }
@@ -292,13 +475,31 @@ static void sd_set_param(void *ctx, uint16_t reg, uint16_t value)
 {
     EmIopStream *s = ctx;
     EmIopSpuVoice *p;
+    if ((reg & 0xFFFE) == 0x0800) {       /* MMIX (command 0x4E) */
+        s->mmix[reg & 1] = value;
+        change_push(s, reg & 1, EM_IOP_CHANGE_MMIX);
+        return;
+    }
     if (reg & 0x80) {                     /* core parameters */
+        if ((reg & 0xFF7E) == 0x0900 || (reg & 0xFF7E) == 0x0A00) {
+            s->mvol[reg & 1][(reg & 0xFF7E) == 0x0A00] = value;  /* MVOLL / MVOLR */
+            change_push(s, reg & 1, EM_IOP_CHANGE_MASTER);
+            return;
+        }
+        if ((reg & 0xFF7E) == 0x0F00 || (reg & 0xFF7E) == 0x1000) {
+            s->bvol[reg & 1][(reg & 0xFF7E) == 0x1000] = value;  /* BVOLL / BVOLR */
+            change_push(s, reg & 1, EM_IOP_CHANGE_BVOL);
+            return;
+        }
         if ((reg & 0xFF7E) == 0x0B00)
             s->evol[reg & 1][0] = value;  /* EVOLL */
         else if ((reg & 0xFF7E) == 0x0C00)
             s->evol[reg & 1][1] = value;  /* EVOLR */
-        else
+        else {
             fault(s, EM_IOP_DRV(0x314C), EM_IOP_FAULT_UNSUPPORTED);
+            return;
+        }
+        evol_push(s, reg & 1);
         return;
     }
     if (!(p = reg_voice(s, reg)))
@@ -403,6 +604,85 @@ static int32_t sd_voice_trans_status(void *ctx, int16_t channel, int16_t flag)
     return s->trans_busy ? 0 : 1;
 }
 
+/* libsd 23 as the fork's register log shows it after command 0x15 (decomp
+ * build/sndpics/orig/g75_area20_area21/spu_ev_r1878_1884, the AREA21 movie's
+ * end): the core's effect off, EVOLL / EVOLR = the depths, the mode's reverb
+ * registers and ESA, the effect on again, all within two samples. The live
+ * stage keeps the boot's mode 4 (the only mode sent; its register words
+ * equal the logged ones), so the depths are the change: an EVOL write. */
+static void sd_set_effect_attr(void *ctx, int32_t core, int32_t mode, int16_t depth_left, int16_t depth_right)
+{
+    EmIopStream *s = ctx;
+    if (core < 0 || core > 1) {
+        fault(s, EM_IOP_DRV(0x31A4), EM_IOP_FAULT_BAD_INDEX);
+        return;
+    }
+    s->effect_mode[core] = mode;
+    s->evol[core][0] = (uint16_t)depth_left;
+    s->evol[core][1] = (uint16_t)depth_right;
+    evol_push(s, core);
+}
+
+/* libsd 11: command 0x15's effect enable after libsd 23 (already on again in
+ * the log); kept, no output change. */
+static void sd_set_core_attr(void *ctx, uint16_t entry, uint16_t value)
+{
+    EmIopStream *s = ctx;
+    s->core_attr[0] = entry;
+    s->core_attr[1] = value;
+}
+
+/* libsd 18 on channel 1 (core 1's sound data input; the only channel the driver starts):
+ * mode 0x10 (SD_TRANS_MODE_WRITE | SD_BLOCK_LOOP) over the 0x800-byte staging buffer starts the
+ * Auto DMA, the first half boundary EM_IOP_ADMA_FIRST samples on (the fork's); mode 2
+ * (SD_TRANS_MODE_STOP) stops it, and the input is silent from the next sample (the fork's
+ * input stops at the stop's own sample). */
+static void sd_block_trans(void *ctx, int16_t channel, uint16_t mode, const uint8_t *data, uint32_t size)
+{
+    EmIopStream *s = ctx;
+    if (channel != 1) {
+        fault(s, EM_IOP_DRV(0x3184), EM_IOP_FAULT_UNSUPPORTED);
+        return;
+    }
+    if (mode == 0x10 && data == s->drv.staging && size == 0x800) {
+        s->adma.on = 1;
+        s->adma.half = 0;
+        s->adma.next = s->samples + EM_IOP_ADMA_FIRST;
+        s->adma.pos = EM_IOP_ADMA_HALF;
+        s->adma.have_filled = 0;
+        s->adma.requests = 0;
+        return;
+    }
+    if (mode == 2) {
+        s->adma.on = 0;
+        return;
+    }
+    fault(s, EM_IOP_DRV(0x3184), EM_IOP_FAULT_UNSUPPORTED);
+}
+
+/* libsd 20: bit 24 = the staging half the next request moves (after a request, the other
+ * one), so 0x580 refills the half just moved. */
+static uint32_t sd_block_trans_status(void *ctx, int16_t channel, int16_t flag)
+{
+    EmIopStream *s = ctx;
+    (void)flag;
+    if (channel != 1) {
+        fault(s, EM_IOP_DRV(0x3194), EM_IOP_FAULT_UNSUPPORTED);
+        return 0;
+    }
+    return (uint32_t)s->adma.half << 24;
+}
+
+static void sd_set_trans_callback(void *ctx, int16_t channel, uint32_t callback)
+{
+    EmIopStream *s = ctx;
+    if (channel != 1 || (callback != 0 && callback != 0x580)) {
+        fault(s, EM_IOP_DRV(0x319C), EM_IOP_FAULT_UNSUPPORTED);
+        return;
+    }
+    s->adma.callback = callback;
+}
+
 static void default_libsd(EmIopStream *s)
 {
     s->sd.ctx = s;
@@ -413,6 +693,11 @@ static void default_libsd(EmIopStream *s)
     s->sd.get_addr = sd_get_addr;
     s->sd.voice_trans = sd_voice_trans;
     s->sd.voice_trans_status = sd_voice_trans_status;
+    s->sd.set_core_attr = sd_set_core_attr;
+    s->sd.set_effect_attr = sd_set_effect_attr;
+    s->sd.block_trans = sd_block_trans;
+    s->sd.block_trans_status = sd_block_trans_status;
+    s->sd.set_trans_callback = sd_set_trans_callback;
 }
 
 /* ======================================================================== *
@@ -425,10 +710,16 @@ EmIopStream *em_iop_stream_create(void)
     if (!s)
         return NULL;
     default_libsd(s);
+    for (int c = 0; c < 2; ++c) {
+        s->mvol[c][0] = s->mvol[c][1] = 0x3FFF;
+        s->effect_mode[c] = -1;
+    }
     s->heap_next = IOP_HEAP_FIRST;
     s->digest = 0xCBF29CE484222325ull;
     atomic_init(&s->pcm_write, 0);
     atomic_init(&s->pcm_read, 0);
+    atomic_init(&s->evol_write, 0);
+    atomic_init(&s->evol_read, 0);
     atomic_init(&s->overruns, 0);
     atomic_init(&s->underruns, 0);
     atomic_init(&s->bad_rate, 0);
@@ -450,6 +741,27 @@ void em_iop_stream_mixer_range(size_t *offset, size_t *size)
 {
     *offset = offsetof(EmIopStream, pcm);
     *size = offsetof(EmIopStream, digest) + sizeof(((EmIopStream *)0)->digest) - *offset;
+}
+
+size_t em_iop_stream_pcm_leftovers(uint32_t buffer, uint32_t size, size_t out[][2], size_t max)
+{
+    const size_t r[6][2] = {
+        {offsetof(EmIopStream, iop_ram) + buffer, size},
+        {offsetof(EmIopStream, drv) + offsetof(EmIopDriver, staging), sizeof(((EmIopDriver *)0)->staging)},
+        {offsetof(EmIopStream, adma.half), 1},
+        {offsetof(EmIopStream, adma.requests),
+         offsetof(EmIopStream, adma) + sizeof(((EmIopStream *)0)->adma) - offsetof(EmIopStream, adma.requests)},
+        {offsetof(EmIopStream, drv) + offsetof(EmIopDriver, pcm_input_commands), sizeof(uint32_t)},
+        {offsetof(EmIopStream, sif_ids), sizeof(int32_t)},
+    };
+    size_t n = 0;
+    if (buffer > EM_IOP_RAM_SIZE || size > EM_IOP_RAM_SIZE - buffer)
+        return 0;
+    for (; n < 6 && n < max; n++) {
+        out[n][0] = r[n][0];
+        out[n][1] = r[n][1];
+    }
+    return n;
 }
 
 void em_iop_stream_set_libsd(EmIopStream *s, const EmIopLibsd *sd)
@@ -478,6 +790,16 @@ EmIopSpuVoice *em_iop_stream_spu_voice(EmIopStream *s, int voice)
 uint16_t em_iop_stream_effect_volume(const EmIopStream *s, int core, int side)
 {
     return s->evol[core & 1][side & 1];
+}
+
+uint16_t em_iop_stream_master_volume(const EmIopStream *s, int core, int side)
+{
+    return s->mvol[core & 1][side & 1];
+}
+
+int32_t em_iop_stream_effect_mode(const EmIopStream *s, int core)
+{
+    return s->effect_mode[core & 1];
 }
 
 int em_iop_stream_set_tick_phase(EmIopStream *s, uint32_t half_lines)
@@ -532,32 +854,30 @@ void em_iop_stream_set_tap(EmIopStream *s, EmIopStreamTap fn, void *ctx)
 
 int em_iop_stream_disc_load(EmIopStreamDisc *disc, const char *path)
 {
-    FILE *f;
+    EmFileMap map;
     long size;
-    uint8_t *b;
+    const uint8_t *b;
     uint32_t rows, i, table;
     memset(disc, 0, sizeof *disc);
-    if (!(f = fopen(path, "rb"))) {
-        fprintf(stderr, "iop_stream: cannot open %s (run tools/export_streams.py)\n", path);
+    /* The whole file as read-only bytes; only the sectors a stream reads
+     * become resident (em_file_map.h). */
+    if (em_file_map_open(&map, path) != 0) {
+        fprintf(stderr, "iop_stream: cannot read %s (run tools/export_streams.py)\n", path);
         return -1;
     }
-    if (fseek(f, 0, SEEK_END) || (size = ftell(f)) < (long)EMST_HEADER || fseek(f, 0, SEEK_SET)) {
-        fclose(f);
+    if (map.size < EMST_HEADER) {
+        em_file_map_close(&map);
         fprintf(stderr, "iop_stream: %s is not an EMST file\n", path);
         return -1;
     }
-    if (!(b = malloc((size_t)size)) || fread(b, 1, (size_t)size, f) != (size_t)size) {
-        fclose(f);
-        free(b);
-        fprintf(stderr, "iop_stream: cannot read %s\n", path);
-        return -1;
-    }
-    fclose(f);
+    b = map.data;
+    size = (long)map.size;
     if (memcmp(b, "EMST", 4) || rd32(b + 4) != 1 || rd32(b + 0x18) != 68 || rd32(b + 0x1C) != 179 ||
         rd32(b + 0x24) != 0)
         goto bad;
     disc->blob = b;
     disc->size = (size_t)size;
+    disc->mapped = map.mapped;
     for (i = 0; i < 2; i++) {
         disc->lsn[i] = rd32(b + 0x08 + 4 * i);
         disc->sectors[i] = rd32(b + 0x10 + 4 * i);
@@ -589,14 +909,15 @@ int em_iop_stream_disc_load(EmIopStreamDisc *disc, const char *path)
     return 0;
 bad:
     fprintf(stderr, "iop_stream: %s is not a valid EMST 1 file\n", path);
-    free(b);
+    em_file_map_close(&map);
     memset(disc, 0, sizeof *disc);
     return -1;
 }
 
 void em_iop_stream_disc_free(EmIopStreamDisc *disc)
 {
-    free(disc->blob);
+    EmFileMap map = {disc->blob, disc->size, disc->mapped};
+    em_file_map_close(&map);
     memset(disc, 0, sizeof *disc);
 }
 
@@ -1244,6 +1565,14 @@ void em_iop_stream_loader_read(EmIopStream *s, uint32_t lsn, uint32_t sectors, i
 }
 void em_iop_stream_set_ps2_drive_timing(EmIopStream *s, int on) { s->ps2_drive_timing = on != 0; }
 int em_iop_stream_ps2_drive_timing(const EmIopStream *s) { return s->ps2_drive_timing; }
+int em_iop_stream_drive_head(const EmIopStream *s, uint32_t *sector)
+{
+    if (!s || !s->head_known)
+        return 0;
+    if (sector)
+        *sector = s->head;
+    return 1;
+}
 
 /* ---- the lanes' worker adapters (ctx: first member is the stream) -------- */
 
@@ -1311,6 +1640,160 @@ static EmIopStreamVoice *drv_voice(EmIopStream *s, uint32_t fn, int64_t v)
     return &s->drv.voice[v];
 }
 
+/* The sixteen PCM input records, .bss 0x8680 + 0x20 * i (EmIopDriver.records). */
+static uint32_t *pcm_record(EmIopStream *s, uint32_t fn, uint32_t i)
+{
+    if (i >= EM_IOP_PCM_RECORDS) {
+        fault(s, EM_IOP_DRV(fn), EM_IOP_FAULT_BAD_INDEX);
+        return NULL;
+    }
+    return &s->drv.records[8 * i];
+}
+
+/* 0x634's PCM input handlers, 0x46..0x4F (dispatcher targets 0x1060..0x15F4). The masked
+ * commands (0x4A, 0x4B, 0x4C, 0x4F) take records 0..15 by the bits of word 1. */
+static int pcm_command(EmIopStream *s, const uint32_t c[4])
+{
+    EmIopDriver *d = &s->drv;
+    uint32_t *r, i;
+    switch (c[0]) {
+    case 0x46:  /* 0x1060: the input's start */
+        if (!s->sd.block_trans || !s->sd.set_trans_callback)
+            return fault(s, EM_IOP_DRV(0x1060), EM_IOP_FAULT_UNSUPPORTED);
+        memset(d->staging, 0, sizeof d->staging);
+        memset(d->records, 0, sizeof d->records);
+        s->sd.block_trans(s->sd.ctx, 1, 0x10, d->staging, 0x800);
+        s->sd.set_trans_callback(s->sd.ctx, 1, 0x580);
+        s->sd.set_param(s->sd.ctx, 0xF81, 0x7FFF);    /* core 1's BVOLL / BVOLR */
+        s->sd.set_param(s->sd.ctx, 0x1081, 0x7FFF);
+        break;
+    case 0x47:  /* 0x10D0: the input's stop */
+        if (!s->sd.block_trans || !s->sd.set_trans_callback)
+            return fault(s, EM_IOP_DRV(0x10D0), EM_IOP_FAULT_UNSUPPORTED);
+        s->sd.block_trans(s->sd.ctx, 1, 2, NULL, 0);
+        s->sd.set_trans_callback(s->sd.ctx, 1, 0);
+        s->sd.set_param(s->sd.ctx, 0xF81, 0);
+        s->sd.set_param(s->sd.ctx, 0x1081, 0);
+        break;
+    case 0x48:  /* 0x1110: record (int32) word1 >> 24 */
+        if (!(r = pcm_record(s, 0x1110, (uint32_t)((int32_t)c[1] >> 24))))
+            return -1;
+        r[0] = 0x200000;
+        r[4] = c[1] & 0xFFFF;         /* the step */
+        r[7] = c[1] & 0xFF0000;       /* the shift 0x4B switches on */
+        r[1] = c[2];                  /* the IOP buffer */
+        r[2] = c[3];                  /* its size */
+        break;
+    case 0x49:  /* 0x1200: record word1 cleared */
+        if (!(r = pcm_record(s, 0x1200, c[1])))
+            return -1;
+        memset(r, 0, 0x20);
+        break;
+    case 0x4A:  /* 0x152C: the volumes */
+        for (i = 0; i < EM_IOP_PCM_RECORDS; i++)
+            if (c[1] & (1u << i)) {
+                d->records[8 * i + 5] = c[2];
+                d->records[8 * i + 6] = c[3];
+            }
+        break;
+    case 0x4B:  /* 0x1330: on */
+        for (i = 0; i < EM_IOP_PCM_RECORDS; i++)
+            if (c[1] & (1u << i))
+                d->records[8 * i + 4] |= d->records[8 * i + 7];
+        break;
+    case 0x4C:  /* 0x1404: off */
+        for (i = 0; i < EM_IOP_PCM_RECORDS; i++)
+            if (c[1] & (1u << i))
+                d->records[8 * i + 4] &= ~d->records[8 * i + 7];
+        break;
+    case 0x4D:  /* 0x14F4: the offset */
+        if (!(r = pcm_record(s, 0x14F4, c[1])))
+            return -1;
+        r[3] = c[2];
+        break;
+    case 0x4E:  /* 0x123C: MMIX of both cores, 4: 0xFFFC, 8: 0xFFCC, else none */
+        if (c[1] == 4 || c[1] == 8)
+            for (i = 0; i < 2; i++)
+                s->sd.set_param(s->sd.ctx, (uint16_t)(0x800 | i), c[1] == 4 ? 0xFFFC : 0xFFCC);
+        break;
+    case 0x4F:  /* 0x15F4: the end offset, word 2 when word 3 is 1, else 0x200000 */
+        for (i = 0; i < EM_IOP_PCM_RECORDS; i++)
+            if (c[1] & (1u << i))
+                d->records[8 * i] = c[3] == 1 ? c[2] : 0x200000;
+        break;
+    }
+    return latched(s) ? -1 : 0;
+}
+
+/* 0x3030's step (em_iop_stream.h): the signed product's low word, shifted
+ * right 15 as an unsigned word, added to the staging sample; the low 16 bits
+ * are stored (no saturation). */
+int16_t em_iop_stream_pcm_mix(int16_t out, uint32_t volume, int16_t source)
+{
+#ifdef EM_IOP_MUTATE_PCM_UNITY   /* test-only: the source as it is wherever the volume is not 0 */
+    if (volume)
+        return (int16_t)(uint16_t)((uint32_t)(int32_t)out + (uint32_t)(int32_t)source);
+#endif
+    const uint32_t lo = (uint32_t)((int64_t)(int32_t)volume * source);
+    return (int16_t)(uint16_t)((uint32_t)(int32_t)out + (lo >> 15));
+}
+
+/* 0x3030 (records, staging + off, 0x200, records + 0x200): for each record
+ * whose shift (+0x10's high half) is set: an offset at the end offset takes
+ * the path the port does not model (fault); an offset at the size wraps to
+ * 0; then 256 samples, sample i from the IOP buffer at the offset +
+ * 2 * ((2i) >> shift), go into the left (x +0x14) and right (x +0x18)
+ * halves; the offset advances by the step. The adds that would trap on an
+ * overflow fault here. */
+static int pcm_mix(EmIopStream *s, uint32_t off)
+{
+    EmIopDriver *d = &s->drv;
+    uint32_t r;
+    for (r = 0; r < EM_IOP_PCM_RECORDS; r++) {
+        uint32_t *rec = &d->records[8 * r];
+        const uint32_t shift = rec[4] >> 16, step = rec[4] & 0xFFFF;
+        uint32_t pos = rec[3], i;
+        int32_t next;
+        if (shift == 0)
+            continue;
+        if (pos == rec[0])
+            return fault(s, EM_IOP_DRV(0x3088), EM_IOP_FAULT_UNSUPPORTED);
+        if (pos == rec[2])
+            pos = 0;
+        for (i = 0; i < 0x200; i += 2) {
+            const uint32_t at = rec[1] + pos, idx = (i >> (shift & 31)) * 2;
+            int32_t addr;
+            uint8_t *left = d->staging + off + i, *right = left + 0x200;
+            int16_t x;
+            if (__builtin_add_overflow((int32_t)at, (int32_t)idx, &addr))
+                return fault(s, EM_IOP_DRV(0x30A8), EM_IOP_FAULT_BAD_INDEX);
+            if (addr < 0 || (uint32_t)addr > EM_IOP_RAM_SIZE - 2 || (addr & 1))
+                return fault(s, EM_IOP_DRV(0x30AC), EM_IOP_FAULT_BAD_INDEX);
+            x = (int16_t)rd16(s->iop_ram + addr);
+            wr16(left, (uint16_t)em_iop_stream_pcm_mix((int16_t)rd16(left), rec[5], x));
+            wr16(right, (uint16_t)em_iop_stream_pcm_mix((int16_t)rd16(right), rec[6], x));
+        }
+        if (__builtin_add_overflow((int32_t)pos, (int32_t)step, &next))
+            return fault(s, EM_IOP_DRV(0x30F0), EM_IOP_FAULT_BAD_INDEX);
+        rec[3] = (uint32_t)next;
+    }
+    return 0;
+}
+
+int em_iop_stream_drv_pcm_callback(EmIopStream *s)
+{
+    uint32_t off;
+    if (latched(s))
+        return -1;
+    if (!s->sd.block_trans_status)
+        return fault(s, EM_IOP_DRV(0x580), EM_IOP_FAULT_UNSUPPORTED);
+    off = s->sd.block_trans_status(s->sd.ctx, 1, 0) & 0x1000000 ? 0 : 0x400;
+    memset(s->drv.staging + off, 0, 0x400);
+    if (pcm_mix(s, off) < 0)
+        return -1;
+    return latched(s) ? -1 : 1;
+}
+
 /* 0x634 for the stream commands. Commands outside the subset go to the
  * forward sink (the SFX driver's commands) at this same point. */
 int em_iop_stream_drv_command(EmIopStream *s, const uint32_t c[4])
@@ -1326,6 +1809,23 @@ int em_iop_stream_drv_command(EmIopStream *s, const uint32_t c[4])
         s->sd.set_param(s->sd.ctx, (uint16_t)((c[1] & 0xFFFF) | 0xB80), (uint16_t)c[2]);
         s->sd.set_param(s->sd.ctx, (uint16_t)((c[1] & 0xFFFF) | 0xC80), (uint16_t)c[3]);
         break;
+    case 0x15:  /* effect mode: libsd 23 (core word 1, mode word 2, depths 0), then libsd 11's
+                 * effect enable (core | 2) = 1 */
+        if (!s->sd.set_effect_attr || !s->sd.set_core_attr)
+            return fault(s, EM_IOP_DRV(0xC38), EM_IOP_FAULT_UNSUPPORTED);
+        s->sd.set_effect_attr(s->sd.ctx, (int32_t)c[1], (int32_t)c[2], 0, 0);
+        s->sd.set_core_attr(s->sd.ctx, (uint16_t)((c[1] & 0xFFFF) | 2), 1);
+        break;
+    case 0x28:  /* master volume: MVOLL / MVOLR of core c[1] */
+        s->sd.set_param(s->sd.ctx, (uint16_t)((c[1] & 0xFFFF) | 0x980), (uint16_t)c[2]);
+        s->sd.set_param(s->sd.ctx, (uint16_t)((c[1] & 0xFFFF) | 0xA80), (uint16_t)c[3]);
+        break;
+    case 0x46: case 0x47: case 0x48: case 0x49: case 0x4A:
+    case 0x4B: case 0x4C: case 0x4D: case 0x4E: case 0x4F:
+        /* The PCM input path (the movie player's: 00206210's set-up 0x46 / 0x48 / 0x4E,
+         * 00206520's key-on 0x4D / 0x4A / 0x4B, 00206320's stop 0x4A / 0x4C / 0x49 / 0x47). */
+        d->pcm_input_commands++;
+        return pcm_command(s, c);
     case 0x3C:  /* clear .bss 0x8680 (0x200), the voice table (0x9C0), the queue (0x600) */
         memset(d->records, 0, sizeof d->records);
         memset(d->voice, 0, sizeof d->voice);
@@ -1625,18 +2125,58 @@ static int driver_tick(EmIopStream *s)
     return em_iop_stream_drv_consume(s);
 }
 
-int em_iop_stream_field(EmIopStream *s)
+/* 001152D8's per-field RPC 0x64: the queued commands go into the driver's
+ * ring; the reply (0x200 bytes into D_002817C0) is the driver's status block
+ * as its last tick wrote it. */
+int em_iop_stream_exchange_now(EmIopStream *s)
 {
-    uint64_t end, h;
     if (latched(s))
         return -1;
-    /* 001152D8's per-field RPC 0x64: the queued commands go into the driver's
-     * ring; the reply (0x200 bytes into D_002817C0) is the driver's status
-     * block as its last tick wrote it. */
     if (em_iop_stream_drv_rpc(s, &s->ee_queue[0][0], s->ee_count * 16u))
         return -1;
     s->ee_count = 0;
     memcpy(s->ee_status, s->drv.status, sizeof s->ee_status);
+    return 0;
+}
+
+int em_iop_stream_render_to_sample(EmIopStream *s, uint64_t sample)
+{
+    if (latched(s))
+        return -1;
+    while (s->samples < sample && !latched(s)) {
+        int32_t sum[2][2];
+        int16_t in[2];
+        adma_sample(s, in);
+        spu_sample_bus(s, sum);
+        pcm_push(s, (float)(sum[0][0] + sum[1][0]) / 32768.0f, (float)(sum[0][1] + sum[1][1]) / 32768.0f,
+                 (const int32_t (*)[2])sum, in);
+        s->samples++;
+    }
+    return latched(s) ? -1 : 0;
+}
+
+int em_iop_stream_tick_now(EmIopStream *s)
+{
+    if (latched(s))
+        return -1;
+    return driver_tick(s);
+}
+
+void em_iop_stream_adma_state(const EmIopStream *s, EmIopAdmaState *out)
+{
+    out->on = s->adma.on;
+    out->half = s->adma.half;
+    out->callback = s->adma.callback != 0;
+    out->next = s->adma.next;
+    out->requests = s->adma.requests;
+    out->callbacks = s->adma.callbacks;
+}
+
+int em_iop_stream_field(EmIopStream *s)
+{
+    uint64_t end, h;
+    if (em_iop_stream_exchange_now(s))
+        return -1;
     end = s->half_lines + HALF_LINES_PER_FIELD;
     /* The next tick after half_lines on the grid (half_lines + tick_phase)
      * = 0 mod 128; with tick_phase 0 the multiples of 128. */
@@ -1668,12 +2208,68 @@ void em_iop_stream_mix(EmIopStream *s, float *out, int frames, int device_rate)
     w = atomic_load_explicit(&s->pcm_write, memory_order_acquire);
     n = w - r < (uint64_t)frames ? w - r : (uint64_t)frames;
     for (i = 0; i < n; i++) {
-        out[2 * i] += s->pcm[((r + i) % EM_IOP_PCM_FRAMES) * 2];
-        out[2 * i + 1] += s->pcm[((r + i) % EM_IOP_PCM_FRAMES) * 2 + 1];
+        /* the voices, and core 1's sound data input as it is (no BVOL: the dry mix has no stage) */
+        out[2 * i] += s->pcm[((r + i) % EM_IOP_PCM_FRAMES) * 2] +
+                      (float)s->input[(r + i) % EM_IOP_PCM_FRAMES][0] / 32768.0f;
+        out[2 * i + 1] += s->pcm[((r + i) % EM_IOP_PCM_FRAMES) * 2 + 1] +
+                          (float)s->input[(r + i) % EM_IOP_PCM_FRAMES][1] / 32768.0f;
     }
+    atomic_store_explicit(&s->pcm_read, r + n, memory_order_release);
+    /* no core stage here: its register changes are dropped */
+    atomic_store_explicit(&s->evol_read, atomic_load_explicit(&s->evol_write, memory_order_acquire),
+                          memory_order_release);
+    if (n < (uint64_t)frames)
+        atomic_fetch_add_explicit(&s->underruns, (uint64_t)frames - n, memory_order_relaxed);
+}
+
+int em_iop_stream_mix_bus(EmIopStream *s, int32_t (*bus)[2][2][2], int frames, int device_rate,
+                          EmIopEvolChange *changes, int max_changes)
+{
+    return em_iop_stream_mix_bus_input(s, bus, NULL, frames, device_rate, changes, max_changes);
+}
+
+int em_iop_stream_mix_bus_input(EmIopStream *s, int32_t (*bus)[2][2][2], int16_t (*input)[2], int frames,
+                                int device_rate, EmIopEvolChange *changes, int max_changes)
+{
+    uint64_t r, w, n, i, er, ew;
+    int count = 0;
+    if (!s || frames <= 0)
+        return 0;
+    if (device_rate != 48000) {
+        atomic_fetch_add_explicit(&s->bad_rate, 1, memory_order_relaxed);
+        return 0;
+    }
+    r = atomic_load_explicit(&s->pcm_read, memory_order_relaxed);
+    w = atomic_load_explicit(&s->pcm_write, memory_order_acquire);
+    n = w - r < (uint64_t)frames ? w - r : (uint64_t)frames;
+    for (i = 0; i < n; i++) {
+        const int32_t (*b)[2] = s->bus[(r + i) % EM_IOP_PCM_FRAMES];
+        bus[i][0][0][0] += b[0][0];   /* dry only: VMIXEL / VMIXER leave the stream voices out */
+        bus[i][0][0][1] += b[0][1];
+        bus[i][1][0][0] += b[1][0];
+        bus[i][1][0][1] += b[1][1];
+        if (input) {
+            input[i][0] = s->input[(r + i) % EM_IOP_PCM_FRAMES][0];
+            input[i][1] = s->input[(r + i) % EM_IOP_PCM_FRAMES][1];
+        }
+    }
+    /* the EVOL writes up to the last frame taken, each at its offset in this call (an
+     * earlier frame than the first: offset 0); later ones wait for their frame */
+    er = atomic_load_explicit(&s->evol_read, memory_order_relaxed);
+    ew = atomic_load_explicit(&s->evol_write, memory_order_acquire);
+    while (er != ew && count < max_changes) {
+        EmIopEvolChange e = s->evol_ring[er % EM_IOP_EVOL_RING];
+        if (e.frame >= r + n)
+            break;
+        e.frame = e.frame > r ? e.frame - r : 0;
+        changes[count++] = e;
+        er++;
+    }
+    atomic_store_explicit(&s->evol_read, er, memory_order_release);
     atomic_store_explicit(&s->pcm_read, r + n, memory_order_release);
     if (n < (uint64_t)frames)
         atomic_fetch_add_explicit(&s->underruns, (uint64_t)frames - n, memory_order_relaxed);
+    return count;
 }
 
 void em_iop_stream_mix_counters(const EmIopStream *s, uint64_t *overruns, uint64_t *underruns,

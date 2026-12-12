@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_start_at.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_start_at.c @ 61ae64aa
  * Status: reference
  * Adapt:  See em_start_at.h. Set SAVE_DIR and the slot file name to your game's, replace k_points with
  *         your own start points, and keep the refusal list (fixture_set) in step with your test
@@ -12,9 +12,12 @@
  */
 /* EM_START_AT=<name> (em_start_at.h; docs/STARTUP.md "Developer switches"). */
 #define _POSIX_C_SOURCE 200809L
+#include "game/em_effects_live.h"
 #include "game/em_memcard.h"
 #include "game/em_start_at.h"
 #include "game/em_status_background.h"
+#include "game/em_area11_interaction_host.h"
+#include "game/em_status_models.h"
 #include "game/em_frame.h"
 #include "game/em_random.h"
 #include "em_input.h"
@@ -147,6 +150,10 @@ static const struct {
     {"a04d_00", 0x04},
     {"a04d_01", 0x04},
     {"a04d_02", 0x04},
+    {"a04e_00", 0x04},   /* lane FIN-CAPS round 7: the built cards of route_a04e */
+    {"a04e_01", 0x04},
+    {"a02c_00", 0x02},   /* lane FIN-CAPS round 18: route_a02c's built cards, missing here until now */
+    {"a02c_01", 0x02},
     /* AREA19 (lane J1; area byte 0x13) */
     {"area19", 0x13},
     {"a19_01", 0x13},
@@ -224,6 +231,9 @@ static const struct {
      * end: AREA18 entry 0) */
     {"g40", 0x0E},
     {"g41", 0x0E},
+    /* g39 (g38's end, AREA14 sub 0 in play, the 0x33 face ahead; route_g39): tools/guided_chain.py
+     * g39's start (lane FIN-CAPS round 17: the face climb's branch, K7) */
+    {"g39", 0x0E},
     {"g42", 0x12},
     {"g43", 0x0E},
     {"g44", 0x12},
@@ -420,7 +430,10 @@ static struct {
      * falls two frames behind the recording at the open and is set again
      * only at a page load's anchor; and an end hook's pad (rows f <= t - 2)
      * reached the page a frame sooner than a head hook's does, so the
-     * page closed a frame early (g46 row 2278). */
+     * page closed a frame early (g46 row 2278). EM_START_AT_FRAMES=2 also
+     * counts a load's frames (every frame between two steps while the
+     * engine counter runs on): a pad indexed by engine frame from control,
+     * the effective pad tools/beat_card_proof.py replays. */
     int frames, frames_seen;
     unsigned frames_prev;
     /* What the frames since the last step held (em_start_at_frame_tail,
@@ -728,11 +741,12 @@ extern char **environ;
 static int fixture_set(char *name, size_t size)
 {
     static const char *const named[] = {
-        "EM_SKIP_STARTUP", "EM_TEST_MEMCARD_ROOT", "EM_TEST_CARD_FRESH", "EM_INPUT_RECORD", "EM_INPUT_PLAY", "EM_FAST_UNTIL", "EM_SCENE",
+        "EM_SKIP_STARTUP", "EM_TEST_MEMCARD_ROOT", "EM_TEST_CARD_FRESH", "EM_TEST_CARD_OUT", "EM_TEST_CARD_FREE_KIB",
+        "EM_INPUT_RECORD", "EM_INPUT_PLAY", "EM_FAST_UNTIL", "EM_SCENE",
         "EM_STARTUP_MENU_WAIT", "EM_LEVEL_SMOKE_UNTIL", "EM_AIM_PAD_SCRIPT", "EM_A01_ARRIVAL_TICKS",
         "EM_AREA01_EXPLORE_SCRIPT", "EM_AREA01_EXPLORE_PHASE", "EM_CLIP_DEMO", "EM_CONTROL_LOW_GAIT",
         "EM_MOVE_LEGS", "EM_MOVE_EXPECT", "EM_RAND_REPLAY", "EM_ATTRACT_EXIT_AT", "EM_ATTRACT_DEMOS",
-        "EM_ATTRACT_DEMO_ID"};
+        "EM_ATTRACT_DEMO_ID", "EM_TITLE_PAD"};
     for (char **e = environ; e && *e; ++e) {
         const char *v = *e;
         const char *eq = strchr(v, '=');
@@ -762,8 +776,8 @@ int em_start_at_check(void)
     if (!s.name) {
         s.name = "";
         return refuse("an unknown start point (area01, area00, area01-revisit, area02, a02_01 .. a02_05, "
-                             "a01_03, a01_05, a01_s7, a01_07, a00_01, a00_04, a01r_01, area22, a22_01, "
-                             "a22_02, a01u, a01u_01, a01u_02, a01u_s0, area06, a06_01 .. a06_05, a06b, "
+                             "a02c_00, a02c_01, a01_03, a01_05, a01_s7, a01_07, a00_01, a00_04, a01r_01, area22, "
+                             "a22_01, a22_02, a01u, a01u_01, a01u_02, a01u_s0, area06, a06_01 .. a06_05, a06b, "
                              "a06b_01, a01v, a01v_01, a01v_02, a22b, a22b_01, a04_00 .. a04_05, a04b_00 .. "
                              "a04b_04, boss, area13, a13_01 .. a13_05, a13b_01 .. a13b_05, "
                              "a13c_00 .. a13c_06, a13d_00 .. a13d_07, k01_01 .. k01_05, area14k, g40 .. g48, g49 .. g58, g59 .. g67, g72 .. g80, sight_zoom, sight_night, sight_delta, "
@@ -890,7 +904,7 @@ int em_start_at_check(void)
             if (g) fclose(g);
         }
         const char *frames = getenv("EM_START_AT_FRAMES");
-        pad.frames = frames && frames[0] == '1';
+        pad.frames = frames && (frames[0] == '1' || frames[0] == '2') ? frames[0] - '0' : 0;
         const char *sync = getenv("EM_START_AT_SYNC");
         if (sync && sync[0]) {
             if (sscanf(sync, "%x:%x:%d", &pad.sync_address, &pad.sync_value, &pad.sync_f) != 3)
@@ -971,6 +985,33 @@ static void pad_filter(EmPadState *out, void *user)
     (void)user;
     *out = pad.now;
     out->buttons |= em_input_test_buttons();
+    /* EM_START_AT_PAD_OUT=<file> (comparison only, tools/beat_card_proof.py):
+     * the pad the game reads, as the controller's bytes (em_pad_raw), one
+     * "<engine frame> <buttons hex> <lx> <ly>" line per change: a steered
+     * script's effective pad, for replaying it on the original from the
+     * same card. */
+    static FILE *out_file;
+    static int out_opened, have_last;
+    static unsigned last_buttons;
+    static uint8_t last_lx, last_ly;
+    if (!out_opened) {
+        const char *path = getenv("EM_START_AT_PAD_OUT");
+        out_opened = 1;
+        out_file = path && path[0] ? fopen(path, "w") : NULL;
+    }
+    if (out_file) {
+        uint8_t raw[8];
+        em_pad_raw(out, raw);
+        const unsigned buttons = (unsigned)(uint8_t)~raw[2] | ((unsigned)(uint8_t)~raw[3] << 8);
+        if (!have_last || buttons != last_buttons || raw[6] != last_lx || raw[7] != last_ly) {
+            fprintf(out_file, "%u %x %u %u\n", em_frame_counter(), buttons, raw[6], raw[7]);
+            fflush(out_file);
+        }
+        have_last = 1;
+        last_buttons = buttons;
+        last_lx = raw[6];
+        last_ly = raw[7];
+    }
 }
 
 /* The script frame a world frame's head hook traced (-1: none this frame):
@@ -1141,7 +1182,8 @@ int em_start_at_pad_frame(unsigned counter, const float pos[3], const float fwd[
          * page's open or close; a longer one is a load (EM_START_AT_PHASES
          * anchors it). */
         const unsigned frame = counter + (at_frame_end ? 1u : 0u);
-        if (pad.frames_seen && frame - pad.frames_prev >= 2u && frame - pad.frames_prev <= 8u)
+        if (pad.frames_seen && frame - pad.frames_prev >= 2u &&
+            (frame - pad.frames_prev <= 8u || (pad.frames == 2 && frame > pad.frames_prev)))
             pad.t += (int)(frame - pad.frames_prev - 1u);
         else if (pad.frames_seen && frame - pad.frames_prev > 8u && pad.gap_ending && !pad.gap_load) {
             printf("startup: EM_START_AT_FRAMES: %u frames of the ending with no step and no load before "
@@ -1507,7 +1549,9 @@ int em_start_at_pad_mark(void)
  *   <f>          script frame f of EM_START_AT_PAD (the frame whose head hook
  *                traced the recording's row f, EM_START_AT_TRACE's "t");
  *   <seg>:<off>  the EM_INPUT_PLAY tick that plays segment seg, offset off
- *                (em_replay.c's pair, the one watch_takes.py compares).
+ *                (em_replay.c's pair, the one watch_takes.py compares);
+ *   c<n>         the frame whose engine counter is n at its end (any frame,
+ *                a status page's included: their frames step no head hook).
  * Files in EM_GS_DUMP_DIR (default build/gspics/port): f<f> or s<seg>_<off>
  * .gsfield (512 x 224 x 4 bytes, R, G, B, A as the GS model's memory holds
  * them: em_gfx_gs_field_read, the field the frame drew) and .json (the
@@ -1515,13 +1559,13 @@ int em_start_at_pad_mark(void)
  * counter, the area bytes, the rand() word).
  * With EM_GS_DUMP_MEM=1 also <name>.gsmem, the GS model's whole local
  * memory then (4 MiB, the GS's own layout). The run quits after the last
- * one. A status frame (no head hook) is never dumped. The variable's name turns the GS model's raster on and
+ * one. A status frame (no head hook) is dumped only by its counter (c<n>). The variable's name turns the GS model's raster on and
  * EM_NO_RENDER off (em_gs_world_raster_wanted, em_norender.h): every frame
  * is drawn, as the Original profile draws it. Unset: nothing is read,
  * written or changed. */
 static struct {
     int parsed, count, done;
-    int seg[64], off[64];          /* seg -1: a script frame (off) */
+    int seg[64], off[64];          /* seg -1: a script frame (off); -2: an engine counter (off) */
     char dir[400];
     int replay_seg, replay_off;    /* this frame's EM_INPUT_PLAY pair (-1: none) */
 } gsd = {.replay_seg = -1};
@@ -1532,6 +1576,15 @@ static void gs_dump_parse(void)
     const char *v = getenv("EM_GS_DUMP_AT");
     while (v && *v && gsd.count < 64) {
         char *end = NULL;
+        if (*v == 'c') {
+            const char *b = v + 1;
+            const unsigned long c = strtoul(b, &end, 10);
+            if (end == b) break;
+            gsd.seg[gsd.count] = -2;
+            gsd.off[gsd.count++] = (int)c;
+            v = *end == ',' ? end + 1 : end;
+            continue;
+        }
         const long a = strtol(v, &end, 10);
         if (end == v) break;
         if (*end == ':') {
@@ -1568,8 +1621,10 @@ void em_start_at_gs_dump(void)
     if (!gsd.count || gsd.done >= gsd.count) return;
     char name[64] = "";
     for (int i = 0; i < gsd.count && !name[0]; ++i) {
-        if (gsd.seg[i] < 0 && row >= 0 && gsd.off[i] == row)
+        if (gsd.seg[i] == -1 && row >= 0 && gsd.off[i] == row)
             snprintf(name, sizeof name, "f%d", row);
+        else if (gsd.seg[i] == -2 && (unsigned)gsd.off[i] == (unsigned)em_frame_counter())
+            snprintf(name, sizeof name, "c%u", (unsigned)em_frame_counter());
         else if (gsd.seg[i] >= 0 && rseg >= 0 && gsd.seg[i] == rseg && gsd.off[i] == roff)
             snprintf(name, sizeof name, "s%d_%d", rseg, roff);
     }
@@ -1590,14 +1645,67 @@ void em_start_at_gs_dump(void)
             const EmSceneState *sc = em_scene_state();
             uint16_t e80 = 0, e88 = 0;
             em_frame_loop_top(&e80, &e88, NULL);
+            /* The status pages' shared background D_002655A0 after this
+             * frame (a frame that steps it: the next page frame starts from
+             * these bytes) and the steps taken so far: a status capture is
+             * given them (tools/capture_gs_original.py --write). */
+            EmStatusBackground bg;
+            em_status_background_live_state(&bg);
+            char bg_hex[2 * sizeof bg + 1];
+            for (size_t k = 0; k < sizeof bg; ++k)
+                snprintf(bg_hex + 2 * k, 3, "%02x", ((const unsigned char *)&bg)[k]);
+            /* The status screen's shared clock UI+0x20 (D_00810150) after this
+             * frame: 0020E060 clears it at the screen's open and the pages
+             * advance it (00208AD0's gauge sweep reads it); a page capture
+             * is given it with the background. */
+            const EmStatusRuntime *status = em_area11_interaction_host_status();
+            /* The shared trail D_00821300 (16 x {x, y, magnitude, angle},
+             * the floats' bits little-endian) and its cursor D_00275C90,
+             * after this frame: a hub or ITEM capture is given them too. */
+            const EmItemTrail *trail = status ? em_status_runtime_trail(status) : NULL;
+            char trail_hex[2 * sizeof trail->slots + 1];
+            trail_hex[0] = 0;
+            for (size_t k = 0; trail && k < sizeof trail->slots; ++k)
+                snprintf(trail_hex + 2 * k, 3, "%02x", ((const unsigned char *)trail->slots)[k]);
             fprintf(j, "{\"name\": \"%s\", \"counter\": %u, \"frame_1\": \"0x%016llx\", \"e80\": %u, \"e88\": %u, "
-                       "\"area\": [%u, %u, %u], \"rand\": \"%08x\"}\n",
+                       "\"area\": [%u, %u, %u], \"rand\": \"%08x\", \"bg\": \"%s\", \"bg_steps\": %lu, "
+                       "\"ui_clock\": %u, \"trail\": \"%s\", \"trail_cursor\": %u}\n",
                     name, (unsigned)em_frame_counter(), (unsigned long long)frame, e80, e88, sc->d810700,
-                    sc->d810701, sc->d810702, (unsigned)em_random_peek());
+                    sc->d810701, sc->d810702, (unsigned)em_random_peek(), bg_hex,
+                    em_status_background_live_steps(), status ? (unsigned)em_status_runtime_ui_clock(status) : 0u,
+                    trail_hex, trail ? (unsigned)trail->cursor : 0u);
             fclose(j);
         }
         printf("startup: EM_GS_DUMP_AT: %s -> %s/%s.gsfield%s (comparison only)\n", name, gsd.dir, name,
                ok && j ? "" : " (write failed)");
+        /* The status models' pool D_0028B020 (24 x 0x2F0, the original's
+         * record layout) after this frame: a hub capture is given the menu
+         * player's state words from it. */
+        EmStatusModels *models = (EmStatusModels *)em_area11_interaction_host_status_models();
+        const uint8_t *pool = models ? em_status_models_pool_bytes(models) : NULL;
+        if (pool) {
+            snprintf(path, sizeof path, "%s/%s.pool", gsd.dir, name);
+            FILE *pf = fopen(path, "wb");
+            if (pf) {
+                fwrite(pool, 1, 24u * 0x2F0u, pf);
+                fclose(pf);
+            }
+        }
+        /* The effect manager's particle records D_007709C0 (0x80 x 0x90)
+         * and the words D_00275C40 / D_00275C44 after this frame, in the
+         * original's layout: the per-tick table of tools/find_capture.py's
+         * `fx_records` jobs pairs with it (the held face, FINISH_LINE.md
+         * section 56). */
+        EmEffectsLiveNodeRegion fx[3];
+        const size_t nfx = em_effects_live_particle_regions(fx, 3);
+        if (nfx == 3) {
+            snprintf(path, sizeof path, "%s/%s.particles", gsd.dir, name);
+            FILE *xf = fopen(path, "wb");
+            if (xf) {
+                for (size_t k = 0; k < nfx; ++k) fwrite(fx[k].bytes, 1, fx[k].size, xf);
+                fclose(xf);
+            }
+        }
         const char *mem = getenv("EM_GS_DUMP_MEM");
         if (mem && mem[0] == '1') {
             static uint8_t local[4u << 20];   /* EM_GS_MEM_BYTES */

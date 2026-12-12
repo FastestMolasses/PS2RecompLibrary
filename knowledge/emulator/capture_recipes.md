@@ -489,6 +489,24 @@ what a project with state-rooted takes must do:
 [determinism_and_replay.md](determinism_and_replay.md) sections 0 and 14. Symptom that
 you needed it: an emulator update after which no state loads and no take replays.
 
+## 20. Small capture facts from the 2026-12 comparison lanes
+
+- Pad: a pad set before tick n is read by the game in tick n+2; a constructed memory write shows
+  on the original's row f+3.
+- A capture's own writes must go through a table with no silent size limit; unaligned reads are
+  refused by pcsx2-agent (read the word, take the byte); PINE reads must be 4-byte aligned.
+- A PC-triggered table (argument registers plus fixed spans) on the game's rand() or on a core
+  function is an exact per-call trace with no observer effect; log at the function every path
+  reaches, not an adapter.
+- A GS dump taken from loop top R+1 replays to the port's frame R+2; check FRAME and buffer parity
+  before trusting a split; force the software renderer whenever a job reads GS memory.
+- For sound, record the RPC command queue, the driver's status block per wake, the tap and SPU
+  RAM; for "which sounds are missing" capture whole id ranges.
+- A watch file has a size cap and the first watch's path holds every watch's records.
+- Never let a scouting run write into a kept capture's folder.
+- Capture designs that keep products exact and leave a sub-ulp residue per pixel let each row's
+  reading name a GS value to an ulp ([../ps2/gs_exact.md](../ps2/gs_exact.md) section 11b).
+
 ## Sources
 
 - `<decomp>/docs/PCSX2_FORK.md` (step_ticks, fork states, phase lock, correction, pixel references, lanes, pad dropouts, disc timing), `docs/PCSX2_TESTING.md`, `docs/CAPTURES_C7.md` (reproducibility, conclusions), `docs/CAPTURES_AUDIO.md`, `docs/VIDEO_COMPARE.md` (fork path, limits), `docs/PIPELINE_PERF.md` section 8, `.claude/skills/orchestrator/SKILL.md` section 8

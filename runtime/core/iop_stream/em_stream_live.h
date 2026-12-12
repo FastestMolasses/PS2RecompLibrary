@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_stream_live.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_stream_live.h @ 61ae64aa
  * Status: reference
  * Adapt:  The single-owner binding pattern: one module owns the lanes + the IOP backend + the export,
  *         exposes the original entry points by address, loads/stores the views of bytes owned
@@ -59,8 +59,13 @@ int em_stream_live_boot(const char *path);
 void em_stream_live_shutdown(void);
 int em_stream_live_failed(void);
 
-/* One NTSC field (the top of every em_frame_step, movie frames included). */
+/* One NTSC field (the top of every em_frame_step, movie frames included,
+ * but the step after a movie, em_frame.c). */
 int em_stream_live_field(void);
+/* The step after a movie: no field runs before its loop top (the movie's
+ * last vblank's exchange came before 001F9BF0), so the loop-top sample
+ * (em_stream_live_sound_sample) is taken here instead. */
+int em_stream_live_top_sample(void);
 /* Main-loop step H (001FB100, em_slg_001FB100; the caller skips it while
  * D_00821058 == 1, as 001FB100 does). */
 int em_stream_live_step_h(void);
@@ -86,6 +91,45 @@ int em_stream_live_001FAE70(int32_t a0);
 int em_stream_live_001FAFD0(uint8_t spad3B90, uint8_t spad3B8D);
 int em_stream_live_001FD470(int32_t mask);
 int em_stream_live_00119828(int32_t a0, int32_t a1, int32_t a2);
+/* The movie player 00203350's sound prologue 001F9B20 (before the movie:
+ * the streams stopped, the stream voices freed) and epilogue 001F9BF0 (after
+ * its closing vblank waits: the frees, both cores' master volume and effect
+ * mode, 001F9820 again); their commands leave with the next field's
+ * exchange. */
+int em_stream_live_001F9B20(void);
+int em_stream_live_001F9BF0(void);
+/* The movie player's own sound commands while it plays (em_frontend.c's
+ * movie pump, on em_movie_field.h's events; SOUND_SECOND_HALF.md 5 item 11):
+ * 00206210 after the two opening vblank waits (002034C0), 00206520 at the
+ * gate, 002036E0's two 00119978(core, 0, 0) when the feed loop ends (the
+ * tail's mute), 00206320 when the play loop ends. Their commands leave with
+ * the next field's exchange. */
+int em_stream_live_00206210(void);
+int em_stream_live_00206520(void);
+int em_stream_live_002036E0_tail_mute(void);
+int em_stream_live_00206320(void);
+/* The movie sound's feed (docs/IOP_STREAM.md "The PCM input path"), on the game thread while
+ * 002036E0's feed loop runs:
+ *  - em_stream_live_movie_room: the bytes the next packet may have (002063B0's two spans);
+ *  - em_stream_live_movie_packet: the demultiplexer's audio callback 00203E60 for one packet of
+ *    the movie's sound stream (the stream's 0x28-byte header first, data NULL: its bytes are not
+ *    kept): 00203F40 copies it whole when it fits (*taken = n) or not at all (*taken = 0), then
+ *    00206470 counts it;
+ *  - em_stream_live_00207290: 002065D0, the ring's whole 1 KB blocks to the IOP buffer by SIF DMA
+ *    (*sent = the bytes);
+ *  - em_stream_live_00203990: 00206500, the IOP buffer's first fill is done (the gate's test). */
+int em_stream_live_movie_room(uint32_t *bytes);
+int em_stream_live_movie_packet(const uint8_t *data, uint32_t n, uint32_t *taken);
+int em_stream_live_00207290(int32_t *sent);
+int em_stream_live_00203990(int *ready);
+/* The movies' leftovers, for the New Game switch's state test: the EE ring
+ * D_006FE540 and the sound bank's copy of the running SIF DMA id D_002821A0
+ * (runtime addresses, ee[] pairs {address, size}), and the IOP object's PCM
+ * input buffers and counts (iop[] pairs {offset, size},
+ * em_iop_stream_pcm_leftovers over D_00275B4C's 0x6000 bytes). They depend
+ * on how many movies ran since the boot and the frame the player skipped
+ * the last one. Returns 0, or -1 before the boot. */
+int em_stream_live_movie_leftovers(uint64_t ee[2][2], size_t iop[6][2], size_t *iop_n);
 /* 001FA5A0(cue): the voice ring push the message service's 001FD580 /
  * 001FD6A0 make (em_message_voice_ring_push over D_00281CF0 / D_00275B30). */
 int em_stream_live_001FA5A0(int32_t cue);
@@ -104,6 +148,9 @@ const EmIopStream *em_stream_live_iop(void);
  * disc: em_iop_stream_loader_read (the PS2 disc-drive timing switch only;
  * nothing at host speed). No-op before the boot. */
 void em_stream_live_loader_read(uint32_t lsn, uint32_t sectors, int measured);
+/* em_iop_stream_drive_head over the booted IOP: 1 with the sector after the
+ * drive's last read, 0 before the boot or while the head is not known. */
+int em_stream_live_drive_head(uint32_t *sector);
 
 /* D_00282154 + lane (lb): a lane's active byte; 0 before the boot. */
 int8_t em_stream_live_active(int lane);
@@ -156,7 +203,7 @@ typedef struct {
      * (0011A218's pair; 0 for a free track). */
     int32_t track_lr[48][2];
 } EmSoundSample;
-/* The last field's sample (valid 0 before the first). */
+/* The last field's sample, or em_stream_live_top_sample's (valid 0 before the first). */
 const EmSoundSample *em_stream_live_sound_sample(void);
 /* Comparison only (EM_SOUND_DUMP: em_scene_bindings_sound_dump,
  * docs/SOUND_SECOND_HALF.md): with em_stream_live_exchange_log(1) every
@@ -181,6 +228,9 @@ void em_stream_live_exchange_log(int on);
  * live backend; -1 without one. */
 int em_stream_live_iop_align(uint32_t half_lines);
 const EmSoundExchange *em_stream_live_exchanges(unsigned *count, unsigned *dropped);
+/* After a drop: the last exchanges past the first 32 that carried commands
+ * (at most 8, oldest first; the dump writes them with dropped = -1). */
+const EmSoundExchange *em_stream_live_exchange_tail(unsigned *count);
 void em_stream_live_exchanges_clear(void);
 /* The comparison-only drive replay (EM_PS2_DRIVE_REPLAY, em_stream_live.c):
  * the level smoke reports a compared phase's row 0 at the run's main-loop
@@ -211,6 +261,11 @@ void em_stream_live_drive_report(FILE *out);
 
 /* Audio thread: sum the rendered stream frames (em_iop_stream_mix). */
 void em_stream_live_mix(float *out, int frames, int device_rate);
+/* The same frames as per-core integer buses, core 1's sound data input (the movies' PCM as the
+ * driver's records mixed it; NULL: not taken) and the register writes among them (EVOL, MVOL,
+ * BVOL, MMIX), for the SPU2 core stage (em_iop_stream_mix_bus_input, em_spu2_live.h). */
+int em_stream_live_mix_bus(int32_t (*bus)[2][2][2], int16_t (*input)[2], int frames, int device_rate,
+                           EmIopEvolChange *changes, int max_changes);
 
 #ifdef __cplusplus
 }

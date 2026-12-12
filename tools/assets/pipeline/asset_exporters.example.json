@@ -1,5 +1,5 @@
 {
- "what": "Example step map for asset_freshness.py (made-up steps; schema only). Origin: schema of <port>/tools/asset_exporters.json @ 6f123884, which lists 195 real steps. Status: generic (schema).",
+ "what": "Example step map for asset_freshness.py (made-up steps; schema only). Origin: schema of <port>/tools/asset_exporters.json @ 61ae64aa, which lists 194 real steps. Status: generic (schema).",
  "steps": {
   "startup_audio": {
    "cmd": ["python3", "tools/export_startup_audio.py", "--decomp-root", "../decomp"],

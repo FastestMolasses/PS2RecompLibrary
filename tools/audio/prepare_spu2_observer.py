@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/prepare_spu2_observer.py @ aaa50ba1
+# Origin: extermination-port/tools/prepare_spu2_observer.py @ 61ae64aa
 # Status: reference
 # Adapt: patches Extermination port sources (em_iop_stream.c, em_sfx_bank.c, ...) in a private copy; the anchors are that tree's lines. Method: a disposable observer build that never touches tracked sources, with a provenance receipt.
 """Build a private native SPU2 observer; never edit tracked production sources.
@@ -114,11 +114,10 @@ def prepare(build, destination=DEFAULT_DEST):
     live = DEST / "src/game/em_stream_live.c"
     for p in (stream, sfx, bank):
         replace(p, "#include <stdio.h>", '#include <stdio.h>\n#include "game/em_spu2_observer_capture.h"')
-    replace(stream, "    int shift = b[0] & 0xF, filter = b[0] >> 4, i;",
+    replace(stream, "    p->ahead_state = 0;\n    adpcm_decode(b, &p->s1, &p->s2, p->block, 28);\n}",
+            "    p->ahead_state = 0;\n"
             "    const int32_t observer_h1 = p->s1, observer_h2 = p->s2;\n"
-            "    int shift = b[0] & 0xF, filter = b[0] >> 4, i;")
-    replace(stream, "        p->block[i] = (int16_t)x;\n    }\n}",
-            "        p->block[i] = (int16_t)x;\n    }\n"
+            "    adpcm_decode(b, &p->s1, &p->s2, p->block, 28);\n"
             "    a2_stream_block(s->samples, (int)(p - s->spu), p, observer_h1, observer_h2);\n}")
     replace(stream, "    p->nax = p->lsa = p->ssa & ~15u;",
             "    a2_stream_key_on((int)(p - s->spu));\n    p->nax = p->lsa = p->ssa & ~15u;")
@@ -132,9 +131,11 @@ def prepare(build, destination=DEFAULT_DEST):
             "    atomic_init(&s->bad_rate, 0);\n    a2_stream_created(s);\n    return s;")
     replace(stream, "    s->half_lines = end;\n    return latched(s) ? -1 : 0;",
             "    s->half_lines = end;\n    a2_stream_field(s);\n    return latched(s) ? -1 : 0;")
+    # Both ring readers: em_iop_stream_mix and em_iop_stream_mix_bus_input
+    # (the SPU2 core stage's, since e6cbc9e5); a run drains through one.
     replace(stream, "    n = w - r < (uint64_t)frames ? w - r : (uint64_t)frames;",
             "    n = w - r < (uint64_t)frames ? w - r : (uint64_t)frames;\n"
-            "    a2_mix_range(1, r, n, (unsigned)frames);")
+            "    a2_mix_range(1, r, n, (unsigned)frames);", count=2)
 
     replace(sfx, "        s.driver.deferred = 1;",
             "        a2_sfx_init(&s.driver);\n        s.driver.deferred = 1;")
@@ -148,13 +149,14 @@ def prepare(build, destination=DEFAULT_DEST):
             "            em_sfx_driver_apply(&s.driver, (int)s.ring[i][0], (int)s.ring[i][1], s.ring[i][2],\n"
             "                                s.ring[i][3]);\n"
             "            a2_sfx_command(&s.driver, s.samples, s.ring[i], observed);\n        }")
+    # Both SFX ring readers: em_sfx_mix and em_sfx_mix_bus (the core stage's).
     replace(sfx, "    const uint64_t n = w - r < (uint64_t)frames ? w - r : (uint64_t)frames;",
             "    const uint64_t n = w - r < (uint64_t)frames ? w - r : (uint64_t)frames;\n"
-            "    a2_mix_range(0, r, n, (unsigned)frames);")
-    replace(bank, "                out[2 * f] += value * left;",
-            "                if (a2_enabled()) a2_sfx_voice((unsigned)i, f, voice, index, fraction,\n"
-            "                                                a + (b - a) * fraction);\n"
-            "                out[2 * f] += value * left;")
+            "    a2_mix_range(0, r, n, (unsigned)frames);", count=2)
+    replace(bank, "                const int16_t side[2] = {em_spu2_q15(value, left), em_spu2_q15(value, right)};",
+            "                if (a2_enabled()) a2_sfx_voice((unsigned)i, f, voice, index, fraction / 4096.0f,\n"
+            "                                                interpolated);\n"
+            "                const int16_t side[2] = {em_spu2_q15(value, left), em_spu2_q15(value, right)};")
 
     # Comparison alignment is deliberately separate from observing sound.
     # Boot initializes the drive table in main before em_frame_run. Step C's

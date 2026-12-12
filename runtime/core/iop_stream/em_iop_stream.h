@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_iop_stream.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_iop_stream.h @ 61ae64aa
  * Status: reference
  * Adapt:  The API shape is reusable (field clock, EE command queue, RPC status reply, IOP heap model,
  *         sector reader with host-speed / measured-drive modes, drive replay, mixer ring). The
@@ -32,12 +32,15 @@
  *     consumer (deinterleaving copy, ADPCM loop flags, SPU transfer, cursor
  *     advance), and the sound-bank upload: command 0x20 (a registered bank's
  *     sceSdVoiceTrans on channel 0) with channel 0's transfer callback 0x544
- *     (the status block's word 112, the EE's acknowledgement). Driver .bss
- *     offsets are named on each field.
+ *     (the status block's word 112, the EE's acknowledgement); the PCM input
+ *     path the movie player drives (commands 0x46..0x4F on the sixteen .bss
+ *     0x8680 records, channel 1's transfer callback 0x580 and the record
+ *     mixer it calls, 0x3030). Driver .bss offsets are named on each field.
  *  3. Hardware models (stated, not translated): the libsd calls the driver
  *     makes are applied to an SPU2 voice model (ADPCM decode, loop flags,
  *     pitch counter, the port's SPU2 ADSR model em_sfx_envelope_*, volume
- *     words), the IOP hard timer (a driver tick every 64 H-lines), the NTSC
+ *     words), core 1's sound data input (sceSdBlockTrans on channel 1, the
+ *     Auto DMA: EM_IOP_ADMA_* below), the IOP hard timer (a driver tick every 64 H-lines), the NTSC
  *     field (262.5 H-lines), the SPU2 clock (48000 Hz), transfer
  *     completion (at the next driver tick), the IOP heap (first fit in 0x100
  *     units above the measured first free block; the driver's start-up
@@ -89,7 +92,24 @@ enum {
     EM_IOP_STAGING = 0x2000,      /* transfer staging bytes (.bss 0x46B0)    */
     EM_IOP_STATUS_WORDS = 0x80,   /* status block (.bss 0x44B0, 0x200 bytes) */
     EM_EE_QUEUE = 255,            /* 001157F0 limit per exchange             */
-    EM_IOP_PCM_FRAMES = 16384     /* mixer ring (stereo frames)              */
+    EM_IOP_PCM_FRAMES = 16384,    /* mixer ring (stereo frames)              */
+    EM_IOP_EVOL_RING = 64,        /* EVOL writes waiting for the mixer       */
+    EM_IOP_PCM_RECORDS = 16,      /* .bss 0x8680: sixteen 0x20-byte records  */
+    /* Core 1's sound data input (docs/IOP_STREAM.md "The PCM input path"):
+     * the input area is a double buffer of 256 samples per channel (Sony's
+     * SPU2 Overview 2.2.1, p. 28); the Auto DMA moves one 0x400-byte half of
+     * the driver's 0x800-byte staging buffer per input half. Measured on the
+     * fork (decomp build/fork_refs/spu2_voice/boot_movie, the E900 boot):
+     * every half boundary after the start lies on one 256-sample grid (30,101
+     * callbacks against the driver's ticks), the first one 238 samples after
+     * the channel's start (the event log's ADMA write), which came 6 samples
+     * into the driver tick that ran command 0x46; the port runs a tick's
+     * commands at the tick's first sample, so its first boundary is 244
+     * samples after that tick. The data the callback mixes at a boundary
+     * plays from the third boundary after it (768 samples). One capture
+     * (E900) measures the phase. */
+    EM_IOP_ADMA_HALF = 256,
+    EM_IOP_ADMA_FIRST = 244
 };
 
 /* Fault codes: 1, 2 and 4 are numerically the EM_STREAM_FAULT_* codes. */
@@ -140,6 +160,7 @@ typedef struct {
     uint32_t ring[EM_IOP_RING][4];         /* .bss 0x66C0 command ring (0x1000 B) */
     uint32_t trans_count;                  /* module +0x349C (.data): commands 0x20/0x21
                                             * store word1 >> 8 (the EE's count) */
+    uint32_t pcm_input_commands;           /* host only: PCM input commands (0x46..0x4F) run */
     uint32_t ring_write;                   /* module +0x34A0 (.data) bytes written */
     uint32_t ring_read;                    /* module +0x34A4 (.data) bytes drained */
     /* .bss 0x44B0, the RPC 0x64 reply: [0..47] ENVX & 0x7FFF, [48..95] cursor
@@ -149,7 +170,13 @@ typedef struct {
      * acknowledgement); [113..127] are not written by the translated code. */
     uint32_t status[EM_IOP_STATUS_WORDS];
     uint8_t staging[EM_IOP_STAGING];       /* .bss 0x46B0                         */
-    uint32_t records[0x80];                /* .bss 0x8680 (0x200 bytes, 0x3C clears) */
+    /* .bss 0x8680 (0x200 bytes, 0x3C clears): sixteen PCM input records of
+     * eight words (em_iop_stream_drv_pcm_callback): +0x00 the end offset
+     * (0x48: 0x200000; 0x4F), +0x04 the IOP buffer, +0x08 its size, +0x0C
+     * the offset of the next block (the status words 96..111), +0x10 the
+     * step (low half) and the rate shift (high half; 0 = off), +0x14 / +0x18
+     * the left / right volume, +0x1C the shift 0x4B / 0x4C switch. */
+    uint32_t records[0x80];
 } EmIopDriver;
 
 /* The libsd calls the driver makes (import ordinals of the module).
@@ -167,11 +194,41 @@ typedef struct {
     void (*voice_trans)(void *ctx, int16_t channel, uint16_t mode, const uint8_t *data,
                         uint32_t spu_addr, uint32_t size);
     int32_t (*voice_trans_status)(void *ctx, int16_t channel, int16_t flag); /* libsd 19 */
+    /* libsd 11 (core | attribute, value): command 0x15 calls it with the
+     * effect enable (2) after libsd 23. */
+    void (*set_core_attr)(void *ctx, uint16_t entry, uint16_t value);
+    /* libsd 23 (core, the attribute block's mode and depths): command 0x15
+     * passes mode = its word 2 and both depths 0; the block's delay and
+     * feedback words are not written by the driver (its stack) and are not
+     * passed (mode 4, the only one sent, does not use them). */
+    void (*set_effect_attr)(void *ctx, int32_t core, int32_t mode, int16_t depth_left, int16_t depth_right);
+    /* libsd 18 (channel, mode, buffer, size): command 0x46 starts channel 1's
+     * Auto DMA over the staging bytes (mode 0x10, the loop; size 0x800),
+     * command 0x47 stops it (mode 2, NULL, 0). */
+    void (*block_trans)(void *ctx, int16_t channel, uint16_t mode, const uint8_t *data, uint32_t size);
+    /* libsd 20 (channel, flag): bit 24 of the answer selects the staging
+     * half the callback 0x580 refills (set: the first). */
+    uint32_t (*block_trans_status)(void *ctx, int16_t channel, int16_t flag);
+    /* libsd 21 (channel, callback): the driver's channel-1 callback, given
+     * as its .text offset (0x580), or 0 to clear (command 0x47). */
+    void (*set_trans_callback)(void *ctx, int16_t channel, uint32_t callback);
 } EmIopLibsd;
 
 /* Commands the stream subset does not handle (the SFX driver's 1/3/5/6/0xA..
  * 0xD, ...) go to this sink at the same point of the driver tick. */
 typedef void (*EmIopStreamForward)(void *ctx, const uint32_t command[4]);
+
+/* An EVOL write (the 0x16 command, and command 0x15's effect depths) or, with kind
+ * EM_IOP_CHANGE_MASTER, an MVOL write (command 0x28) for the SPU2 core stage: the ring
+ * frame (or, from em_iop_stream_mix_bus, the offset in its call) it lands before, the
+ * core, its two words. */
+/* EM_IOP_CHANGE_BVOL: a BVOLL / BVOLR write (commands 0x46 / 0x47, core 1's sound data input
+ * volume); EM_IOP_CHANGE_MMIX: an MMIX write (command 0x4E; `left` holds the word). */
+enum { EM_IOP_CHANGE_EVOL = 0, EM_IOP_CHANGE_MASTER = 1, EM_IOP_CHANGE_BVOL = 2, EM_IOP_CHANGE_MMIX = 3 };
+typedef struct {
+    uint64_t frame;
+    uint16_t core, left, right, kind;
+} EmIopEvolChange;
 
 /* SPU2 voice model (hardware; stated semantics in docs/IOP_STREAM.md). */
 typedef struct {
@@ -183,6 +240,8 @@ typedef struct {
     uint32_t counter;        /* 12-bit pitch fraction                        */
     int32_t s1, s2;          /* ADPCM history                                */
     int16_t block[28];
+    int16_t ahead[3];        /* the next block's first three samples, decoded ahead */
+    uint8_t ahead_state;     /* 0 not decoded, 1 decoded, 2 none (the voice ends) */
     EmSfxEnvelope env;
 } EmIopSpuVoice;
 
@@ -192,8 +251,9 @@ typedef struct {
 } EmIopStreamExtent;
 
 typedef struct {
-    uint8_t *blob;
+    const uint8_t *blob;             /* read-only (a mapped file when `mapped`) */
     size_t size;
+    int mapped;                      /* em_file_map's flag for blob            */
     uint32_t lsn[2], sectors[2];     /* MUSIC.DAT, VOICE.DAT                   */
     char search[2][32];              /* D_0026EBB0, D_0026EBD0 (ELF strings)   */
     char path[2][32];                /* the disc's directory paths             */
@@ -226,6 +286,14 @@ const void *em_iop_stream_image(const EmIopStream *s, size_t *size);
  * counters and the digest of every frame mixed): host output, not the
  * IOP's state. */
 void em_iop_stream_mixer_range(size_t *offset, size_t *size);
+/* The bytes of that object that hold the movies' PCM and their counts (for
+ * the New Game switch's state test): the IOP buffer [buffer, buffer + size)
+ * of IOP RAM, the driver's staging (.bss 0x46B0, cleared by the next command
+ * 0x46), the Auto DMA's halves, phase and counters (reset or rewritten by
+ * the next start before they are read), the PCM input commands run and the
+ * SIF DMA ids handed out (counts since the boot). Writes up to max
+ * {offset, size} pairs (6) and returns the count. */
+size_t em_iop_stream_pcm_leftovers(uint32_t buffer, uint32_t size, size_t out[][2], size_t max);
 
 /* ---- the exported disc -------------------------------------------------- */
 /* 0 on success, -1 (with a message on stderr) on a missing or bad file. */
@@ -287,6 +355,11 @@ void em_iop_stream_drive_stats(const EmIopStream *s, EmIopDriveStats *out);
  * classes. */
 enum { EM_IOP_SEEK_AFTER_LOADER_READ = 17 };
 void em_iop_stream_loader_read(EmIopStream *s, uint32_t lsn, uint32_t sectors, int measured);
+/* The drive's head: 1 with *sector = the sector after the last read (a
+ * stream read's or, with the switch on, a loader read's), 0 while it is
+ * not known (no read yet, or after a break). The module loader's measured
+ * drive reads it for a screen-module header's seek (em_module_loader.h). */
+int em_iop_stream_drive_head(const EmIopStream *s, uint32_t *sector);
 
 /* The drive replay (a comparison-only developer switch, EM_PS2_DRIVE_REPLAY:
  * docs/STARTUP.md "Developer switches", IOP_STREAM.md "Drive replay"; never
@@ -409,6 +482,16 @@ int em_iop_stream_drv_consume(EmIopStream *s);                                  
 int em_iop_stream_drv_push(EmIopStream *s, uint32_t a0, uint32_t a1, uint32_t a2,
                            uint32_t a3);                                         /* 0x2CF4 */
 int em_iop_stream_drv_trans_callback(EmIopStream *s);                            /* 0x544 */
+/* 0x580, channel 1's transfer callback: libsd 20's bit 24 picks the staging
+ * half (set: +0, clear: +0x400), which is cleared and then mixed by 0x3030
+ * from the records' IOP buffers. Returns 1, as the module does; -1 on a
+ * fault (an IOP read outside IOP RAM or misaligned, the mixer's add
+ * overflowing, or its end-offset path, which runs a branch in a jump's
+ * delay slot and is not modelled). */
+int em_iop_stream_drv_pcm_callback(EmIopStream *s);                              /* 0x580 */
+/* 0x3030's step for one sample of one record into one output channel: the
+ * staging sample plus (volume x source) >> 15, kept to 16 bits. */
+int16_t em_iop_stream_pcm_mix(int16_t out, uint32_t volume, int16_t source);
 void em_iop_stream_set_libsd(EmIopStream *s, const EmIopLibsd *sd); /* NULL: the SPU2 model */
 void em_iop_stream_set_forward(EmIopStream *s, EmIopStreamForward fn, void *ctx);
 
@@ -419,6 +502,11 @@ uint8_t *em_iop_stream_spu_ram(EmIopStream *s);
 EmIopSpuVoice *em_iop_stream_spu_voice(EmIopStream *s, int voice);
 /* The EVOL words command 0x16 sets: [core][0 left, 1 right]. */
 uint16_t em_iop_stream_effect_volume(const EmIopStream *s, int core, int side);
+/* The MVOL words command 0x28 sets ([core][side]; 0x3FFF before the first, the
+ * boot's, SPU2_OUTPUT.md) and the effect mode command 0x15 last requested
+ * (-1 before the first: the boot's mode 4 is the live stage's own). */
+uint16_t em_iop_stream_master_volume(const EmIopStream *s, int core, int side);
+int32_t em_iop_stream_effect_mode(const EmIopStream *s, int core);
 /* The driver tick grid's phase (a comparison-only developer switch,
  * EM_IOP_TICK_PHASE: docs/STARTUP.md "Developer switches", IOP_STREAM.md
  * "Timing"; not a launcher option). The driver's hard timer wakes its thread
@@ -437,6 +525,26 @@ uint32_t em_iop_stream_tick_phase(const EmIopStream *s);
  * capture of the original measured it. The SFX side follows (one timer).
  * -1 (unchanged) outside 1..128. */
 int em_iop_stream_align_next_tick(EmIopStream *s, uint32_t half_lines);
+/* Comparison harnesses only (tools/test_iop_pcm_input_reference.py): render
+ * the SPU2 up to sample `sample` (exclusive) and run one driver wake-up
+ * there, outside the field clock. */
+int em_iop_stream_render_to_sample(EmIopStream *s, uint64_t sample);
+int em_iop_stream_tick_now(EmIopStream *s);
+/* The EE's view of the last exchange as em_iop_stream_field makes it: the
+ * queued commands go to the driver's ring and the status block is copied
+ * to the EE (outside the field clock; harnesses only). */
+int em_iop_stream_exchange_now(EmIopStream *s);
+/* Core 1's sound data input as the SPU2 last played it, per rendered frame
+ * (0 while the Auto DMA is off), and the input-area state. */
+typedef struct {
+    uint8_t on;                /* channel 1's Auto DMA runs                   */
+    uint8_t half;              /* the staging half the next request moves     */
+    uint8_t callback;          /* 0x580 is registered                         */
+    uint64_t next;             /* the sample of the next half boundary        */
+    uint64_t requests;         /* halves moved since the start                */
+    uint64_t callbacks;        /* 0x580 runs since the backend's start        */
+} EmIopAdmaState;
+void em_iop_stream_adma_state(const EmIopStream *s, EmIopAdmaState *out);
 /* Half-lines elapsed, driver ticks run, SPU2 samples rendered. */
 void em_iop_stream_clock(const EmIopStream *s, uint64_t *half_lines, uint64_t *ticks,
                          uint64_t *samples);
@@ -452,6 +560,17 @@ uint64_t em_iop_stream_pcm_digest(const EmIopStream *s);
  * 48000 Hz is supported (em_bgm's device rate); another rate adds nothing
  * and is counted. Missing frames are counted as underruns. */
 void em_iop_stream_mix(EmIopStream *s, float *out, int frames, int device_rate);
+/* The same frames as per-core integer buses for the SPU2 core stage (em_spu2_live.h): the
+ * stream voices' sums added to bus[f][core][0 (dry)][side] (dry only: the original's VMIXEL /
+ * VMIXER leave voices 0..3 out of the effect, docs/SPU2_OUTPUT.md "Core 0's stream voices"),
+ * and the EVOL writes (the 0x16 command) up to the last frame taken, each with its frame offset
+ * in this call (0 for one before it); returns how many (at most max_changes). */
+int em_iop_stream_mix_bus(EmIopStream *s, int32_t (*bus)[2][2][2], int frames, int device_rate,
+                          EmIopEvolChange *changes, int max_changes);
+/* The same, with each frame's sound data input of core 1 (the movies' PCM as the driver's
+ * records mixed it, before BVOL) written to input[f] (NULL: not taken). */
+int em_iop_stream_mix_bus_input(EmIopStream *s, int32_t (*bus)[2][2][2], int16_t (*input)[2], int frames,
+                                int device_rate, EmIopEvolChange *changes, int max_changes);
 /* Frames dropped because the ring was full / frames the mixer found missing /
  * mix calls at an unsupported rate. */
 void em_iop_stream_mix_counters(const EmIopStream *s, uint64_t *overruns, uint64_t *underruns,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Origin: extermination-port/tools/spu2_stage_compare.py @ aaa50ba1
+# Origin: extermination-port/tools/spu2_stage_compare.py @ 61ae64aa
 # Status: reference
-# Adapt: compiles tests/spu2_stage_bridge.c + src/game/em_spu2_dsp.c relative to the port root (here: spu2_stage_bridge.c and runtime/core/spu2/em_spu2_dsp.c); PRIVATE = build/spu2-a2. Method: cumulative offline stages over observer rows.
+# Adapt: compiles tests/spu2_stage_bridge.c + src/game/em_spu2_dsp.c, em_spu2_reverb.c, em_spu2_effects.c relative to the port root (here: spu2_stage_bridge.c and runtime/core/spu2/em_spu2_{dsp,reverb,effects}.c); PRIVATE = build/spu2-a2. Method: cumulative offline stages over observer rows.
 """Offline, cumulative SPU2 stage experiments over private observer captures.
 
 Runs natively on macOS arm64. No emulator source, fitting, time stretching,
@@ -29,13 +29,10 @@ can differ from the final recorded baseline: supply baseline comparisons too.
 ADSR read-before-step, startup delay, interpolation-history initialization,
 and the inherited PS1 reverb FIR/phase are model choices, not SPU2 evidence.
 
-There is no core stage yet: core routing, master volume and the core effect
-stage are not modelled in this copy. That is open work, not a decision: Sony's
-SPU2 manual documents the mixer order and MMIX, a first "cores" experiment built
-from it was removed under a source rule that has been withdrawn, and the stage
-may be rebuilt from the manual (knowledge/ps2/spu2_audio.md section 7). Until
-then a manifest "cores" entry is rejected. Unknown MMIX, master, routing or reverb state never becomes a
-default setting.
+Optional cores entries can exercise the game reverb only with established
+dry/wet bus WAVs, 12-byte/frame control records, exported effects, and explicit
+zero-history evidence. They are isolated core diagnostics. Unknown MMIX,
+master, routing or initial reverb state never becomes a default setting.
 Exit 0: valid experiment completed, not a fidelity pass. Exit 2: invalid input.
 """
 from __future__ import annotations
@@ -81,12 +78,17 @@ def private_destination(path):
     return path
 
 
-def compile_bridge(out):
+def compile_bridge(out, mutation=None):
     target = out / "stage-bridge.dylib"
-    sources = ["tests/spu2_stage_bridge.c", "src/game/em_spu2_dsp.c"]
+    sources = ["tests/spu2_stage_bridge.c", "src/game/em_spu2_dsp.c",
+               "src/game/em_spu2_reverb.c", "src/game/em_spu2_effects.c"]
     command = ["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                "-ffp-contract=off", "-shared", "-fPIC", "-Isrc", *sources,
                "-o", str(target)]
+    if mutation is not None:
+        if mutation != "external-gain":
+            raise ValueError("unknown synthetic mutation")
+        command.insert(1, "-DEM_SPU2_STAGE_MUTANT_EXTERNAL_GAIN=1")
     run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     (out / "compile.log").write_text(run.stdout + run.stderr)
     if run.returncode:
@@ -100,6 +102,9 @@ def compile_bridge(out):
     lib.spu2_stage_voice.restype = C.c_int
     lib.spu2_stage_add.argtypes = [ptr, ptr, C.c_size_t]
     lib.spu2_stage_pcm.argtypes = [ptr, C.c_size_t, C.c_uint, ptr]
+    lib.spu2_stage_core.argtypes = [C.c_char_p, C.c_uint, ptr, ptr, ptr,
+                                   C.c_size_t, ptr, ptr]
+    lib.spu2_stage_core.restype = C.c_int
     return lib, {name: digest(ROOT / name) for name in sources}
 
 
@@ -332,11 +337,47 @@ def mix_domains(lib, out, domains, specification):
     }
 
 
+def core_experiment(lib, entry, base, out):
+    core = integer(entry["core"], "core")
+    if core > 1:
+        raise ValueError("core must be 0 or 1")
+    if entry.get("initial_history") != "cleared-ram-and-reset-fir" or not entry.get("state_evidence"):
+        raise ValueError("core stages require explicit initial history and state evidence")
+    for field in ("master_evidence", "routing_evidence", "area_evidence"):
+        if not entry.get(field):
+            raise ValueError("core stages require " + field)
+    dry_path, wet_path = (base / entry[k] for k in ("dry", "wet"))
+    di, wi = wav_info(dry_path), wav_info(wet_path)
+    if di["frames"] != wi["frames"]:
+        raise ValueError("core buses have different frame counts")
+    frames = di["frames"]
+    def pcm(path):
+        with wave.open(str(path), "rb") as wav:
+            data = wav.readframes(frames)
+        return (C.c_int16 * (frames * 2)).from_buffer_copy(data)
+    control_data = (base / entry["controls"]).read_bytes()
+    if len(control_data) != frames * 12:
+        raise ValueError("core controls must have exactly 12 bytes per frame")
+    controls = C.create_string_buffer(control_data)
+    master, reverb = [(C.c_int16 * (frames * 2))() for _ in range(2)]
+    effect_path = base / entry["effects"]
+    if lib.spu2_stage_core(str(effect_path).encode(), core, controls,
+                           pcm(dry_path), pcm(wet_path), frames, master, reverb):
+        raise ValueError("invalid game effect asset or core control timeline")
+    result = {}
+    for name, samples in (("master", master), ("game_reverb", reverb)):
+        path = out / f"core-{core}-{name}.wav"
+        write_pcm(path, samples, frames)
+        result[name] = wav_info(path)
+    return {"core": core, "outputs": result, "effects_sha256": digest(effect_path),
+            "scope": "isolated configured core; no core-to-core MMIX routing",
+            "state_evidence": entry["state_evidence"],
+            "reverb_model": "PS1-derived FIR/phase; not independently SPU2-certified"}
+
+
 def run_manifest(manifest, base, out):
     if manifest.get("schema") != "spu2-stage-input-v1":
         raise ValueError("unsupported stage input schema")
-    if manifest.get("cores"):
-        raise ValueError("core stages are not modelled yet (open work: knowledge/ps2/spu2_audio.md section 7)")
     domains = {}
     for entry in manifest["domains"]:
         domain = integer(entry["id"], "domain")
@@ -386,6 +427,7 @@ def run_manifest(manifest, base, out):
                                       "mixed reference versus one native producer domain; ") +
                                      "no per-voice original exactness claim",
                             "alignment_evidence": proof, "stages": measured})
+    cores = [core_experiment(lib, item, base, out) for item in manifest.get("cores", [])]
     return {
         "schema": "spu2-stage-report-v1", "rate": 48000,
         "input_sha256": {"rows": digest(rows), "events": digest(events_path)},
@@ -394,10 +436,11 @@ def run_manifest(manifest, base, out):
         "domains": {str(d): {"frames": domains[d],
                               "outputs": {k: wav_info(v) for k, v in paths.items()},
                               "voices": voices[d]} for d, paths in outputs.items()},
-        "comparisons": comparisons,
+        "comparisons": comparisons, "cores": cores,
         "mixed_outputs": {k: wav_info(v) for k, v in mixed_paths.items()},
         "mix_mapping": mixed_metadata,
-        "unavailable_stages": ["core master/MMIX", "game reverb"],
+        "unavailable_stages": (["final core-to-core MMIX"] if cores else
+                               ["core master/MMIX", "game reverb"]),
         "gaps": manifest.get("gaps", []),
         "limitations": [
             "Native producer phase/history retained; active rows follow legacy envelope lifetime.",

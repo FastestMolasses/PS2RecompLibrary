@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Origin: <port>/tools/mid_route_beats.py @ 036a5fb9
+"""Origin: <port>/tools/mid_route_beats.py @ 61ae64aa
 Status: reference
 Technique: ANY BEAT FROM A START CARD (discovery runs). A beat far into the game is run alone:
 the port loads a start card built from the beat's source state (build_start_saves.py),
@@ -43,6 +43,13 @@ route), so these runs are not row-by-row comparisons. What each run checks:
   3. the end position is within END_RADIUS of the recording's last row
      (the steering keeps the route, not the exact float path).
 
+A run named in CARD_PROOF is checked against the original instead: the original LOADed the same card
+on the emulator fork and played the port's effective pad (a card-proof capture module, not in the library),
+and the port from the card with that pad must equal it at every beat's end (the progress block but its
+owned bytes, the position, the frame counter). EM_MID_ROUTE_RECORDING=1 checks such a run against the
+recording as before. Why: a card run that misses the recording's end is no regression when the ORIGINAL
+loading the same card misses it the same way; the proof turns "known miss" into "equal to the original".
+
 Usage (native arm64 macOS; build/extermination and make start-saves first):
 
   python3 tools/mid_route_beats.py --list
@@ -80,6 +87,7 @@ if os.environ.get('EM_MID_ROUTE_RENDER') != '1':
 # alone). A player who died stops the script's clock.
 STALL = None
 END_RADIUS = 4.0
+PAD_MAX = 65536
 BLOCK, SIZE = 0x810700, 0x640      # Extermination example: the saved progress block
 # The block bytes a loaded game or the run's clock owns (see the docstring).
 OWNED = set(range(0x10, 0x30)) | set(range(0x50, 0x54)) | {0x0F, 0x63F}
@@ -197,7 +205,8 @@ def prepare(name, beats):
         path += rows_path
         marks.append(off + t['frames'])
     last = marks.pop()
-    assert rows and len(rows) <= 4096 and all(0 <= f <= last for f, *_ in rows), name
+    # PAD_MAX: the port's pad-script row limit (raised from 4096 when a long chain sent thousands of changes)
+    assert rows and len(rows) <= PAD_MAX and all(0 <= f <= last for f, *_ in rows), name
     pad = pads / f'{name}.pad'
     pad.write_text('\n'.join([f'EMA1 1 {last} 1'] + [f'{f} {b:x} {lx} {ly}' for f, b, lx, ly in rows]) + '\n')
     path_file = pads / f'{name}.path'
@@ -481,6 +490,17 @@ def run(name, card, beats, timeout):
     return results, seconds, log_path
 
 
+# Runs (a chain, or a beat from its own card) whose card LOAD the original was captured playing with the
+# port's effective pad: the port from the card equals that capture at every beat's end. Such a run is
+# checked against the capture, not the recording. {run: why the recording is not the reference}.
+# Extermination example: ~40 entries (each a one-line reason such as "the original from the card dies at the
+# same frame too"); the table is game data and was removed.
+CARD_PROOF = {}
+
+# Beats whose run from their own card cannot reach the recording's end, with the evidence. They still FAIL;
+# the note says why, so that a lane does not chase them as a regression. {beat: reason}
+CARD_LIMITS = {}
+
 # A chain: one run from its card through these beats in recorded order
 # (the creatures, the RNG from control and the camera evolve as in the
 # recording from the group's arrival; the side beats run alone).
@@ -517,14 +537,41 @@ def main(argv):
         else:
             print(f'mid_route_beats: unknown chain or beat {n!r}', file=sys.stderr)
             return 2
+    bcp = None
+    if CARD_PROOF:
+        import beat_card_proof as bcp   # the project's card-proof capture module (not in the library)
     passed = total = 0
     for name, card, beats in runs:
+        if name in CARD_PROOF and os.environ.get('EM_MID_ROUTE_RECORDING') != '1' and \
+                not (bcp.capture_dir(name) / 'capture.json').exists():
+            print(f'{name}: no capture {bcp.capture_dir(name)} (disc-derived, never committed): checked against '
+                  'the recording')
+        elif name in CARD_PROOF and os.environ.get('EM_MID_ROUTE_RECORDING') != '1' and \
+                (card, tuple(beats)) == ((CHAINS[name][0], tuple(CHAINS[name][1])) if name in CHAINS
+                                         else (BEATS[name][0], (name,))):
+            start = time.time()
+            results = bcp.against_capture(name, timeout, OUT / 'card_proof' / name)
+            print(f'{name} (EM_START_AT={card}, {time.time() - start:.0f} s, against the original\'s card run '
+                  f'bp_{name}: {CARD_PROOF[name]}):')
+            for b, problems in results:
+                total += 1
+                passed += not problems
+                print(f'  {b}: {"PASS" if not problems else "FAIL"}')
+                for p in problems[:3]:
+                    print(f'    {p[:300]}')
+            for b in beats[len(results):]:
+                total += 1
+                print(f'  {b}: not reached')
+            sys.stdout.flush()
+            continue
         results, seconds, log_path = run(name, card, beats, timeout)
         print(f'{name} (EM_START_AT={card}, {seconds:.0f} s, {log_path.relative_to(ROOT)}):')
         for b, problems in results:
             total += 1
             passed += not problems
             print(f'  {b}: {"PASS" if not problems else "FAIL"}')
+            if problems and beats == (b,) and card == BEATS[b][0] and b in CARD_LIMITS:
+                print(f'    known (its card): {CARD_LIMITS[b]}')
             verbose = os.environ.get('EM_VERBOSE') == '1' or os.environ.get('V') == '1'
             for p in (problems if verbose else problems[:3]):
                 print(f'    {p if verbose else p[:300]}')

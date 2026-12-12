@@ -117,7 +117,7 @@ def decode_vag(body: bytes, start_frame: int, n_frames: int) -> tuple[bytes, int
             byte = body[fpos + 2 + (i >> 1)]
             nib = (byte & 0xF) if (i & 1) == 0 else (byte >> 4)
             s = nib - 16 if nib > 7 else nib
-            sample = (s << (12 - shift)) + ((hist1 * c1 + hist2 * c2) >> 6)
+            sample = (s << (12 - shift)) + ((hist1 * c1 + hist2 * c2 + 32) >> 6)  # prediction ROUNDS (emulator tap; knowledge/ps2/spu2_audio.md s2)
             sample = max(-32768, min(32767, sample))
             hist2, hist1 = hist1, sample
             out += struct.pack("<h", sample)

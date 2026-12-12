@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/platform/mac/em_gamepad_mac.m @ c0bbc187
+ * Origin: extermination-port/src/platform/mac/em_gamepad_mac.m @ 61ae64aa
  * Status: needs-config
  * Adapt:  GameController.framework -> DualShock pad state (also the iOS pad backend). Needs the
  *         port's input model (em_input.h: EmPadState, EM_PAD_* bits, em_input_set_gamepad,
@@ -38,6 +38,10 @@
  */
 #import <Foundation/Foundation.h>
 #import <GameController/GameController.h>
+#include <TargetConditionals.h>
+#if !TARGET_OS_IPHONE
+#import <AppKit/AppKit.h>
+#endif
 
 #include "em_input.h"
 #include "em_gamepad.h"
@@ -78,6 +82,16 @@ void em_gamepad_poll(void)
 
     EmPadState p;
     memset(&p, 0, sizeof p);
+#if !TARGET_OS_IPHONE
+    /* Another app in front: macOS stops delivering the controller's input,
+     * so its last state (a stick held while switching away) would stay. The
+     * pad reads neutral until the app is frontmost again. */
+    if (!NSApp.isActive) {
+        s_present = 1;
+        em_input_set_gamepad(&p);
+        return;
+    }
+#endif
 
     /* Face buttons — GameController names them by POSITION (A/B/X/Y), the
      * engine by SHAPE. On a DualShock-layout pad: A = south = CROSS,

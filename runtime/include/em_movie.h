@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/em_movie.h @ aaa50ba1
+ * Origin: extermination-port/src/em_movie.h @ 61ae64aa
  * Status: generic
  * Adapt:  Nothing to adapt for a game whose movies are exported with stereo PCM16 48 kHz sound
  *         (PSS streams); the decoder never owns a clock: the game pulls pictures and PCM on its
@@ -12,7 +12,8 @@
  * picture's timestamp and the PCM kept, docs/IOS.md). The OS decodes the
  * pictures; nothing here plays anything on a clock of its own: the game
  * asks for the next picture when its field clock shows it and for the next
- * PCM frames when its field sounds (em_movie_field.h, em_movie_sound.h), so
+ * PCM frames when its sound feed has room (em_movie_field.h, em_frontend.c's
+ * movie_feed), so
  * a movie takes the same steps paced, uncapped or headless. All calls
  * belong to the game thread. No platform objects escape. */
 #ifndef EM_MOVIE_H

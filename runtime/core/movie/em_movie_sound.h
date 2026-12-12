@@ -1,6 +1,10 @@
 /*
- * Origin: extermination-port/src/game/em_movie_sound.h @ aaa50ba1
+ * Origin: extermination-port/src/game/em_movie_sound.h @ 61ae64aa
  * Status: needs-config
+ * RETIRED in the source port (file deleted at 16d8c737, "SOUND-10"; the core stage landed in e6cbc9e5): its movies' PCM now enters the SPU2 core
+ *         stage as core 1's sound data input through the IOP stream backend (em_stream_live), not as a separate
+ *         mixer producer. Kept here as a worked example of the simpler design: a ring of PCM per NTSC field
+ *         summed by the mixer owner; use it only when your game has no IOP PCM input path.
  * Adapt:  No game knowledge, but NTSC and 48 kHz are built in: em_movie_sound_field_frames is 800.8
  *         frames per 59.94 Hz field (a PAL game needs 960 per 50 Hz field) and the mix refuses any
  *         device rate but 48000. Untested on a second game.

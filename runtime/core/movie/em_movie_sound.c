@@ -1,6 +1,10 @@
 /*
- * Origin: extermination-port/src/game/em_movie_sound.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_movie_sound.c @ 61ae64aa
  * Status: needs-config
+ * RETIRED in the source port (file deleted at 16d8c737, "SOUND-10"; the core stage landed in e6cbc9e5): its movies' PCM now enters the SPU2 core
+ *         stage as core 1's sound data input through the IOP stream backend (em_stream_live), not as a separate
+ *         mixer producer. Kept here as a worked example of the simpler design: a ring of PCM per NTSC field
+ *         summed by the mixer owner; use it only when your game has no IOP PCM input path.
  * Adapt:  See em_movie_sound.h: the 4004/5 field length (NTSC) and the 48000 Hz check are the marked
  *         constants. Untested on a second game.
  * (PS2RecompLibrary copy: not compiled or tested here. #include paths are the port's

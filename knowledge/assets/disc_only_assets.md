@@ -227,6 +227,44 @@ setters) the IOP RAM of a save state is not needed: load the modules from the di
 disc"). The read-before-write footprint of the runs is the proof that nothing else in
 IOP RAM matters, and it exposes original code that reads uninitialised stack.
 
+## 7b. Rewriting the exporters natively, proven against the Python oracle (2026-12)
+
+When the player's machine must build its own assets without Python, the first project rewrote
+all 244 recipe steps in C (36 s against 22 min of Python). Evidence: port `docs/NATIVE_ASSETS.md`,
+`tools/assetbuild/`; library `tools/assets/pipeline/` (`check_exporter_pins.py`, `compare_native.py`,
+`trace_step.py`, `gen_data.py`, `recipe_steps.py`).
+
+- **Prove each step against the Python oracle, per step**, with self-check hooks over far more
+  cases than the recipe uses (74 resource-table cases in seconds; 879 model cases; 1,232
+  animation cases). Differential self-checks are cheap: the native side writes random cases +
+  hashes, the Python oracle replays them (400 IOP effect sequences in 3 s at original and moved
+  load addresses). The self-check must list its own cases on the Python side (replaying only the
+  native side's keys hides skipped cases); record refusals as "error" on both sides.
+- **Steps that edit a file in place need prefix-chain proofs** (native vs fresh Python after every
+  step of the chain) and a "run this step's Python fresh" mode. A flag that changes a shared
+  function's behaviour must be cleared at call start or a failed step leaks it into the next.
+- **Pin each exporter's digest at proof time** and fail cheaply when an exporter changes after
+  its native step was proven. After an exporter changes, the shipped native builder must change
+  with it. Before/after whole-build byte proofs must run from the same folder path when reports
+  record absolute paths; exporters should write relative provenance, never machine paths. Check
+  that the reference tree is not older than its exporter before blaming the port.
+- **One full-semantics EE interpreter with hooks** reproduced every ad-hoc Python oracle executor
+  (32-bit registers, simplified ops) byte for byte: prove equality against it instead of porting
+  each executor.
+- **Whole-bank self-checks beat recipe cases** for float code: Python 3.12+ `sum()` over floats is
+  compensated (Neumaier); `x ** 0.5` calls libm `pow` (differs from sqrt on ~0.1 % of inputs;
+  clang folds pow(x,0.5) to sqrt: call pow through a volatile pointer); `%.Nf` rounds the exact
+  value like Python's `round()`; fold "-0.000" to "0.000" and never let NaN match.
+- **Map the ISO and resolve archive members as views of the data file** instead of unpacking.
+  Embed committed tables as C string literals, one per line, under MSVC's 64 KB literal limit.
+  Scratch trees feeding later steps belong in an in-memory folder, never files outside `out_dir`.
+  Parallel porting lanes must grep for an existing native function first.
+- **Disc-only exporters can still read developer captures** on the machine: prove the whole recipe
+  fresh into ONE empty folder against a fresh Python run, field by field for reports.
+- **Texture-level deduplication of per-variant packs** as one last step: see
+  [../recomp/performance.md](../recomp/performance.md) section 7b item 10; check an `open()` log
+  from a RENDERED run before deleting an "unread" output.
+
 ## 8. Pitfalls
 
 | Symptom | Cause | Rule |
@@ -251,3 +289,4 @@ IOP RAM matters, and it exposes original code that reads uninitialised stack.
 - port commits 04061f87, 3b0db394, 7681131d, 9fa64b53, e54869ef, a8ecf166, 9ce9932b,
   5bdee282, 3c68eb0b, 517b519a, bdce50f9, bf0e9d25
 - decomp `docs/LIBRARY_INBOX.md` (the ten lines of 2026-12-07)
+- Decomp inbox 2026-12-07 `native-assets*`, 2026-12-10 `perf-assetsize`.

@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/em_settings.c @ aaa50ba1
+ * Origin: extermination-port/src/em_settings.c @ 61ae64aa
  * Status: needs-config
  * Adapt:  Rename the EM_* environment variables and add one env_switch() line per switch. A malformed
  *         value refuses to start and leaves the settings unchanged.
@@ -17,6 +17,7 @@
 const EmSettings em_settings_original = {
     .ps2_disc_drive_timing = 0,   /* the disc answers at host speed */
     .gpu_renderer = 0,            /* the world frame is the CPU GS model's field */
+    .sound_dry_mix = 0,           /* the sound goes through the SPU2 core stage */
 };
 
 static EmSettings g_settings = {
@@ -50,7 +51,8 @@ int em_settings_from_env(void)
 {
     EmSettings s = em_settings_original;
     if (env_switch("EM_PS2_DISC_DRIVE_TIMING", &s.ps2_disc_drive_timing) ||
-        env_switch("EM_GPU_RENDERER", &s.gpu_renderer))
+        env_switch("EM_GPU_RENDERER", &s.gpu_renderer) ||
+        env_switch("EM_SOUND_DRY_MIX", &s.sound_dry_mix))
         return -1;
     g_settings = s;
     return 0;

@@ -217,6 +217,31 @@ Detail: [../emulator/ai_guided_play.md](../emulator/ai_guided_play.md).
 | A search's answer is taken as final | the search pre-steps or resends input after a restore | Search results are leads; confirm with a straight dry run. |
 | Captions show events that were not play | a reset rewrote the inventory | Review generated timelines at state resets. |
 
+## 11. Added by the 2026-12 sync (symptom -> cause)
+
+| Symptom | Cause | Where |
+|---|---|---|
+| A shell wait loop `pgrep -f "<pattern>"` never ends / a batch never starts | the pattern matches the waiting shell's own command line | wait on a PID, or chain batches in one script |
+| Recipe step wrote into the MAIN checkout from a worktree | output path hard-coded to a sibling checkout | make output roots a parameter (assets pipeline) |
+| Restoring work by reverse-applying a removal commit brought unrelated hunks | `--3way` reverts the whole commit | restrict to a path list and review |
+| Two lanes ported the same helper | no grep for an existing native function first | grep before porting a shared helper |
+| Facts table inherited a leak from an exporter wrapper keyed only by slot | generated from the leaking run | check the generator before trusting generated facts |
+| "Likely the GS model" regression was another lane's | filed under the last lane to touch the subsystem | bisect first-parent with a count-extracting script |
+| A pass/fail oracle failure list has stood for months | an expected-failure wrapper pinned the whole signature | re-run two by two (old/new owner x harness) |
+| Reproducing Python float results in C differs | Python 3.12+ `sum()` of floats is compensated; `x ** 0.5` calls libm pow (not sqrt) and clang folds pow(x,0.5) to sqrt | call pow through a volatile pointer; whole-bank self-checks, not the recipe's cases |
+| `format(0,'#x')` vs C `%#x` | Python gives `0x0`, C gives `0` | compare formats in the self-check |
+| Python `sorted(Path.rglob())` order differs from a C string sort | it orders part by part (`level/x` before `level.json`) | sort the same way on both sides |
+| A native step's output differs only on a repeated key | Python dict semantics (first position, last value) leak into receipts | reproduce in the native writer |
+| Native port of a weld key mismatches | `%.Nf` vs Python `round()`; "-0.000"; NaN | fold -0.000, never let NaN match, list cases on the Python side |
+| A fread-per-2-bytes loader took 1.35 s | per-sample I/O + O(n^2) duplicate check | map the file, hash-check duplicates, measure each step |
+| One-copy-per-data-folder lock must survive a self-restart | a flock fd opened without care across `execv` | open it with `O_CLOEXEC`: released across execv and retaken cleanly by the new image |
+| WASD breaks on AZERTY/QWERTZ/Dvorak | keys mapped by character | map by physical keyCode |
+| Stuck movement after alt-tab | key-ups went to another window; GCController stops in background | release all held keys and read the pad neutral on focus loss |
+| macOS snapshot of an offscreen NSView has invisible text | no NSAppearance forced | force the appearance before drawing |
+| Windows build fails on a big generated table | MSVC 64 KB string-literal limit | embed tables as one C string literal per line |
+| A comparison's "port bug" disappears with a different start | start-artifact (a save does not carry hazard phase counters) | compare the original from the same start |
+| Two headers via `__has_include` collided on enum names | stub compiled late | compile a stub against the real header early |
+
 ## Sources
 
 - decomp `.claude/skills/orchestrator/SKILL.md` (section 8, all items; sections 4-6)
@@ -236,3 +261,4 @@ Detail: [../emulator/ai_guided_play.md](../emulator/ai_guided_play.md).
   subagents-follow-latest-user-message, finish-to-drawbridge, first-boss-goal
 - port `docs/DISC_ONLY.md` ("disc-areas-b", "The one command"), port commits 9ce9932b,
   5bdee282; decomp `docs/LIBRARY_INBOX.md` (2026-12-07 disc-only lines)
+- Decomp inbox 2026-12-07..10 lines `native-assets*`, `macos-app`, `macos-complete-*`, `fin-sweep2`, `gs-model7`.

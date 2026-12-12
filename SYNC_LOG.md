@@ -3,6 +3,46 @@
 One entry per transfer from a source project into the library, newest first.
 Procedure: [UPDATING.md](UPDATING.md). State: `sync_state.toml`.
 
+## 2026-12-12 — the finish-line comparison lanes, exact sound, SIMD/GPU performance, the macOS app
+
+- **Ranges:** decomp `544da74c..9877818c` (78 commits, 115 inbox lines), port `bf0e9d25..61ae64aa`
+  (382 commits), fork `a05039b29` (nothing new).
+- **Transferred, knowledge:** `spu2_audio.md` (new 7b: ADPCM prediction rounds, Gaussian window,
+  envelope step order and rate counter, reverb rounding / EVOL / all-pass saturation, movie PCM
+  and exchange ownership, stream-start staleness, oracles; section 7 marked superseded; 0, 2,
+  15, 16 corrected), `gs_exact.md` (11b binary32 setup, Z, STQ affine, probe design; 12b exact
+  SIMD span loops), `gs_conformance_method.md` (9b), `gs_on_gpu.md` (11: live path, measured
+  energy), `performance.md` (7b round 2: re-baseline, mapped packs, tail on workers, worker count
+  by host class, energy proxy, texture-level dedup, `open()` log needs a rendered run; section 8
+  SIMD/GPU decisions updated), `iop_and_disc_streams.md` (7b drive head latency),
+  `determinism_and_replay.md` (16 comparison alignment, rand locator, constructed states, fork
+  exactness), `fidelity_method.md` (3b translation defect classes), `tests_and_sweeps.md` (8b),
+  `disc_only_assets.md` (7b native exporters proven against the Python oracle),
+  `platforms.md` (7b macOS app), `memory_card_and_saves.md` (11b), `capture_recipes.md` (20),
+  `pitfalls.md` (11).
+- **Transferred, runtime/tools:** every section-1 row refreshed to the new HEADs (audio core
+  stage restored in `runtime/core/spu2` and `tools/audio/spu2_stage_bridge.c`; rasterizer
+  binary32 setup, SIMD, GPU live pipeline; quit gate, focus-loss input, card host failures,
+  module loader mapping, drive-timing hooks; `asset_freshness.py` reach-based hashing;
+  `Makefile.reference`). New: `runtime/gs/em_gs_simd.h`, `runtime/core/spu2/em_spu2_gauss.h`,
+  `runtime/platform/em_data_root.c`, `mac/em_mac_shell.h`, `mac/em_app_mac.m` (reference),
+  `tools/macos/` (Info.plist template, Python sign-and-notarize), `tools/audio/spu2_adpcm.py`,
+  `spu2_stage_route.py`, `tools/assets/pipeline/{recipe_steps,check_exporter_pins,trace_step,
+  gen_data,compare_native}.py`, `tools/oracle/fetch_trace/`, `tools/eefloat/sdk_math_host.py`.
+  The library's own ADPCM decoders (`decode_sound.py`, `repack/audio.py`) now round.
+- **Contradictions resolved:** `spu2_audio.md` said the core stage was removed and the rounding
+  unverified: both overturned (rebuilt and measured); `performance.md` listed SIMD as declined:
+  approved 2026-12-10 and done; `gs_exact.md` residue table is mostly closed (11b). The movie
+  sound producer copies are kept as a worked example marked RETIRED (the port deleted them).
+- **Read and left out (game-specific):** per-area/level docs and tests, route and take contents,
+  `check_foundations.py`, `scan_model_kinds.py`, capture drivers tied to game addresses
+  (`pad_pull_capture`, `card_missing_capture`, `boot_card_capture`, `capture_spu2_*`), the
+  port's `find_compare.py` / `fine_load_frames.py` / `finb_chain_rands.py`, `test_macos_app.py`,
+  `gs_replay_residue.py` (pins per-take counts), measured drive constants (replaced by
+  never-matching placeholders), many per-area `test_*_reference.py` rows.
+- **Not carried:** `em_file_map`, `em_spu2_core/live/voice` (named in Adapt lines as not copied).
+  One-line lessons about a specific game's actors/rooms in the inbox stayed in the project.
+
 ## 2026-12-07 — every asset from the player's disc alone
 
 - **Ranges:** decomp `59061b1e..544da74c` (9 commits: the repositories' renames, the

@@ -11,9 +11,9 @@ Policy: [knowledge/recomp/tests_and_sweeps.md](../../knowledge/recomp/tests_and_
 
 | File | Purpose | Status | Inputs | What to adapt |
 |---|---|---|---|---|
-| `reference_mode.py` | Quick/full case selection (`select`, `pick`, `cover`), forked `parallel_map`, the one-line `banner` | generic | env `PS2_TEST_FULL` / `EM_TEST_FULL`, `PS2_TEST_JOBS` / `EM_TEST_JOBS` | Delete or rewrite `in_scope_beat` (an Extermination scope filter) |
+| `reference_mode.py` | Quick/full case selection (`select`, `pick`, `cover`), forked `parallel_map` (default worker count `default_jobs()`: min(8, cores-2) lowered to the cores the last minute's load leaves idle, never below 2; results never depend on it), the one-line `banner` | generic | env `PS2_TEST_FULL` / `EM_TEST_FULL`, `PS2_TEST_JOBS` / `EM_TEST_JOBS` | Delete or rewrite `in_scope_beat` (an Extermination scope filter) |
 | `quiet.py`, `quiet_shell` | Run a command, print one line per PASS/FAIL check, warnings, a footer with the log path; on failure the first failing detail and the last 12 lines. Exit code unchanged | generic | none (`V=1` prints all) | Makefile: `test-%: SHELL = $(CURDIR)/tools/quiet_shell` |
-| `test_sweep.py` | Run every reference test in quick mode in parallel, classify PASS / FAIL / TIMEOUT / BUILD, compare with a baseline of known failures (each with reason + owner), exit 1 only for new failures, re-run failures once serially, one sweep at a time across worktrees (lock in the git common dir) | needs-config (untested on a second game) | `[tool.test_sweep]` | See "Config" |
+| `test_sweep.py` | Run every reference test in quick mode in parallel, classify PASS / FAIL / TIMEOUT / BUILD, compare with a baseline of known failures (each with reason + owner), exit 1 only for new failures, re-run failures once serially, one sweep at a time across worktrees (lock in the git common dir), optional `serial_prefixes`: job-name prefixes whose jobs share a build directory and never run at once | needs-config (untested on a second game) | `[tool.test_sweep]` | See "Config" |
 | `audit_claims.py` | Extract every confidence claim (DECODED / VERIFIED / ...) from the port's comments and bucket it: CHECKABLE (cites a function whose C exists), UNGROUNDED (cites a stub or nothing), DATA | needs-config | `[tool.audit_claims]`, the decomp's `src/` and symbol list | `decomp_status()` markers, regexes |
 | `level_oracle_audit.py` | Run a fixed inventory of oracle suites serially in a clean environment and write a *receipt* per suite: mode, exit code, time, and a SHA-256 over the suite's whole local dependency closure (Python imports, named C sources, transitive headers). A changed dependency invalidates the receipt | needs-config | `[tool.level_oracle_audit]` | Suite list, source regex/dirs, env |
 | `unfilled_slots.py` | Static finder for hidden fail-stops: asks clang for the AST of every built source and lists worker slots (`w_<address>` fields, and optionally every function-pointer field) that some code reads and no initializer or store fills; each must be in a ledger with a verdict (`dead:` / `boundary:` + evidence) | needs-config (untested on a second game; not run for this library: it invokes `make` and clang over a whole port) | `[tool.unfilled_slots]`, the port's Makefile, clang | Makefile variable, include dirs, ledgers |
@@ -55,6 +55,7 @@ game data) was run: 8 tests, OK. Nothing else was run (all need a project).
 pattern  = "tools/test_*_reference.py"
 baseline = "tests/sweep_baseline.json"
 after    = ["python3", "tools/asset_freshness.py"]          # optional, warning only
+serial_prefixes = ["make:smoke"]                            # optional: job-name prefixes that never run at once (shared build dir)
 [tool.test_sweep.env]
 EM_HEADLESS = "1"                                           # your project's "no window" switch
 [tool.test_sweep.args]

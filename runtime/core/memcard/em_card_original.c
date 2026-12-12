@@ -1,5 +1,5 @@
 /*
- * Origin: extermination-port/src/game/em_card_original.c @ aaa50ba1
+ * Origin: extermination-port/src/game/em_card_original.c @ 61ae64aa
  * Status: reference
  * Adapt:  See em_card_original.h. Depends on the port's UI-lane memory model and options translations,
  *         which are not in the library; it will not compile alone.
@@ -29,6 +29,9 @@ enum {
     CD_00122D10 = 0x00122D10u, /* sprintf(dst, format, ...) */
     CD_001CC1E0 = 0x001CC1E0u, /* a text run at (x, y) */
     CD_001FC770 = 0x001FC770u, /* a message line at (x, y) */
+    CD_00207D00 = 0x00207D00u, /* the slot's blend mode (slot, mode) */
+    CD_00207E40 = 0x00207E40u, /* a sprite (slot, x, y, w, h, rgba, tex) */
+    CD_00207F80 = 0x00207F80u, /* a flat rectangle (slot, x0, y0, x1, y1, rgba) */
     CD_0020CD40 = 0x0020CD40u, /* the cues: confirm, */
     CD_0020CD60 = 0x0020CD60u, /*   back, */
     CD_0020CDA0 = 0x0020CDA0u  /*   move */
@@ -1024,6 +1027,341 @@ int em_card_00226D50(EmArea01Ui *s, uint32_t m, uint32_t *result)
         r = 2;
     } else {
         r = card_still_there(s, m);
+    }
+    put(result, r);
+    return ui_leave(s, fr);
+}
+
+/* ======================================================================
+ * The boot's card check (001AB9D0 state 3; docs/SAVE_GAME.md section 6.9)
+ * ====================================================================== */
+
+#define D_00810040 0x00810040u /* the card screen's record */
+
+/* The two boot screens' words as lui / ori leave them (sign-extended). */
+#define RGBA_80 UINT64_C(0xFFFFFFFF80808080)
+#define RGBA_PANEL UINT64_C(0xFFFFFFFF80010101)
+#define RGBA_CURSOR UINT64_C(0xFFFFFFFF80CE6000)
+#define TEX_WINDOW UINT64_C(0x2005C805DD422E00) /* the sprite's texture word */
+
+static void rect(EmArea01Ui *s, uint64_t x0, uint64_t y0, uint64_t x1, uint64_t y1, uint64_t rgba)
+{
+    uint64_t a[6] = {1, x0, y0, x1, y1, rgba};
+    ui_call(s, CD_00207F80, 6, a, 0, NULL, NULL, NULL);
+}
+
+/* The part 00229C90 and 0022A020 share: the window (00207D00(1, 0), the
+ * sprite 0x80 square at (0x8800, 0x8300), the panel), the four lines (the
+ * first two `l0` / `l1`, then 0x20 and 2), the cursor on the choice m[9]
+ * (0: the left box, 1: the right), then the pad: Cross: 0020CD40, 001FE8D0,
+ * choice 0: m[0] = 3, returns 1; choice 1: m[0] = 0, returns 2 (another
+ * choice falls through); Circle or Triangle: 0020CD60, 001FE8D0, m[0] = 0,
+ * returns 2; Right with choice 0: choice 1 and 0020CDA0; Left with a choice:
+ * choice 0 and 0020CDA0. Then 0 while the card command is busy (001FE9A0).
+ * Returns 1 when the screen returned (*r its value), else 0: the poll
+ * follows. */
+static int screen_top(EmArea01Ui *s, uint32_t m, uint64_t l0, uint64_t l1, uint32_t *r)
+{
+    (void)ui_call2(s, CD_00207D00, 1, 0);
+    {
+        uint64_t a[7] = {1, 0x8800, 0x8300, 0x80, 0x80, RGBA_80, TEX_WINDOW};
+        ui_call(s, CD_00207E40, 7, a, 0, NULL, NULL, NULL);
+    }
+    rect(s, 0x8800, 0x84C0, 0x9000, 0x86C0, RGBA_PANEL);
+    line(s, 0x3C, 0x32, l0);
+    line(s, 0x3C, 0x5A, l1);
+    line(s, 0x3C, 0x96, 0x20);
+    line(s, 0x8C, 0xAA, 2);
+    const uint32_t choice = ui_lbu(s, m + 9u);
+    if (choice == 0)
+        rect(s, 0x77E0, 0x83C0, 0x78A0, 0x8420, RGBA_CURSOR);
+    else if (choice == 1)
+        rect(s, 0x7CD0, 0x83C0, 0x7D90, 0x8420, RGBA_CURSOR);
+    if (pad(s) & 0x40u) {
+        cue(s, CD_0020CD40);
+        (void)em_options_001FE8D0(s);
+        const uint32_t c = ui_lbu(s, m + 9u);
+        if (c == 0) {
+            ui_sb(s, m, 3);
+            *r = 1;
+            return 1;
+        }
+        if (c == 1) {
+            ui_sb(s, m, 0);
+            *r = 2;
+            return 1;
+        }
+    } else if (pad(s) & 0x30u) {
+        cue(s, CD_0020CD60);
+        (void)em_options_001FE8D0(s);
+        ui_sb(s, m, 0);
+        *r = 2;
+        return 1;
+    }
+    if ((pad(s) & 0x2000u) && ui_lbu(s, m + 9u) == 0) {
+        ui_sb(s, m + 9u, 1);
+        cue(s, CD_0020CDA0);
+    }
+    if ((pad(s) & 0x8000u) && ui_lbu(s, m + 9u) != 0) {
+        ui_sb(s, m + 9u, 0);
+        cue(s, CD_0020CDA0);
+    }
+    *r = 0;
+    return sync_poll(s, m) == 0;
+}
+
+/* 00229C90(m), the no-card screen (no PS2 card in either slot; byte-matched
+ * C): screen_top with the lines 0xB and 8, then GetInfo on port 1 when the
+ * poll count m+0x24 is odd, else port 0 (001FECB0(port, 0, m+0x58, 0, 0)):
+ * busy (-1) nothing; 0, -2, -3: m[0] = 0 (the check again) when the type
+ * m+0x58 is 2, then 001FE8D0; another result: 001FE8D0. Unless busy, the
+ * poll count + 1. Returns 0. */
+int em_card_00229C90(EmArea01Ui *s, uint32_t m, uint32_t *result)
+{
+    if (begin(s, 0x00229C90u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x00229C90u, 0x30);
+    uint32_t r = 0;
+    if (!screen_top(s, m, 0xB, 8, &r)) {
+        const uint32_t port = ui_lw(s, m + 0x24u) & 1u;
+        const uint32_t v = info(s, port, 0, m, 0, 0);
+        if (v != MINUS1) {
+            if ((v == 0 || v == 0xFFFFFFFEu || v == 0xFFFFFFFDu) && ui_lw(s, m + 0x58u) == 2)
+                ui_sb(s, m, 0);
+            (void)em_options_001FE8D0(s);
+            ui_sw(s, m + 0x24u, ui_lw(s, m + 0x24u) + 1u);
+        }
+    }
+    put(result, r);
+    return ui_leave(s, fr);
+}
+
+/* 0022A020(m), the cards-full screen (neither card holds the game's
+ * directory or has room for it; byte-matched C): screen_top with the lines
+ * 0xC and 7, then GetInfo on port 1 when the poll count m+0x24 is odd, else
+ * port 0, with that port's flag f (m+0x28 port 0, m+0x2C port 1): 0: f =
+ * 1 for a PS2 card (type m+0x58 2) else 0; busy (-1) nothing; -2, -3: m[0]
+ * = 0 (the check again) for a PS2 card, else f = 0; another result: m[0] =
+ * 0 when both flags are 0, then f = 0. Each but busy then 001FE8D0 and the
+ * poll count + 1. Returns 0. */
+int em_card_0022A020(EmArea01Ui *s, uint32_t m, uint32_t *result)
+{
+    if (begin(s, 0x0022A020u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x0022A020u, 0x30);
+    uint32_t r = 0;
+    if (!screen_top(s, m, 0xC, 7, &r)) {
+        const uint32_t port = ui_lw(s, m + 0x24u) & 1u;
+        const uint32_t flag = m + 0x28u + 4u * port;
+        const uint32_t v = info(s, port, 0, m, 0, 0);
+        if (v != MINUS1) {
+            const int ps2 = ui_lw(s, m + 0x58u) == 2;
+            if (v == 0) {
+                ui_sw(s, flag, ps2 ? 1u : 0u);
+            } else if (v == 0xFFFFFFFEu || v == 0xFFFFFFFDu) {
+                if (ps2)
+                    ui_sb(s, m, 0);
+                else
+                    ui_sw(s, flag, 0);
+            } else {
+                if (ui_lw(s, m + 0x28u) == 0 && ui_lw(s, m + 0x2Cu) == 0)
+                    ui_sb(s, m, 0);
+                ui_sw(s, flag, 0);
+            }
+            (void)em_options_001FE8D0(s);
+            ui_sw(s, m + 0x24u, ui_lw(s, m + 0x24u) + 1u);
+        }
+    }
+    put(result, r);
+    return ui_leave(s, fr);
+}
+
+/* 00229960(m) (byte-matched C): m[6] 0: the free count m+0x5C = m+0x38
+ * (port 0's), 00228320 enough: m[5] = 1; m[6] = 1. 1: the same with port
+ * 1's m+0x3C, m[5] = 1 enough else 2; m[6] = 0. Returns 0. */
+int em_card_00229960(EmArea01Ui *s, uint32_t m, uint32_t *result)
+{
+    if (begin(s, 0x00229960u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x00229960u, 0x20);
+    const uint32_t st = ui_lbu(s, m + 6u);
+    if (st == 0 || st == 1) {
+        uint32_t enough = 0;
+        ui_sw(s, m + 0x5Cu, ui_lw(s, m + (st == 0 ? 0x38u : 0x3Cu)));
+        (void)em_card_00228320(s, m, &enough);
+        if (enough != 0)
+            ui_sb(s, m + 5u, 1);
+        else if (st == 1)
+            ui_sb(s, m + 5u, 2);
+        ui_sb(s, m + 6u, st == 0 ? 1u : 0u);
+    }
+    put(result, 0);
+    return ui_leave(s, fr);
+}
+
+/* 00229A00(m) (byte-matched C): m[5] 0: 00229960; 1: m[0] = 3; 2: the
+ * cards-full screen 0022A020(m), its result returned. Else 0. */
+int em_card_00229A00(EmArea01Ui *s, uint32_t m, uint32_t *result)
+{
+    if (begin(s, 0x00229A00u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x00229A00u, 0x10);
+    uint32_t r = 0;
+    switch (ui_lbu(s, m + 5u)) {
+    case 0:
+        (void)em_card_00229960(s, m, NULL);
+        break;
+    case 1:
+        ui_sb(s, m, 3);
+        break;
+    case 2:
+        (void)em_card_0022A020(s, m, &r);
+        break;
+    }
+    put(result, r);
+    return ui_leave(s, fr);
+}
+
+/* 00229A70(m) (byte-matched C): after the Sync poll, m[4] 0 / 1: GetDir
+ * of the game's directory on port 0 / 1 (001FEC20(port, 0, D_002738E0, 0,
+ * 1, D_00821500)); -1 (busy) waits unless the helpers' error flag is set,
+ * which counts as no directory; m[0x1A] / m[0x1B] = 1 when found; then
+ * 001FE8D0 and the next port. 2: m[3] = 1 if either port has it, else 2;
+ * m[4] = 0. Returns 0. */
+int em_card_00229A70(EmArea01Ui *s, uint32_t m, uint32_t *result)
+{
+    if (begin(s, 0x00229A70u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x00229A70u, 0x20);
+    if (sync_poll(s, m) != 0) {
+        const uint32_t st = ui_lbu(s, m + 4u);
+        if (st == 0 || st == 1) {
+            uint32_t v = 0;
+            int go = 1;
+            (void)em_save_001FEC20(s, st, 0, ui_sx(D_002738E0), 0, 1, ui_sx(D_00821500), &v);
+            const uint32_t at = m + 0x1Au + st;
+            if (v == MINUS1) {
+                if (ui_lw(s, D_00275C58) != 0)
+                    ui_sb(s, at, 0);
+                else
+                    go = 0;
+            } else {
+                ui_sb(s, at, v != 0 ? 1u : 0u);
+            }
+            if (go) {
+                (void)em_options_001FE8D0(s);
+                ui_sb(s, m + 4u, st + 1u);
+            }
+        } else if (st == 2) {
+            ui_sb(s, m + 3u, ui_lbu(s, m + 0x1Au) != 0 || ui_lbu(s, m + 0x1Bu) != 0 ? 1u : 2u);
+            ui_sb(s, m + 4u, 0);
+        }
+    }
+    put(result, 0);
+    return ui_leave(s, fr);
+}
+
+/* 00229C00(m) (byte-matched C): the frame counter m+0x10 + 1; m[3] 0:
+ * 00229A70; 1: m[0] = 3; 2: m[0x16] = 00229A00(m). Returns 0. */
+int em_card_00229C00(EmArea01Ui *s, uint32_t m, uint32_t *result)
+{
+    if (begin(s, 0x00229C00u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x00229C00u, 0x20);
+    ui_sw(s, m + 0x10u, ui_lw(s, m + 0x10u) + 1u);
+    switch (ui_lbu(s, m + 3u)) {
+    case 0:
+        (void)em_card_00229A70(s, m, NULL);
+        break;
+    case 1:
+        ui_sb(s, m, 3);
+        break;
+    case 2: {
+        uint32_t v = 0;
+        (void)em_card_00229A00(s, m, &v);
+        ui_sb(s, m + 0x16u, v);
+        break;
+    }
+    }
+    put(result, 0);
+    return ui_leave(s, fr);
+}
+
+/* 00229770(m) (byte-matched C): after the Sync poll, m[2] 0 / 1: GetInfo
+ * on port 0 / 1 (001FECB0(port, 0, m+0x58, m+0x5C, m+0x60)); unless busy
+ * (-1) its type / free / format words kept at m+0x30 / 38 / 40 (port 0) or
+ * m+0x34 / 3C / 44 (port 1), 001FE8D0, the port's flag m+0x28 / m+0x2C = 1
+ * for type 2, and the next step. 2: the verdict, returned 1: a PS2 card
+ * (type 2) with format word 0 on port 0, then port 1: m[0] = 3 (done);
+ * else one with format word 1: m[1] = 1 (the directory check); else m[1]
+ * = 2 (the no-card screen); m[2] = 0. Else 0. */
+int em_card_00229770(EmArea01Ui *s, uint32_t m, uint32_t *result)
+{
+    if (begin(s, 0x00229770u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x00229770u, 0x20);
+    uint32_t r = 0;
+    if (sync_poll(s, m) != 0) {
+        const uint32_t st = ui_lbu(s, m + 2u);
+        if (st == 0 || st == 1) {
+            if (info(s, st, 0, m, ui_sx(m + 0x5Cu), ui_sx(m + 0x60u)) != MINUS1) {
+                ui_sw(s, m + 0x30u + 4u * st, ui_lw(s, m + 0x58u));
+                ui_sw(s, m + 0x38u + 4u * st, ui_lw(s, m + 0x5Cu));
+                ui_sw(s, m + 0x40u + 4u * st, ui_lw(s, m + 0x60u));
+                if (st == 0) ui_sb(s, m + 2u, 1);
+                (void)em_options_001FE8D0(s);
+                if (ui_lw(s, m + 0x58u) == 2) ui_sw(s, m + 0x28u + 4u * st, 1);
+                if (st == 1) ui_sb(s, m + 2u, 2);
+            }
+        } else if (st == 2) {
+            const uint32_t t0 = ui_lw(s, m + 0x30u), t1 = ui_lw(s, m + 0x34u);
+            const uint32_t f0 = ui_lw(s, m + 0x40u), f1 = ui_lw(s, m + 0x44u);
+            r = 1;
+            if ((t0 == 2 && f0 == 0) || (t1 == 2 && f1 == 0)) {
+                ui_sb(s, m, 3);
+            } else {
+                ui_sb(s, m + 1u, (t0 == 2 && f0 == 1) || (t1 == 2 && f1 == 1) ? 1u : 2u);
+                ui_sb(s, m + 2u, 0);
+            }
+        }
+    }
+    put(result, r);
+    return ui_leave(s, fr);
+}
+
+/* 0022A460(a0), the boot's card check, once a frame from 001AB9D0 state 3
+ * (byte-matched C) over the record D_00810040: m[0] 0: m[0] = 1, 00225CF0
+ * (m, 1, 7), m[9] = m[0xA] = 0, the words m+0x24 = m+0x10 = 0, 001FE8D0.
+ * 1: m[0x16] = the step m[1]'s routine (0 00229770, 1 00229C00, 2 the
+ * no-card screen 00229C90(m)); with a0 nonzero, 2 when m[0x16] is 2. 3:
+ * returns 1 (the check done). Else 0. */
+int em_card_0022A460(EmArea01Ui *s, uint32_t a0, uint32_t *result)
+{
+    if (begin(s, 0x0022A460u) < 0) return -1;
+    UiFrame fr = ui_enter(s, 0x0022A460u, 0x30);
+    const uint32_t m = D_00810040;
+    uint32_t r = 0;
+    switch (ui_lbu(s, m)) {
+    case 0:
+        ui_sb(s, m, 1);
+        clear(s, m, 1, 7);
+        ui_sb(s, m + 9u, 0);
+        ui_sb(s, m + 0xAu, 0);
+        ui_sw(s, m + 0x24u, 0);
+        ui_sw(s, m + 0x10u, 0);
+        (void)em_options_001FE8D0(s);
+        break;
+    case 1: {
+        const uint32_t step = ui_lbu(s, m + 1u);
+        uint32_t v = 0;
+        if (step <= 2) {
+            if (step == 0)
+                (void)em_card_00229770(s, m, &v);
+            else if (step == 1)
+                (void)em_card_00229C00(s, m, &v);
+            else
+                (void)em_card_00229C90(s, m, &v);
+            ui_sb(s, m + 0x16u, v);
+        }
+        if (a0 != 0 && ui_lbu(s, m + 0x16u) == 2) r = 2;
+        break;
+    }
+    case 3:
+        r = 1;
+        break;
     }
     put(result, r);
     return ui_leave(s, fr);
